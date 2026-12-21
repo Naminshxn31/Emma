@@ -599,6 +599,9 @@
    "shots": [
     {
      "asset": "n_aqua1"
+    },
+    {
+     "asset": "n_fac_b_aqua_to_mars"
     }
    ]
   },
@@ -1707,7 +1710,12 @@
      "Luxury that speaks for you"
     ],
     "line": 1
-   }
+   },
+   "shots": [
+    {
+     "asset": "n_fac_3_coworking2"
+    }
+   ]
   },
   "taps": [
    {

@@ -146,14 +146,14 @@ def _accept(monkeypatch, caps: dict | None, est_ms=47200) -> dict:
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
     event_pageant.reset()
-    monkeypatch.setattr(settings, "event_pageant_lead_s", 2.7)        # the config default (conftest: 0)
+    monkeypatch.setattr(settings, "event_pageant_lead_s", 2.2)        # the config default since 28 Nov (conftest: 0)
     yield
     event_pageant.reset()
 
 
 def test_new_server_with_the_old_apk_times_it_as_the_old_apk(monkeypatch):
     """The review's case: caps without `pageant_v` (the APK of 10-23 Nov, whose page frame had no such
-    field either) -> its own 4.5 s lead and 18.7 s minimum, not this server's 2.7 / 18.6."""
+    field either) -> its own 4.5 s lead and 18.7 s minimum, not this server's 2.2 / 18.9."""
     t = _accept(monkeypatch, CAPS, est_ms=43500)
     assert t["v"] == 1 and t["why"] == "old_app"
     assert event_pageant.lead_s() == 4.5 and event_pageant.min_standing_s() == 18.7
@@ -169,6 +169,22 @@ def test_new_server_with_the_new_apk_times_it_by_the_apps_own_numbers(monkeypatc
     monkeypatch.setattr(settings, "event_pageant_lead_s", 9.0)
     _accept(monkeypatch, dict(CAPS, pageant_v=2, pageant_lead_ms=2000, pageant_two_sides_ms=15000))
     assert event_pageant.lead_s() == pytest.approx(2.0) and event_pageant.min_standing_s() == pytest.approx(15.6)
+
+
+def test_both_v2_apks_on_this_server_each_by_its_own_frames(monkeypatch, timing):
+    """28 Nov (owner: every arm gesture "เร็วขึ้น ยกเว้นเอามือลงหลังจับมือ"): the APK on the robot until the new one
+    goes on (23 Nov's frames, played from 26 Nov: 2700 / 18000 in its caps, est 43400) and the new one (its frames
+    here, compiled and run: 2200 / 18300, est 45300) -- each times her line and its standing minimum by its own
+    numbers, whichever is installed when this server is deployed. No version bump: the numbers ARE the handshake."""
+    old = _accept(monkeypatch, dict(CAPS, pageant_v=2, pageant_lead_ms=2700, pageant_two_sides_ms=18000), est_ms=43400)
+    assert old["why"] == "caps" and event_pageant.lead_s() == pytest.approx(2.7)
+    assert event_pageant.min_standing_s() == pytest.approx(18.6)
+    event_pageant.reset()
+    lead, two, est = int(timing["lead_ms"]), int(timing["two_sides_ms"]), int(timing["est_ms"])
+    assert (lead, two, est) == (2200, 18300, 45300)
+    new = _accept(monkeypatch, dict(CAPS, pageant_v=2, pageant_lead_ms=lead, pageant_two_sides_ms=two), est_ms=est)
+    assert new["why"] == "caps" and event_pageant.lead_s() == pytest.approx(2.2)
+    assert event_pageant.min_standing_s() == pytest.approx(18.9) == event_pageant.MIN_STANDING_S
 
 
 def test_numbers_not_believed_are_the_old_apks_wait(monkeypatch):
@@ -191,12 +207,12 @@ def test_numbers_not_believed_are_the_old_apks_wait(monkeypatch):
 def test_v2_without_numbers_or_no_caps_at_all_is_this_servers_v2_constants(monkeypatch):
     t = _accept(monkeypatch, dict(CAPS, pageant_v=2))
     assert (t["v"], t["why"]) == (2, "v2_constants")
-    assert event_pageant.lead_s() == 2.7 and event_pageant.min_standing_s() == event_pageant.MIN_STANDING_S
+    assert event_pageant.lead_s() == 2.2 and event_pageant.min_standing_s() == event_pageant.MIN_STANDING_S
     # no caps from that session at all: never a real app's accepted start (the link refuses a pageant to a
     # face whose caps do not say it plays one) -- a test's own link; the knobs, as every other test uses them
     event_pageant.reset()
     t = _accept(monkeypatch, None)
-    assert t["v"] is None and event_pageant.lead_s() == 2.7
+    assert t["v"] is None and event_pageant.lead_s() == 2.2
     assert event_pageant.min_standing_s() == event_pageant.MIN_STANDING_S
 
 

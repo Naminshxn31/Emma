@@ -86,6 +86,11 @@
       "What about the curtains, Emma? Could you open the lobby curtains?",
       "Wonderful. And now the curtains, Emma. Please open the lobby curtains for us as well."
     ],
+    "s08_curtain_close": [
+      "Emma, close the lobby curtains.",
+      "Emma, could you please close the lobby curtains again?",
+      "Thank you. And now, Emma, please close the lobby curtains again for everyone."
+    ],
     "s09_l02": [
       "Emma, please play the Embassy World Story video.",
       "Everything you saw today is part of the care we put into Embassy World. Before the official preview, enjoy the project's story. Emma, play the Embassy World Story video.",

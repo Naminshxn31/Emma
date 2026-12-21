@@ -75,6 +75,7 @@ import contextlib
 import logging
 import math
 import time
+import weakref
 import types
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -416,8 +417,14 @@ def greeting_for(sighting) -> str:
     """
     if _is_group(sighting):
         return _group_greeting()
+    if _asks_back(sighting):
+        # FACE_STEP_BACK, case two: probably somebody it may name, seen badly -- step back and face her
+        return _step_back_text(close=False, step=_step_back_way())
     if sighting.kind == "known":
-        who = sighting.name
+        from app import guests
+
+        # "ต้น -2" is the booth's second "ต้น" (owner 28 Nov: every scan kept): said "ต้น".
+        who = guests.spoken_name(sighting.name)
         role = sighting.group
         from app import focus
 
@@ -460,6 +467,19 @@ def greeting_for(sighting) -> str:
                 ask = ("ต้อนรับกลับมา แล้วถามว่าวันนี้ให้ช่วยอะไร เช่น \"ยินดีต้อนรับกลับมาค่ะ\" "
                        "และ \"วันนี้มีอะไรให้ดิฉันช่วยไหมคะ\" "
                        "ห้ามถามว่าสนใจห้องไว้อยู่เองหรือลงทุนในคำทักนี้")
+        if _follows_step_back(sighting) and not focus.labels_deliverable():
+            # FACE_STEP_BACK: she asked them to step back moments ago and now the name is read -- the second half of
+            # that greeting, not a new hello (with speaker labels the label branch below says how the name goes on)
+            from app import guest_name
+
+            tail = (guest_name.greeting_tail(who) if guest_name.live_here() else
+                    "ใช้ชื่อเฉพาะในประโยคนี้เท่านั้น หลังจากนี้ห้ามเรียกชื่ออีก และห้ามถือว่าคนที่พูดคือ%s — "
+                    "ไม่มีระบบจำเสียง อาจเป็นคนอื่นที่ยืนอยู่ด้วย" % who)
+            return ("เพิ่งทักและขอให้ถอยออกมาให้เห็นหน้า ตอนนี้จำได้แล้วว่าเป็น %s%s — เรียกชื่อเขาสั้นๆ "
+                    "อย่างเป็นกันเอง %s ห้ามทักสวัสดีหรือแนะนำตัวซ้ำ แล้วถามว่ามีอะไรให้ช่วยไหม "
+                    "ห้ามถามว่าสนใจห้องไว้อยู่เองหรือลงทุน ห้ามพูดถึงกล้อง ห้ามพูดว่า "
+                    "'ระบบจดจำใบหน้าตรวจพบ' หรือ 'สแกนเจอ' %s"
+                    % (who, (" (%s)" % role) if role else "", _language_hint(), tail))
         if focus.labels_deliverable():
             # With speaker labels there IS a way to know who is speaking,
             # and the default sentence below ("ไม่มีระบบจำเสียง", never use
@@ -481,6 +501,37 @@ def greeting_for(sighting) -> str:
         # keeps using the name, and answers a stranger's question as if it
         # were theirs. Quoted rather than described, because that is what
         # has worked on this model every time.
+        from app import guest_name
+
+        if guest_name.live_here():
+            # EVENT_GUEST_NAMES (owner 29 Nov): on the Emma Event app the name goes on beside her tool results
+            # while the camera still names them in front -- "never again" here would cancel that line.
+            if getattr(sighting, "owed", False):
+                # The greeting owed since she was talking to somebody else (facewatch `Watcher.owe`): they did
+                # not just walk up, and the call has a language by now (the English-first opening is for a
+                # line nobody has spoken on yet).
+                return (
+                    "%s ยืนอยู่หน้าหุ่นมาสักพักแล้ว ยังไม่ได้ทัก%s — เรียกชื่อเขาสั้นๆ อย่างเป็นกันเองในภาษาที่คุยกันล่าสุด "
+                    "(อาจเพิ่งคุยกันอยู่ ห้ามทักเหมือนเพิ่งเจอกันครั้งแรก) แล้วถามว่ามีอะไรให้ช่วยอีกไหม ห้ามพูดถึงกล้อง ห้ามพูดว่า 'ระบบจดจำใบหน้าตรวจพบ' หรือ 'สแกนเจอ' %s"
+                    % (who, (" (%s)" % role) if role else "", guest_name.greeting_tail(who))
+                )
+            return (
+                "%s เพิ่งเดินเข้ามาหน้าหุ่น%s — ทักทายด้วยชื่อสั้นๆ แล้ว%s ห้ามพูดถึงกล้อง ห้ามพูดว่า "
+                "'ระบบจดจำใบหน้าตรวจพบ' หรือ 'สแกนเจอ' %s"
+                % (who, (" (%s)" % role) if role else "", ask, guest_name.greeting_tail(who))
+            )
+        if getattr(sighting, "owed", False):
+            # FACE_GREET_OWED (14 Dec): owed since she was talking or the call was muted -- they did not just walk
+            # up, and may be the one she was just talking with: no first-meeting opening (the event's wording,
+            # with the sales app's "this sentence only" -- no names beside her tool results here).
+            return (
+                "%s ยืนอยู่หน้าหุ่นมาสักพักแล้ว ยังไม่ได้ทัก%s — เรียกชื่อเขาสั้นๆ อย่างเป็นกันเอง%s "
+                "(อาจเพิ่งคุยกันอยู่ ห้ามทักเหมือนเพิ่งเจอกันครั้งแรก) แล้วถามว่ามีอะไรให้ช่วยไหม ห้ามพูดถึงกล้อง "
+                "ห้ามพูดว่า 'ระบบจดจำใบหน้าตรวจพบ' หรือ 'สแกนเจอ' "
+                "ใช้ชื่อเฉพาะในประโยคทักนี้เท่านั้น หลังจากนี้ห้ามเรียกชื่ออีก "
+                "และห้ามถือว่าคนที่พูดคือ%s — ไม่มีระบบจำเสียง อาจเป็นคนอื่นที่ยืนอยู่ด้วย"
+                % (who, (" (%s)" % role) if role else "", _language_hint(), who)
+            )
         return (
             "%s เพิ่งเดินเข้ามาหน้าหุ่น%s — ทักทายด้วยชื่อสั้นๆ แล้ว%s ห้ามพูดถึงกล้อง ห้ามพูดว่า "
             "'ระบบจดจำใบหน้าตรวจพบ' หรือ 'สแกนเจอ' "
@@ -488,6 +539,18 @@ def greeting_for(sighting) -> str:
             "และห้ามถือว่าคนที่พูดคือ%s — ไม่มีระบบจำเสียง อาจเป็นคนอื่นที่ยืนอยู่ด้วย"
             % (who, (" (%s)" % role) if role else "", ask, who)
         )
+    if _follows_step_back(sighting):
+        # FACE_STEP_BACK: they stepped back, the face is read, nobody it knows -- thanks, then what a stranger's
+        # greeting goes on with (the robot's: her name and one light question about the project, never "มีอะไรให้ช่วย
+        # ไหม" -- GREETING, owner 14 Sep), without its hello
+        if settings.face_camera_source == "robot" and settings.assistant_profile == "condo":
+            rest = ("แล้วแนะนำตัวสั้นๆ ว่าชื่อ Emma ยินดีต้อนรับสู่โครงการ แล้วถามคำถามเปิดเบาๆ ข้อเดียวชวนคุยเรื่องตัวโครงการ "
+                    "ห้ามเปิดด้วย \"มีอะไรให้ช่วยไหม\" ยังไม่พูดเรื่องราคาหรือขนาดห้อง")
+        else:
+            rest = "แล้วถามว่าให้ช่วยอะไรไหม"
+        return ("เพิ่งทักและขอให้ถอยออกมาให้เห็นหน้า ตอนนี้เห็นหน้าแล้ว ยังไม่รู้ว่าเป็นใคร — ขอบคุณสั้นๆ %s %s "
+                "ห้ามทักสวัสดีซ้ำ ห้ามพูดถึงกล้อง และห้ามบอกว่าจำไม่ได้หรือไม่รู้จัก ห้ามถามว่าสนใจห้องไว้อยู่เองหรือลงทุน"
+                % (rest, _language_hint()))
     if settings.face_camera_source == "robot" and settings.assistant_profile == "condo":
         # The robot in project mode (owner 10 Oct) greets a stranger with the
         # opening the owner settled on 14 Sep -- English welcome + ONE light
@@ -619,7 +682,334 @@ def _logged_name(sighting):
     return None if sighting.meta.get("source") == "booth" else sighting.name
 
 
-async def _greet(sighting) -> None:
+_UNSET_CALL = object()
+
+
+def _owing_on(session=_UNSET_CALL) -> bool:
+    """Is a decided greeting that did not go out owed rather than "greeted" on this call (`session`; default the
+    active one, None = no call up)? FACE_GREET_OWED (owner 14 Dec, "ยังไม่ทักเลย แต่ ... ขึ้นว่าทักไปแล้ว แล้วต้องรอ"):
+    on every call but the ceremony app's, whose camera greets nobody. Off: EVENT_GUEST_NAMES on the Emma Event app's
+    call only, as since 29 Nov."""
+    from app import guest_name
+    from app import session as session_module
+
+    call = session_module._active if session is _UNSET_CALL else session
+    if settings.face_greet_owed:
+        return getattr(call, "profile", None) != "ceremony"
+    return call is not None and guest_name.live_here(call)
+
+
+def _stranger_greeting(watcher, sighting, state: str) -> None:
+    """Tell the camera what became of a stranger's greeting ("pending" / "sent" / "unsent", facewatch
+    `Watcher.stranger_greeting`). "pending" only while greetings are owed (`_owing_on`): off, every remembered
+    stranger reads "ทักแล้ว" as before. The answer to a pending one lands whatever call is up by then (review 14 Dec:
+    a ceremony call taking over during the wait left it "pending" for good)."""
+    if sighting is None or getattr(sighting, "kind", None) != "stranger" or watcher is None:
+        return
+    owing = _owing_on()
+    if state == "pending" and not owing:
+        return
+    mark = getattr(watcher, "stranger_greeting", None)
+    if callable(mark):
+        with contextlib.suppress(Exception):
+            # "asked_back" (FACE_STEP_BACK) is marked on any call: a name read once they stepped back is the point
+            mark(getattr(sighting, "stranger_ref", None), state,
+                 only_if_pending=not owing and state != "asked_back")
+
+
+# -- FACE_STEP_BACK (owner 14 Dec: "ถ้าเจอแล้วหน้าไม่สามารถอ่านได้ก็บอกให้เขาถอย", both cases) ---------------------------
+
+#: Somebody the lidar sees this close (m, from the lidar) ...
+STEP_BACK_NEAR_M = 0.7
+#: ... this near the robot's front (deg either side) ...
+STEP_BACK_FRONT_DEG = 30.0
+#: ... for this long, while no face was read in that time, is asked to step back. Robot log 1-14 Dec (focus rows with
+#: the lidar's nearest person): the head camera saw a face with a person at 0.4 m 1 time in 18, at 0.6 m 26 %, at
+#: 1.0 m 41 % -- its lens is 19 deg wide, a face fills it at 0.6 m.
+STEP_BACK_AFTER_S = 3.0
+#: A lidar gap this short is the same person still there (a scan that missed their legs).
+STEP_BACK_STAY_GAP_S = 2.0
+#: Asked once while they stay: again only after nobody stood close this long ...
+STEP_BACK_GONE_S = 10.0
+#: ... and never twice in this long, whoever it is (staff working beside the robot are asked once, not all day).
+STEP_BACK_GAP_S = 120.0
+#: The next camera greeting this soon after an ask (they stepped back, the face was read) does not say hello again.
+STEP_BACK_FOLLOW_S = 30.0
+#: Case one's person must have walked in on their own feet and stood this long (lidar_people.Follower): the lidar's
+#: "person" is any cluster in front of its background, and a chair or a bag stays in front of it for 72-96 s
+#: (CLAUDE.md, the walk-up's lesson) -- "please step back" said to a bag (review 14 Dec).
+STEP_BACK_STILL_S = 1.0
+#: Case two asks to step back only while the lidar sees somebody this close in front: a face scoring low can be a
+#: small one, far away, where stepping back is the wrong way -- then she asks them to face her (review 14 Dec). No
+#: lidar = step back (the owner's words).
+STEP_BACK_FACE_NEAR_M = 1.0
+
+_STEP: dict = {}
+
+
+def reset_step_back() -> None:
+    _STEP.update(close_since=None, close_last=float("-inf"), asked_at=float("-inf"), asked_stay=False,
+                 follow=float("-inf"), refused=None, session=None, kind=None)
+
+
+reset_step_back()
+
+
+def _note_step_back(kind: str, session) -> None:
+    """An ask went out (`kind` "close" = case one, "face" = case two) on `session`. Either blocks case one for
+    STEP_BACK_GAP_S: case two's person asked again by case one 20 s later was a second "hello, step back" (review)."""
+    now = time.monotonic()
+    _STEP.update(follow=now, session=_weak(session), kind=kind, asked_at=now, asked_stay=True)
+
+
+def _weak(session):
+    """A call kept by `_STEP` without keeping it alive (review 14 Dec, round three)."""
+    if session is None:
+        return None
+    try:
+        return weakref.ref(session)
+    except TypeError:                              # (a test's stand-in without weak references)
+        return lambda: session
+
+
+def _step_back_said(session, now: float | None = None) -> bool:
+    """An ask went out on this call within STEP_BACK_FOLLOW_S and the guest has said (and tapped) nothing since: her own
+    step-back line is no conversation (`_conversation_state`). Review 14 Dec: the 20 s lapse after her voice read it as
+    one, the person who stepped back as asked was "not interrupted" -- a stranger never greeted, a name 25-35 s later."""
+    ref = _STEP["session"]
+    if not settings.face_step_back or session is None or ref is None or ref() is not session:
+        return False
+    now = time.monotonic() if now is None else now
+    return (now - _STEP["follow"] < STEP_BACK_FOLLOW_S
+            and float(getattr(session, "_last_heard_at", 0.0) or 0.0) <= _STEP["follow"])
+
+
+def _after_step_back(now: float | None = None) -> bool:
+    """Case one's ask went out moments ago: nothing ties it to a face, so the next greeting is its second half."""
+    now = time.monotonic() if now is None else now
+    return (bool(settings.face_step_back) and _STEP["kind"] == "close"
+            and now - _STEP["follow"] < STEP_BACK_FOLLOW_S)
+
+
+def _follows_step_back(sighting) -> bool:
+    """This greeting is the second half of a step-back ask: case two's face (facewatch `Sighting.after_step_back`,
+    tied to the person) or anybody right after case one's."""
+    return bool(settings.face_step_back) and (bool(getattr(sighting, "after_step_back", False))
+                                              or _after_step_back())
+
+
+def _asks_back(sighting) -> bool:
+    """Case two: a stranger the camera says is probably somebody it may name, seen badly (facewatch
+    `Sighting.unclear`): greeted, and asked to step back and face her. Not a group (its own greeting), not the
+    second half of an ask (they did step back), not within STEP_BACK_GAP_S of any ask (review 14 Dec, round three: the
+    same person whose face matched neither their ask nor a name was asked again -- facewatch ties them by place too;
+    and case one's person, read badly 40 s on, was asked a second time)."""
+    return (bool(settings.face_step_back) and getattr(sighting, "kind", None) == "stranger"
+            and getattr(sighting, "unclear", None) in ("band", "margin")
+            and not _is_group(sighting) and not _follows_step_back(sighting)
+            and time.monotonic() - _STEP["asked_at"] >= STEP_BACK_GAP_S)
+
+
+def _language_hint() -> str:
+    first = "ภาษาอังกฤษ" if settings.talk_default_language == "en" else "ภาษาไทย"
+    return "ในภาษาที่คุยกันล่าสุด (ยังไม่ได้คุยกัน = %s)" % first
+
+
+def _step_back_text(close: bool, step: bool = True) -> str:
+    """What she is told. Short fragments, no sentence of hers to repeat (CLAUDE.md 27 Oct); no camera (greeting_for's
+    rule): "so we can see each other" is a reason a person gives too. `step` False (case two, nobody close by the
+    lidar): face her, no step back."""
+    if close:
+        who = "มีคนยืนชิดหุ่นมาก ยังเห็นหน้าไม่ได้"
+        ask = "ขอให้เขาถอยออกมาประมาณหนึ่งก้าว"
+    elif step:
+        who = "มีคนยืนหน้าหุ่น ยังเห็นหน้าไม่ชัด"
+        ask = "ขอให้เขาถอยออกมาหน่อยและหันหน้ามาทางหุ่น"
+    else:
+        who = "มีคนยืนหน้าหุ่น ยังเห็นหน้าไม่ชัด"
+        ask = "ขอให้เขาหันหน้ามาทางหุ่นตรงๆ"
+    return ("%s — ทักทายสั้นๆ แล้ว%s จะได้เห็นหน้ากันชัดๆ ประโยคเดียว %s "
+            "ห้ามพูดถึงกล้อง ห้ามพูดว่า 'ตรวจพบ' หรือ 'มองไม่เห็น' ห้ามบอกว่าจำไม่ได้หรือไม่รู้จัก ห้ามเดาว่าเป็นใคร "
+            "ห้ามแนะนำโครงการหรือถามคำถามอื่นในประโยคนี้" % (who, ask, _language_hint()))
+
+
+def _in_front(now: float, reach: float, walked_in: bool):
+    """The nearest person the lidar sees within `reach` m of the front, or None (no lidar, its background not
+    gathered yet -- the base just moved, the server just started). `walked_in`: one the follower saw arrive on their
+    own feet and stand (lidar_people.standing) -- not a thing set down there."""
+    try:
+        from app import lidar_people
+
+        if not lidar_people.enabled() or not lidar_people.background_ready(now):
+            return None
+        if walked_in:
+            seen = [(float(p["distance"]), float(p["bearing"]))
+                    for p in lidar_people.standing(now, still_s=STEP_BACK_STILL_S)]
+        else:
+            seen = [(float(p.distance), float(p.bearing)) for p in lidar_people.people(now)]
+        near = [d for d in seen if d[0] <= reach and abs(d[1]) <= STEP_BACK_FRONT_DEG]
+    except Exception:  # noqa: BLE001 -- no lidar opinion = nobody to ask
+        return None
+    return min(near) if near else None
+
+
+def _close_in_front(now: float):
+    """Case one's person: (metres, bearing) of the nearest who walked in and stands within STEP_BACK_NEAR_M."""
+    return _in_front(now, STEP_BACK_NEAR_M, walked_in=True)
+
+
+def _step_back_way(now: float | None = None) -> bool:
+    """Case two: step back (True) or only face her. Step back unless the lidar answers and sees nobody close."""
+    now = time.monotonic() if now is None else now
+    try:
+        from app import lidar_people
+
+        if not lidar_people.enabled() or not lidar_people.background_ready(now):
+            return True
+    except Exception:  # noqa: BLE001
+        return True
+    return _in_front(now, STEP_BACK_FACE_NEAR_M, walked_in=False) is not None
+
+
+def _unread_for(watcher, now: float) -> bool:
+    read_at = getattr(watcher, "read_at", None)
+    return read_at is None or now - read_at >= STEP_BACK_AFTER_S
+
+
+def _step_back_due(watcher, now: float):
+    """Case one, asked every frame (it keeps the stay's clock): the person standing close in front with no face read
+    for STEP_BACK_AFTER_S, not yet asked this stay, nobody asked in STEP_BACK_GAP_S. Their lidar Person, or None."""
+    if not settings.face_step_back:
+        return None
+    person = _close_in_front(now)
+    st = _STEP
+    if person is None:
+        if now - st["close_last"] > STEP_BACK_STAY_GAP_S:
+            st["close_since"] = None
+        if now - st["close_last"] > STEP_BACK_GONE_S:
+            st["asked_stay"], st["refused"] = False, None
+        return None
+    if st["close_since"] is None:
+        st["close_since"] = now
+    st["close_last"] = now
+    if st["asked_stay"] or now - st["asked_at"] < STEP_BACK_GAP_S:
+        return None
+    if now - st["close_since"] < STEP_BACK_AFTER_S or not _unread_for(watcher, now):
+        return None
+    return person
+
+
+async def _ask_step_back(watcher, person) -> bool:
+    """Say case one's line (`_step_back_text(close=True)`), on the line up or one the bell dials. No hand: the person
+    is within an arm's reach. Not into a conversation, a tapped mute, a scan or the ceremony."""
+    from app import events
+    from app import session as session_module
+
+    active = session_module._active
+    why = None
+    if paused():
+        why = "scan"
+    elif _ceremony_on() or getattr(active, "profile", None) == "ceremony":
+        why = "ceremony"
+    elif _muted_by_tap(active):
+        why = "muted"
+    elif _conversation_state(active) is not None:
+        why = "talking"
+    fields = {"near_m": round(float(person[0]), 2), "deg": round(float(person[1]))}
+    if why is not None:
+        if _STEP["refused"] != why:                      # once per reason per stay, not per frame
+            _STEP["refused"] = why
+            turnlog.record("face_step_back", sent=False, why=why, **fields)
+        return False
+    _STEP["asked_stay"], _STEP["asked_at"] = True, time.monotonic()
+
+    def still_relevant() -> bool:
+        if paused() or _ceremony_on() or _conversation_state(session_module._active) is not None:
+            return False
+        t = time.monotonic()
+        return _close_in_front(t) is not None and _unread_for(watcher, t)
+
+    pause = {"then_pause": 0.0} if settings.face_fast_confirm else {}
+    sent = await events.announce(_step_back_text(close=True), source="face_step_back", summon=True,
+                                 still_relevant=still_relevant, **pause)
+    if sent:
+        _note_step_back("close", session_module._active)
+        mark_greeted(session_module._active)
+    turnlog.record("face_step_back", sent=bool(sent), **fields)
+    return bool(sent)
+
+
+def _owe(watcher, sighting) -> bool:
+    """A person decided but not greeted (`_owing_on`): a NAMED one stays owed (facewatch `Watcher.owe`) -- not
+    "ทักไปแล้ว", and greeted once she is free if they are still there. A stranger is marked not greeted but is not
+    asked about again: the strangers decided while she talks are mostly the very people she is talking to, caught
+    turning their heads (1 Sep; robot log 1-14 Dec: their frames score 0.16-0.45 a few seconds after her words), and
+    "Hello, I'm Emma" to them once she paused would be her second greeting. Off: nothing (the cooldown `see()` set
+    stands, as before)."""
+    if sighting is None or watcher is None or not _owing_on():
+        return False
+    if sighting.kind == "stranger":
+        _stranger_greeting(watcher, sighting, _unsent_state(sighting))
+        return False
+    if sighting.kind != "known":
+        return False
+    owe = getattr(watcher, "owe", None)
+    if not callable(owe):
+        return False
+    return owe(sighting.name) is not False
+
+
+def _unsent_state(sighting) -> str:
+    """What a stranger's greeting that did not go out is: "unsent" -- or "sent" for the second half of a step-back ask
+    (facewatch `Sighting.after_step_back`): she did say hello and ask, and "ไม่ได้ทัก" would greet them again later."""
+    return "sent" if getattr(sighting, "after_step_back", False) else "unsent"
+
+
+def _owed_fields(sighting, owed: bool) -> dict:
+    """`owed` on a face_seen row only when it says something (the rows of every other call unchanged)."""
+    out = {}
+    if getattr(sighting, "owed", False):
+        out["again"] = True
+    if owed:
+        out["owed"] = True
+    return out
+
+
+#: The camera loop's watcher, for `paid_name` (None while no loop runs).
+_WATCHER: list = [None]
+
+
+def paid_name(name: str | None) -> None:
+    """A greeting by name went out on another road (app/face_approach.py's walk up to a guest): nothing is owed to
+    them any more (EVENT_GUEST_NAMES, review 30 Nov #5b). Never raises."""
+    watcher = _WATCHER[0]
+    paid = getattr(watcher, "paid", None)
+    if name and callable(paid):
+        with contextlib.suppress(Exception):
+            paid(name)
+
+
+def _owed_still(watcher, sighting):
+    """The owed sighting, or None when the debt is gone (review 30 Nov): a call is up that does not owe (#9: with
+    FACE_GREET_OWED off the debt was the Event call's -- the sales app keeps its old cooldown; on, the ceremony app's),
+    or she has had the name beside a tool result since it was owed (#3: they are the one she is talking with; a
+    "hello" now restarts their own conversation)."""
+    from app import guest_name
+    from app import session as session_module
+
+    active = session_module._active
+    if active is not None and not _owing_on(active):
+        watcher.paid(sighting.name)
+        return None
+    since = watcher.owed_since(sighting.name) if hasattr(watcher, "owed_since") else None
+    if since is not None and guest_name.given_since(sighting.name, since):
+        watcher.paid(sighting.name)
+        turnlog.record("face_greet_owed", kind=sighting.kind, why="named_in_talk")
+        return None
+    return sighting
+
+
+async def _greet(sighting, watcher=None) -> None:
     extra = {}
     if sighting.meta.get("unnamed"):
         # Recognised but greeted without the name; the reason (margin,
@@ -627,6 +1017,12 @@ async def _greet(sighting) -> None:
         extra = {"unnamed": sighting.meta["unnamed"]}
     extra.update(_track_fields(sighting))
     extra.update(_room_fields(sighting))
+    # FACE_STEP_BACK: decided here, before the text is built from the same state (greeting_for)
+    asks_back, follows = _asks_back(sighting), _follows_step_back(sighting)
+    if asks_back:
+        extra["step_back"] = getattr(sighting, "unclear", None)
+    elif follows:
+        extra["after_step_back"] = True
     pause = {}
     if settings.face_fast_confirm:
         # 0.4 s of silence after audio that was not there: every camera greeting had it
@@ -642,6 +1038,10 @@ async def _greet(sighting) -> None:
         # (ROBOT_GREETING_GESTURE_ENABLED and the arm's own gates decide).
         arm, why = _handshake(sighting)
         extra.update(handshake=arm, handshake_why=why)
+    if asks_back:
+        # no hand while asking somebody to step back (probably close: the hand would meet them) -- it rides the
+        # greeting after they did (review 14 Dec)
+        arm = False
     turnlog.record("face_seen", kind=sighting.kind, name=_logged_name(sighting),
                    score=round(sighting.score, 3), group=sighting.group, **extra)
     if settings.face_approach:
@@ -667,6 +1067,7 @@ async def _greet(sighting) -> None:
         return (float(settings.face_greet_lapse_s or 0.0) <= 0
                 or _conversation_state(session_module._active) != "exchange")
 
+    _stranger_greeting(watcher, sighting, "pending")
     sent = await events.announce(
         greeting_for(sighting),
         source="face_known" if sighting.kind == "known" else "face_stranger",
@@ -676,7 +1077,55 @@ async def _greet(sighting) -> None:
         **pause,
     )
     if sent:
+        _stranger_greeting(watcher, sighting, "asked_back" if asks_back else "sent")
+        if asks_back:
+            _note_step_back("face", session_module._active)
+            _hear_ask(watcher, sighting, session_module._active)
+        elif follows:
+            _STEP["follow"] = float("-inf")                 # its second half said: the next greeting is a new one
         mark_greeted(session_module._active)
+        paid = getattr(watcher, "paid", None)
+        if callable(paid) and sighting.kind == "known":
+            paid(sighting.name)
+    else:
+        if _owe(watcher, sighting):
+            # decided, sent nowhere (she began answering somebody, a scan, the line changed): still owed
+            turnlog.record("face_greet_owed", kind=sighting.kind, why="not_sent")
+        # (a stranger's "pending" answered on any call: a ceremony call taking over owes nothing, and `_owe` marks
+        # nothing there -- review 14 Dec)
+        _stranger_greeting(watcher, sighting, _unsent_state(sighting))
+
+
+#: How long `_ask_heard` waits for her voice of a step-back ask to start and end.
+ASK_HEARD_WAIT_S = 20.0
+_ASK_TASKS: set = set()
+
+
+def _hear_ask(watcher, sighting, session) -> None:
+    """Case two's ask went out: tell the camera when her voice of it ends (facewatch `Watcher.ask_heard` -- the settle
+    before its second half counts from there, review 14 Dec round three). Never raises."""
+    if callable(getattr(watcher, "ask_heard", None)) and session is not None:
+        with contextlib.suppress(Exception):
+            task = asyncio.get_running_loop().create_task(
+                _ask_heard(watcher, getattr(sighting, "stranger_ref", None), session, time.monotonic()))
+            _ASK_TASKS.add(task)
+            task.add_done_callback(_ASK_TASKS.discard)
+
+
+async def _ask_heard(watcher, ref, session, sent_at: float) -> None:
+    """Her voice of the ask started after `sent_at` and has ended: stamp it. Never started (an answer elsewhere, the
+    line gone) = no stamp, the camera's guess stands (facewatch ASKED_BACK_HEARD_GUESS_S)."""
+    started = False
+    while time.monotonic() - sent_at < ASK_HEARD_WAIT_S:
+        t = time.monotonic()
+        voice = _her_voice_until(session, t)
+        if voice > t:
+            started = True
+        elif started:
+            with contextlib.suppress(Exception):
+                watcher.ask_heard(ref, t)
+            return
+        await asyncio.sleep(0.2)
 
 
 def mark_greeted(session) -> None:
@@ -1041,8 +1490,12 @@ def _conversation_state(session, now: float | None = None) -> str | None:
     """
     if session is None:
         return None
+    # FACE_STEP_BACK: what she said since was her own request to step back, and nobody answered it -- the greeting
+    # after it waits for her voice to end, not for the lapse after it. Only the lapse: a guest who just spoke (their
+    # words not transcribed yet), a reply held, a tool open are still her answer coming (review 14 Dec, round three).
+    asked = _step_back_said(session) and not _muted_by_tap(session)
     lapse = float(settings.face_greet_lapse_s or 0.0)
-    if lapse <= 0:
+    if lapse <= 0 and not asked:
         if getattr(session, "summoned", False) and not getattr(session, "_greeting_turn_seen", False):
             return "exchange" if getattr(session, "_ever_heard", False) else None
         return "exchange"
@@ -1054,7 +1507,10 @@ def _conversation_state(session, now: float | None = None) -> str | None:
     if getattr(session, "_page_muted", False) and getattr(session, "_page_muted_why", None) == "mute_tap":
         return "exchange"
     voice = _her_voice_until(session, now)
-    if voice and now < voice + lapse:
+    if asked:
+        if voice and now < voice:
+            return "pending"                       # her step-back line still playing
+    elif voice and now < voice + lapse:
         return "exchange"                          # she is speaking, or spoke within the lapse
     if now - float(getattr(session, "_quick_ask_at", -1e9) or -1e9) < REPLY_SOON_S:
         return "exchange"                          # a tap: her answer is coming
@@ -1083,6 +1539,14 @@ def _conversation_state(session, now: float | None = None) -> str | None:
             and now - ended < REPLY_SOON_S):
         return "pending"
     return None
+
+
+def _muted_by_tap(session) -> bool:
+    """Somebody tapped the mic shut on this call (not the camera's own waiting line): no camera greeting on it
+    until it ends (`_conversation_state`)."""
+    return (session is not None and float(settings.face_greet_lapse_s or 0.0) > 0
+            and bool(getattr(session, "_page_muted", False))
+            and getattr(session, "_page_muted_why", None) == "mute_tap")
 
 
 def _in_conversation(session) -> bool:
@@ -1200,14 +1664,20 @@ async def _greet_when_quiet(watcher, sighting, session) -> None:
     if why is not None:
         logger.info("face: %s %s (%.3f) not greeted after waiting for a quiet moment (%s)",
                     sighting.kind, _logged_name(sighting) or "-", sighting.score, why)
+        # every "not now" owes (review 30 Nov #4): a retry comes only while they are confirmed in view again, so a
+        # debt to somebody who left costs nothing; the walk up to a guest greets them itself ("approach" does not owe)
+        owed = why in ("live_session", "line_changed", "talking", "left", "scan") and _owe(watcher, sighting)
+        # (any other why: "pending" on the screen was this wait -- but the walk up to them greets them, as it did
+        # before: not a face never greeted, review 14 Dec)
+        _stranger_greeting(watcher, sighting, "sent" if why == "approach" else _unsent_state(sighting))
         turnlog.record("face_seen", kind=sighting.kind, name=_logged_name(sighting),
                        score=round(sighting.score, 3), group=sighting.group or "",
                        greeted=False, why=why, waited=True, **_track_fields(sighting),
-                       **_room_fields(sighting, greeting=False))
+                       **_room_fields(sighting, greeting=False), **_owed_fields(sighting, owed))
         return
     logger.info("face: %s %s (%.3f) after a quiet moment", sighting.kind,
                 _logged_name(sighting) or "-", sighting.score)
-    await _greet(sighting)
+    await _greet(sighting, watcher)
 
 
 async def _open_camera_patiently(camera):
@@ -1245,6 +1715,7 @@ async def run() -> None:
     gallery_path = Path(settings.face_gallery).expanduser()
     baseline = _live_signature(gallery_path)        # before the load; see _GalleryFollower
     watcher = facewatch.Watcher.from_settings()
+    _WATCHER[0] = watcher                           # (paid_name: other roads that greet)
     if watcher is None:
         # from_settings has already said which piece is missing. No camera is
         # opened at all: a lens held open to feed a decision nobody can make
@@ -1344,6 +1815,7 @@ async def run() -> None:
             if paused():
                 # The pause began while `see()` was in its thread. Its
                 # verdict is about somebody who is now being scanned.
+                _owe(watcher, sighting)        # (EVENT_GUEST_NAMES: decided, not greeted -- review 30 Nov #4)
                 _face_debug({"verdict": "พักการทัก (กำลังสแกนหน้า)"})
                 await asyncio.sleep(interval)
                 continue
@@ -1358,6 +1830,11 @@ async def run() -> None:
             # getattr: the panel is diagnostic, and a watcher double without
             # the field (tests) must not take the greeting loop down.
             debug_status = dict(getattr(watcher, "status", None) or {})
+            owed_words = "(Emma คุยอยู่) จะทักตอนว่าง"
+            if owed_words in str(debug_status.get("verdict", "")) and _muted_by_tap(session_module._active):
+                # (a call muted by a tap greets nobody until it ends -- `_conversation_state`, review 6 Nov)
+                debug_status["verdict"] = str(debug_status["verdict"]).replace(
+                    owed_words, "(สายนี้ถูกกดปิดไมค์) จะทักหลังวางสายนี้")
 
             # Ring the standby browser the moment somebody is close enough,
             # not after they are confirmed: confirming takes ~1.2s and the
@@ -1366,9 +1843,15 @@ async def run() -> None:
             # nothing (no summon fires), and a face that leaves before
             # confirming costs one aborted dial — cheaper than a greeting
             # nobody stayed to hear.
+            # "Close enough" is this frame's say, however long the frame took: `someone_at` is the
+            # time `see()` began, and on the robot a frame with a face takes 0.8-1.0 s (face_perf,
+            # p90 1.01 s), so the old "< 1.0 s ago" alone was stale for about half the frames of
+            # 6-10 Nov and a stranger's ring one frame ahead was lost (16 of 23 dials for a
+            # stranger began after the decision row, 9 Oct-28 Nov). A frame of 34 ms (the PC) reads
+            # the same as before.
             now_mono = time.monotonic()
             if (watcher.someone_at is not None
-                    and now_mono - watcher.someone_at < 1.0
+                    and (now_mono - watcher.someone_at < 1.0 or watcher.someone_at >= looked_at)
                     and session_module._active is None
                     and now_mono - last_ring > 15.0):
                 last_ring = now_mono
@@ -1377,6 +1860,9 @@ async def run() -> None:
                     logger.info("somebody close — pre-ringing %d standby "
                                 "browser(s) while confirming", rang)
 
+            if sighting is not None and getattr(sighting, "owed", False):
+                # A greeting owed since she was talking (EVENT_GUEST_NAMES, facewatch `Watcher.owe`), asked again:
+                sighting = _owed_still(watcher, sighting)
             if sighting is not None and sighting.kind == "stranger" \
                     and not settings.face_greet_strangers:
                 # Read after `see`, not before: the cooldown it just set is
@@ -1423,35 +1909,58 @@ async def run() -> None:
                 logger.info("face: %s %s (%.3f) during a live session — "
                             "not interrupting", sighting.kind,
                             _logged_name(sighting) or "-", sighting.score)
+                # EVENT_GUEST_NAMES: not greeted is not "ทักไปแล้ว" -- owed until she is free (`_owe`).
+                owed = _owe(watcher, sighting)
                 turnlog.record("face_seen", kind=sighting.kind,
                                name=_logged_name(sighting),
                                score=round(sighting.score, 3),
                                group=sighting.group or "",
                                greeted=False, why="live_session",
                                **_track_fields(sighting),
-                               **_room_fields(sighting, greeting=False))
-                debug_status["verdict"] = ("เห็น%s แต่กำลังคุยอยู่ — ไม่พูดแทรก"
-                                           % (sighting.name or "คนแปลกหน้า"))
+                               **_room_fields(sighting, greeting=False),
+                               **_owed_fields(sighting, owed))
+                if owed and _muted_by_tap(session_module._active):
+                    debug_status["verdict"] = ("เห็น%s แต่สายนี้ถูกกดปิดไมค์ — ยังไม่ได้ทัก จะทักหลังวางสายนี้"
+                                               % sighting.name)
+                elif sighting.kind == "stranger" and _owing_on():
+                    debug_status["verdict"] = "เห็นคนแปลกหน้าตอน Emma คุยอยู่ — ไม่ได้ทัก ไม่พูดแทรก"
+                else:
+                    debug_status["verdict"] = (("เห็น%s แต่กำลังคุยอยู่ — ยังไม่ได้ทัก จะทักตอนว่าง" if owed
+                                                else "เห็น%s แต่กำลังคุยอยู่ — ไม่พูดแทรก")
+                                               % (sighting.name or "คนแปลกหน้า"))
                 sighting = None
             if sighting is not None and greet_task is not None and not greet_task.done():
                 # One greeting at a time: the one waiting for a quiet moment is still to come.
+                owed = _owe(watcher, sighting)
                 turnlog.record("face_seen", kind=sighting.kind, name=_logged_name(sighting),
                                score=round(sighting.score, 3), group=sighting.group or "",
                                greeted=False, why="another_waiting", **_track_fields(sighting),
-                               **_room_fields(sighting, greeting=False))
+                               **_room_fields(sighting, greeting=False), **_owed_fields(sighting, owed))
                 sighting = None
             if sighting is not None and state == "pending":
                 # FACE_GREET_LAPSE_S: somebody is mid-sentence. Waited for off this loop (the
                 # listening gate needs its frames).
                 debug_status["verdict"] = "รอให้คนพูดจบก่อนทัก"
+                _stranger_greeting(watcher, sighting, "pending")
+                if sighting.kind == "known":
+                    # owed from the start of the wait (review 14 Dec): the lens says ยังไม่ได้ทัก, not ทักไปแล้ว,
+                    # while it waits -- `_greet` pays it, the wait's end owes it again
+                    _owe(watcher, sighting)
                 greet_task = asyncio.create_task(
                     _greet_when_quiet(watcher, sighting, session_module._active))
                 sighting = None
+            # FACE_STEP_BACK, case one: asked every frame (the stay's clock), acted on when nothing else is
+            close = _step_back_due(watcher, time.monotonic())
+            if close is not None and sighting is None and (greet_task is None or greet_task.done()):
+                debug_status["verdict"] = ("มีคนยืนชิดหุ่น ไม่เห็นหน้า — ขอให้ถอยออกมา" if _STEP["refused"] is None
+                                           else "มีคนยืนชิดหุ่น ไม่เห็นหน้า — ยังไม่ขอให้ถอย (Emma คุยอยู่/ปิดไมค์)")
             _face_debug(debug_status)
+            if close is not None and sighting is None and (greet_task is None or greet_task.done()):
+                await _ask_step_back(watcher, close)
             if sighting is not None:
                 logger.info("face: %s %s (%.3f)", sighting.kind,
                             _logged_name(sighting) or "-", sighting.score)
-                await _greet(sighting)
+                await _greet(sighting, watcher)
             await asyncio.sleep(_frame_gap(watcher, interval))
     except asyncio.CancelledError:
         raise

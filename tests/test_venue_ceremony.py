@@ -168,12 +168,18 @@ def _step(snap: dict, n: int, label_or_do: str) -> dict:
 # ---- off: exactly as before --------------------------------------------------------------------------
 
 def test_the_real_order_without_its_device_steps_is_the_order_of_20_nov_byte_for_byte():
+    # (the snapshot changed once since, on purpose: 26 Nov scene 10's "คุณมิกิแตะลูกโลก" tick became the globe's clip step
+    # -- owner ~13:20 -- at the same index; nothing of the device steps. And 29 Nov: scene 7's LED-page tick
+    # "หน้าถัดไป: แดชบอร์ดคุณภาพน้ำ" out of the order -- owner "เอาออก" -- taken out of the snapshot with it. And 29-30 Nov:
+    # the globe's clip first in scene 1, no card 3 walk, s07_l07 out -- the owner's order, the snapshot moved with it.
+    # And 30 Nov evening: scene 8's last line s08_curtain_close -- owner "เพิ่มปิดม่านมาด้วย" -- in the snapshot, its device
+    # step `lobby_curtains close` the 4th device step of the file, hidden like the other three)
     real = json.loads(REAL_SCRIPT.read_text(encoding="utf-8"))["order"]
     before = json.loads(BEFORE.read_text(encoding="utf-8"))["order"]
     # (card 2, 24 Nov: `follow` is in the file but hidden from the order while CEREMONY_FOLLOW_HOST is off)
     stripped = [dict(sc, steps=[st for st in sc["steps"] if st.get("do") not in ("device", "follow")]) for sc in real]
     assert json.dumps(stripped, ensure_ascii=False, sort_keys=True) == json.dumps(before, ensure_ascii=False, sort_keys=True)
-    assert sum(st.get("do") == "device" for sc in real for st in sc["steps"]) == 3
+    assert sum(st.get("do") == "device" for sc in real for st in sc["steps"]) == 4
 
 
 def test_off_the_real_order_on_the_page_is_the_one_before(monkeypatch):
@@ -358,13 +364,22 @@ def test_every_real_device_step_sits_before_its_tick_and_the_done_line_after_it(
     order = event_script.order(event_script.load(REAL_SCRIPT))
     steps = [st for sc in order for st in sc["steps"]]
     found = []
+    scene_of = [sc["n"] for sc in order for _st in sc["steps"]]
     for k, st in enumerate(steps):
         if st["do"] != "device":
             continue
-        assert steps[k - 1]["do"] == "cue" and steps[k + 1]["do"] == "manual" and steps[k + 2]["do"] == "cue"
+        assert steps[k - 1]["do"] == "cue"
+        # the tick, then the "...done" line -- or nothing more in the scene: 30 Nov evening's close (owner "เพิ่มปิดม่าน
+        # มาด้วย") has no "...are closed" line (the script has none), so nothing waits for a confirmation, and a tick nobody
+        # presses would hold his next question where the script is not read past. Nothing after it claims them closed.
+        if k + 1 >= len(steps) or scene_of[k + 1] != scene_of[k]:
+            found.append((steps[k - 1]["cue"], st["device"], st["action"], None))
+            continue
+        assert steps[k + 1]["do"] == "manual" and steps[k + 2]["do"] == "cue"
         found.append((steps[k - 1]["cue"], st["device"], st["action"], steps[k + 2]["cue"]))
     assert found == [("s08_l06", "lobby_lights", "off", "s08_l08"), ("s08_l10", "lobby_lights", "on", "s08_l12"),
-                     ("s08_l14", "lobby_curtains", "open", "s08_l16")]
+                     ("s08_l14", "lobby_curtains", "open", "s08_l16"),
+                     ("s08_curtain_close", "lobby_curtains", "close", None)]
     event = event_host._normalise(json.loads(EVENT.read_text(encoding="utf-8")), {})
     assert event_script.order_problems(event_script.load(REAL_SCRIPT), event) == []
 
@@ -609,7 +624,8 @@ def test_a_device_step_done_reads_sent_not_done(chromium):
     from tests.test_event_order_page import Page, _mark
 
     mark = dict(_mark("done"), hardware="sent")
-    p = Page(chromium, _page_state(VENUE, mark=mark), mode=None)
+    # the list's own step ("กดเอง"; the default since 25 Nov is the six cards, the list folded under them)
+    p = Page(chromium, _page_state(VENUE, mark=mark), mode="manual")
     try:
         row = p.text("#step-8-1")
         assert "ส่งแล้ว (ยังไม่ยืนยัน)" in row and "ทำแล้ว ✓" not in row and "ดูห้อง" in row

@@ -266,8 +266,10 @@ def test_the_real_order_opens_with_card_1_and_validates():
     assert event_script.order_problems(doc, event) == []
     order = event_script.order(doc)
     # + card 2 (24 Nov, app/ceremony_follow.py): in the file, hidden from the order unless CEREMONY_FOLLOW_HOST is on
-    assert [(st["do"], st.get("scene")) for st in order[0]["steps"]] == [("manual", None), ("opening", "debut"),
-                                                                         ("follow", None)]
+    # + the globe's clip FIRST (owner 29 Nov "มีการปรับซีนให้เอาลูกโลกเริ่มกัน การ์ด 3 จะไม่มีเดินแล้ว"): Khun Miki's hand on
+    # the globe opens the ceremony, then card 1
+    assert [(st["do"], st.get("scene")) for st in order[0]["steps"]] == [("manual", None), ("globe", None),
+                                                                         ("opening", "debut"), ("follow", None)]
     # the ceremony's own steps it replaced are gone (they were card 1's twice over)
     steps = [st for sc in order for st in sc["steps"]]
     assert not [st for st in steps if st["do"] in ("walk", "body") and (st["spot"] or st["action"]) in
@@ -320,7 +322,7 @@ def test_one_press_counts_down_walks_out_on_the_hit_waves_and_tours(stage):
     first_walk = kinds.index("walk")
     assert kinds[:first_walk] == ["reveal", "rest"], log
     assert log[first_walk] == ("walk", 1, True)                       # forward_m: the box's way out
-    assert box["routes"][0] == [{"forward": 1.0, "speed": event_host.FORWARD_SPEED, "label": "เดินออกไปข้างหน้า",
+    assert box["routes"][0] == [{"forward": 1.0, "speed": event_host.BOX_FORWARD_SPEED, "label": "เดินออกไปข้างหน้า",
                                  "short_ok": False}]
     assert ("pageant", "pageant") in log and ("line", "scene_debut", "en") in log
     assert kinds.index("pageant") < kinds.index("line") < len(kinds) - 1
@@ -756,15 +758,22 @@ def test_a_call_gone_in_the_countdown_holds_the_walk_out_until_it_is_back(stage)
 
 
 def test_a_call_gone_past_its_grace_ends_the_opening(stage, monkeypatch):
+    """Owner 27 Nov ("เดินให้เสร็จแม้กรณีไม่มีไวไฟหรือหลุด"): the call gone mid-leg with no other call up = the leg walks on
+    to its end (before: cut the moment the grace ran out); its grace counted again from there -- still gone = the end,
+    nothing after it (no wave, no line, no handshake)."""
     box = stage
     monkeypatch.setattr(event_tour, "CALL_GRACE_S", 0.4)
-    box["walkers"] = {1: SLOW}
+    box["walkers"] = {1: STARTED + LINE(0.0, end=False) + "import time; time.sleep(1.5); " + LINE(1.0)
+                      + "print('[ 0.1] step 1 done', flush=True)"}
+    seen = {}
 
     async def gone(b):
         assert await _until(lambda: event_walk.walking() and any(e[0] == "walk" for e in b["log"]))
+        seen["run"] = event_walk.current()
         ceremony_off("network")                           # and stays gone
 
     _run(box, then=gone)
+    assert seen["run"].state == "arrived" and seen["run"].stop_requested is None, seen["run"].view()
     assert event_tour.STATE["ended"] == "ceremony_app_off"
     assert not [e for e in box["log"] if e[0] in ("pageant", "line", "arm")], box["log"]
 
@@ -931,13 +940,21 @@ def _with_wave_face(face=100, corner=None):
 
 
 def test_the_wave_turn_comes_between_the_walk_out_and_the_wave_and_the_card_goes_on(stage):
+    """30 Nov (owner after the first whole card 1: "ตอนกระแทกหุ่นไม่หันมาทางลูกโลก" -- the turn came after the screen's
+    hit): with no corner the turn is the walk out's own last step, one walker -- she faces the globe before the wave."""
     box = stage
     _with_wave_face(100)
     _run(box, timeout=25.0)
     log = box["log"]
-    assert box["routes"][1][0]["do"] == "turn" and box["routes"][1][0]["face"] == 100.0, box["routes"][:2]
+    first = box["routes"][0]
+    assert "forward" in first[0] and first[-1]["do"] == "turn" and first[-1]["face"] == 100.0, first
+    assert first[-1]["after_box"] is True                                # its map gate asked out of the box, not in it
+    # no second walker for the wave's turn (the tour's own turns, e.g. to beside Khun Miki, are other faces)
+    assert not [r for r in box["routes"][1:] if len(r) == 1 and r[0].get("do") == "turn"
+                and r[0].get("face") == 100.0], box["routes"]
     walks = [k for k, e in enumerate(log) if e[0] == "walk"]
-    assert walks[1] < log.index(("pageant", "pageant")) < walks[2]       # out, turn, the wave, then the tour
+    assert walks[0] < log.index(("pageant", "pageant")) < walks[1]       # out and turned, the wave, then the tour
+    assert event_tour.STATE["turned_out"] is True
     assert event_tour.STATE["ended"] == "done", event_tour.view()
     assert event_tour.STATE["via_heading"] is None                       # read for the first leg, once
 
@@ -958,8 +975,18 @@ def test_the_wave_at_the_corner_is_one_walk_out_and_on_and_the_next_leg_starts_f
     monkeypatch.setattr(event_tour, "_where", where)
     _run(box, timeout=25.0)
     first = box["routes"][0]
-    assert "forward" in first[0] and first[1].get("glide") == [[-9.37, -6.35]] and first[1]["face"] == 85.0, first
+    # (crowd review 26 Nov) the owner's corner, 0.03 m off the line out of THIS box, square onto that line -- so the walk
+    # out rolls on into it (event_tour.CORNER_ONTO_LINE_M; board_walk's roll asks for the corner within 6 deg ahead)
+    cx, cy, aside, moved = event_tour.corner_onto_line((-9.37, -6.35), (-8.1, -6.6, 170.0))
+    assert moved and 0.0 < aside < 0.05 and abs(cx + 9.37) < 0.05 and abs(cy + 6.35) < 0.05, (cx, cy, aside)
+    assert "forward" in first[0] and first[1].get("glide") == [[cx, cy]] and first[1]["face"] == 85.0, first
     assert len(first) == 2                                                # no second walker, no watched turn of its own
+    # ~21:35 "ทำไมไม่เดินไปจุดที่สองเลยจะเดินสองรอบทำไม": the walk out at the box's own speed, and board_walk rolls it on into
+    # the glide -- one motion, no stand at the mouth (tests/test_board_walk_roll.py walks it)
+    from tests.test_board_walk import _walk as _board_walk
+
+    assert first[0]["speed"] == event_host.BOX_FORWARD_SPEED and first[1]["after_box"] is True, first
+    assert _board_walk().rolls_through(first[0], first[1]) == "roll"
     walks = [k for k, e in enumerate(box["log"]) if e[0] == "walk"]
     assert walks[0] < box["log"].index(("pageant", "pageant")) < walks[1]
     second = box["routes"][1]                                             # up to Khun Miki: no corner again
@@ -979,7 +1006,11 @@ def test_out_of_the_box_but_held_on_the_way_to_the_corner_waves_where_she_stands
         return ((-8.1, -6.6, 170.0), (-8.8, -6.5, 168.0), (-8.8, -6.5, 85.0))[n] if n < 3 else (-8.62, -4.2, 0.0)
 
     monkeypatch.setattr(event_tour, "_where", where)
+    # (walking review 29 Nov: board_walk's glide says `blocked` by "lidar" right before this Stop -- `_glide_held` -- and the
+    # corner's "held short" is that, or the map's gates, only: event_tour._held_short. The line before it here was
+    # board_walk's own STOP alone, which this fake prints with its Thai label escaped past event_walk's 120 characters)
     box["walkers"][1] = (STARTED + LINE(0.0, end=False) + "import time; time.sleep(0.1); " + LINE(1.0)
+                         + "print('@@ ' + json.dumps({'blocked': 2, 'by': 'lidar'}), flush=True); "
                          + "import sys; print('[ 5.0] STOP: step 2 ไปมุมแล้วหันหาแขก: something 0.40 m ahead for 45 s', "
                          "flush=True); sys.exit(2)")
     _run(box, timeout=25.0)
@@ -1023,7 +1054,9 @@ def test_a_corner_that_is_not_ahead_is_the_turn_where_she_stands(stage):
     box = stage
     _with_wave_face(85, corner=[-7.0, -9.0, 78.0])                        # behind/aside of the way out: the box moved
     _run(box, timeout=25.0)
-    assert [s.get("do") for s in box["routes"][1]] == ["turn"], box["routes"][1]
+    # (30 Nov) the turn where she stands is the walk out's last step: no glide to the corner in it
+    first = box["routes"][0]
+    assert first[-1]["do"] == "turn" and first[-1]["face"] == 85.0 and not any(s.get("glide") for s in first), first
     assert event_tour.STATE["ended"] == "done", event_tour.view()
 
 
@@ -1059,9 +1092,12 @@ def test_no_corner_walk_without_the_tour_switch(stage, monkeypatch):
                                         ("stop_latched", True)])
 def test_a_wave_turn_refused_before_it_sets_out_is_a_wave_where_she_stands(stage, monkeypatch, error, ends):
     """Review 25 Nov 02:3x: the refusal branch of `_walk` ignored `soft` -- Q or the laser's fit just out of the box
-    (a turn-only route is a map route) ended the whole opening. A latch from a person's stop still ends it."""
+    (a turn-only route is a map route) ended the whole opening. A latch from a person's stop still ends it.
+    30 Nov: the turn is the walk out's last step now; the separate turn is asked only when that one was held short --
+    here by the map's gate at the box's mouth (`test_the_walk_outs_turn_held_by_the_map_gate_...` below)."""
     box = stage
     _with_wave_face(100)
+    box["walkers"][1] = GATE_AT_THE_TURN
     real = event_walk.start
 
     async def start(spot, name, steps, **kw):
@@ -1077,6 +1113,31 @@ def test_a_wave_turn_refused_before_it_sets_out_is_a_wave_where_she_stands(stage
         assert event_tour.STATE["ended"] not in (None, "done") and ("pageant", "pageant") not in box["log"]
     else:
         assert ("pageant", "pageant") in box["log"] and event_tour.STATE["ended"] == "done", event_tour.view()
+
+
+#: The walk out walked all of its forward_m, then board_walk's map gate refused its after-box step (the turn to the globe):
+#: Q just out of the box, as `gate_on_map` says it.
+GATE_AT_THE_TURN = (STARTED + LINE(0.0, end=False) + "import time; time.sleep(0.1); " + LINE(1.0)
+                    + "print('[ 0.1] step 1 done', flush=True); import sys; "
+                    + "print('[ 0.2] STOP: localization quality 31 < 40 after the walk out (step 2) -- set the pose first', "
+                    "flush=True); sys.exit(2)")
+
+
+def test_the_walk_outs_turn_held_by_the_map_gate_is_a_wave_where_she_stands_out_of_the_box(stage):
+    """30 Nov (chat aa, before the deploy): the turn to the globe is the walk out's last step. Its map gate just out of
+    the box refusing it must not end the card nor leave the box latched "moved" (event_box first_step: out by the
+    forward's own closing line) -- she is out, the slow turn is asked once more on its own, the wave, the tour."""
+    from app import event_box
+
+    box = stage
+    _with_wave_face(100)
+    box["walkers"][1] = GATE_AT_THE_TURN
+    _run(box, timeout=25.0)
+    assert not event_box.held(), event_box.view()                         # out: every later walk may go
+    assert event_tour.STATE["turned_out"] is False
+    second = box["routes"][1]
+    assert [s.get("do") for s in second] == ["turn"] and second[0]["face"] == 100.0, box["routes"]
+    assert ("pageant", "pageant") in box["log"] and event_tour.STATE["ended"] == "done", event_tour.view()
 
 
 def _order_now() -> dict:

@@ -1,0 +1,23 @@
+{
+  "format": "emma-event-script-v1",
+  "about": "บทของการ์ด 1 เอง ตอนการ์ด 1 สั่งปิดม่านล็อบบี้ (เจ้าของ 30 พ.ย. 2026 ~16:15 วันงาน: \"ม่าน ... เพิ่มบทเข้าไป ... ตอนปิดม่าน\") · ไฟล์ของมันเองข้างไฟล์พิธี (CEREMONY_FILE แทน .json ด้วย .card1.json) รูปแบบและลายเซ็นเดียวกับบทพิธี (app/event_script.py) · ไม่อยู่ในลำดับพิธี ไม่อยู่ในรายการคิวของหน้าคุม/จอบอกบท/ตรวจเช้า (ใส่ในไฟล์พิธีเอง = ขึ้นทุกที่) · app/event_tour.py `_curtain_line`: การ์ด 1 ส่งคำสั่งปิดม่านจริง (CARD1_CURTAIN_CLOSE_S > 0, ไม่ใช่การกดซ้ำหลังสั่งไม่ได้) แล้ว Emma พูดบทนี้ระหว่างรอม่าน ก่อนไฟดับ/เพลง — เฉพาะเสียงอัดที่คนฟังแล้วเท่านั้น: เซ็นคำ (--by) และฟังเสียง (--listened) ครบสองขั้น ไม่งั้นไม่พูด (การ์ด 1 ไม่ให้ Gemini อ่านแทน) · ร่าง = การ์ด 1 เหมือนเดิมทุกอย่าง · เซ็น (หลังฟังไฟล์เสียงใน data/ceremony/voice/): .venv/Scripts/python.exe scripts/approve_event_script.py --file data/ceremony/floor1_ceremony.card1.json --by ชื่อ --listened · อัดใหม่: CEREMONY_FILE=data/ceremony/floor1_ceremony.card1.json .venv/Scripts/python.exe scripts/render_event_script.py --drafts --lang en --ids c1_curtain_close --fresh",
+  "host_th": "คุณมิกิ",
+  "speak": "en",
+  "about_speak": "เหมือนไฟล์พิธี: Emma พูด `en` (เสียงอังกฤษ) · `th` คือคำแปลไทยของบท (การ์ด 1 ไม่ส่งซับขึ้นจอห้อง)",
+  "cues": [
+    {
+      "id": "c1_curtain_close",
+      "scene": 1,
+      "scene_th": "เปิดตัว (การ์ด 1) — ปิดม่าน",
+      "script_lines": [],
+      "host_th": null,
+      "th": "กำลังปิดผ้าม่านล็อบบี้ค่ะ",
+      "en": "Closing the lobby curtains now.",
+      "numbers": [],
+      "note_th": "บทเพิ่ม 30 พ.ย. (เจ้าของ) คู่กับ s08_l14 'Opening the lobby curtains now.' · พูดเมื่อการ์ด 1 ส่งคำสั่งปิดม่านเท่านั้น · ร่าง: ยังไม่เซ็น ยังไม่ฟังเสียง",
+      "approved_by": null,
+      "approved_at": null,
+      "approved_sha256": null
+    }
+  ]
+}

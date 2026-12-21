@@ -19,10 +19,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: aqua_cinema_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "e8c92b6a1dfd169141bc1c0dde153eb634254b715ce059848d92e99976ed5c92",
+      "approved_voice_sha256": "55bdfa8e424309dd24cd281f223f62d99900f8397a634a7328a51747052d393a"
     },
     {
       "id": "x_common_sphere_where",
@@ -45,10 +45,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: common_sphere_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "83b7cdcd96a1d7155a2920e8492831d23bf217067ad60fa839d8da722004edcf",
+      "approved_voice_sha256": "aee466b3f6836683b367d025c689d99f4ba25b237f3f879bf47ce4638f48f6e8"
     },
     {
       "id": "x_coworking_where",
@@ -71,10 +71,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: coworking_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "126500078498f0fdd1982bf4cb7225a68eb0f5fd3c1617d04bb684cf20c9702f",
+      "approved_voice_sha256": "4582ad0b0873f3b15f380b0de6f654c5b877f0779fa24885624a672884db225a"
     },
     {
       "id": "x_developer",
@@ -107,10 +107,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: developer) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "a83803a94f522f07d65614e6b8591292c14d8d0411d3d569be3587124d3d83cf",
+      "approved_voice_sha256": "2d1efde82f4aa397cdd5dcd42a522dd003ebbdddee775d32bb8b5c000136b24c"
     },
     {
       "id": "x_developer_projects",
@@ -131,10 +131,10 @@
         "as the next one"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: developer_projects) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "b689a1b053838a18c38e7193351578095c7510d85ebfdf4ea099cbc9b03ce8ff",
+      "approved_voice_sha256": "d0002c3cbba55391339a3d79b0a10580181c086ca9c211af9e23521f6d9da6ce"
     },
     {
       "id": "x_executives",
@@ -146,10 +146,10 @@
       "en": "Empire Group is led by its CEO, Miki Haim, with Pudthachad Sucharitakul as Chief Operating Officer, Dor Haim as Chief Financial Officer, and Moran S. Haim as General Manager.",
       "numbers": [],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: executives) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "7b9997e61301a0f8d8bb71eca91199d17141502791a921e7a0dac1258f8f7bb7",
+      "approved_voice_sha256": "2d829b26caffe418545e52e5e45f62dc31e6daab3172f191a696ec0cf62c5e2b"
     },
     {
       "id": "x_facilities_basement",
@@ -161,10 +161,10 @@
       "en": "Down in the basement there's Aqua Cinema, an indoor pool, flowing into Journey to Mars, a Himalayan Salt Sauna, an Ice Bath, a Floating Swing Sauna, a Crystal Stone Sauna, and the Hydrotherapy Capsule.",
       "numbers": [],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: facilities_basement) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "b398e0348976f5dde7d695bfa74a375f9e943a8621477dd2befecb6fc93e682e",
+      "approved_voice_sha256": "86e2b055cfb0ef1c090cbc5c526ba82a6c156ef78ddc1570160bfc55238cd3ba"
     },
     {
       "id": "x_facilities_ground",
@@ -176,10 +176,10 @@
       "en": "On the ground floor there's Biogenesis, our fitness centre by the pool, a Spinning Class studio, a Pilates Studio, Bungee Gym & Yoga, and Junior World for the kids.",
       "numbers": [],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: facilities_ground) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "cbece712aead8f3d7911f9b015fdaaa0b5488a983a63244cef5d2b9c5d645603",
+      "approved_voice_sha256": "986ce7e837a273dceff34fecbc78a067f5658cbf8d1ae444e7717100cbcf02bf"
     },
     {
       "id": "x_facilities_level3",
@@ -197,10 +197,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: facilities_level3) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "8c0ff34151f5d6c8457907ccf1037cba7b3ebf30f0e82c497af30c1b2053cd87",
+      "approved_voice_sha256": "7b3f77ed726bc1cd7235e674ca140141be091d41477e450c293dde68ba919178"
     },
     {
       "id": "x_fitness_where",
@@ -227,10 +227,10 @@
         "ครึ่งหนึ่งเป็นแบบสายพานโค้ง"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: fitness_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "7aa5a01ee04e69943364ebf69b0b654ec5922590af80123577a751253c994bc5",
+      "approved_voice_sha256": "2c8ec476d6c8898faf9cf8a2bf2eabfdcee7bebbd58f7405e03ed7029f9d0dbd"
     },
     {
       "id": "x_for_families",
@@ -248,10 +248,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: for_families) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "8303d9da7ab8f9aeee0fdda1fda917ddbea53e2612cbae8fde25714ecac60c6b",
+      "approved_voice_sha256": "f02b3da4d74a3cce45c5d8b346cdac3dee62a04887020d08089c7a8c0bb641f0"
     },
     {
       "id": "x_hydro_capsule_where",
@@ -269,10 +269,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: hydro_capsule_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "aa6747fed19116051d44a6d00d83c5b1cbfd36b390eb0e7449b06b7750007c20",
+      "approved_voice_sha256": "6c5bcf2f6a75e5a4f9ab8a44b306d425108e0be87e99146bf89ee530d2b86414"
     },
     {
       "id": "x_ice_bath_where",
@@ -290,10 +290,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: ice_bath_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "91839150ee6f50a148bb60c6b152c9318bfadffe8bb3024f13d784983a9884de",
+      "approved_voice_sha256": "67f2255f018beeb41f122ecbc06e84970f6ce935cac4fe3e94829a66a45c3098"
     },
     {
       "id": "x_journey_future_where",
@@ -314,10 +314,10 @@
         "ผนังด้านหนึ่ง"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: journey_future_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "db3cfef8216aa34cd772a221edddd6ace61431b2a525667bba8156c2f28d489d",
+      "approved_voice_sha256": "088d75b56bb5e93d3b01c698ee1bec1484a92c2125b1b480adb1a469f7dd9bc8"
     },
     {
       "id": "x_journey_mars_where",
@@ -335,10 +335,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: journey_mars_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "a3e2aa7914824f5da514096127ac2de49769502ee3f6acd89ed7ba3e041edaac",
+      "approved_voice_sha256": "f9a17d714c72622434f3bc2cd5c4c22029a2fef62a009163a4a0355476cd74a0"
     },
     {
       "id": "x_kids_room_where",
@@ -356,10 +356,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: kids_room_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "c063df81a10a466dac6703eb0197d831471a5d5b82fbb26dc36d1b874c6b4bd5",
+      "approved_voice_sha256": "fa99f4e7558992990b2ec5d4b321a19f9e992e57b06108c8da567983ed251c41"
     },
     {
       "id": "x_lagoon_islands",
@@ -382,10 +382,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: lagoon_islands) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "86f5dc84d029d430edea33930d1c33ea3d0ba3374a5b503efcc01c98fbcb6f8a",
+      "approved_voice_sha256": "2180e233bd4d9db76fd4c1e538aa5b8a87b4e0da50a360aee52e6fdcadbcbc76"
     },
     {
       "id": "x_lobby_where",
@@ -411,10 +411,10 @@
         "the very first step"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: lobby_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "38470d624f79b7791f0c4e6ab4b42d69b481205604ff5afc827f57c93a68e792",
+      "approved_voice_sha256": "4287021fbb1220a42104bd678ba4ae3947646e3dbd08c0310c0549a8360983bf"
     },
     {
       "id": "x_nearby_7eleven",
@@ -441,10 +441,10 @@
         "in one stop"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: nearby_7eleven) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "9f03e99034e4b0001b1cfccb49a2c272ad2a22cab3e2ed8e95e7cf5aea37498d",
+      "approved_voice_sha256": "2580ad6ab170e2fd8cdf8dd8f0eb81c953124c2b0a1a049c728f69c8c5d529b7"
     },
     {
       "id": "x_nearby_attractions",
@@ -480,10 +480,10 @@
         "ตลาดน้ำสี่ภาค"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: nearby_attractions) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "928ab200c8cd0ff59d1f2665eb1b784dd73c02d93fcd35de5c761fb18e396c21",
+      "approved_voice_sha256": "d5892fce2de56c9253be31fcfff84ffd898db28f4c30d6472507bd9650143dce"
     },
     {
       "id": "x_nearby_hospitals",
@@ -511,10 +511,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: nearby_hospitals) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "8490e379eeb348147d468a1688a129c2f01987ab28dd1e456991756a1669db62",
+      "approved_voice_sha256": "0abaf9f80f61114eafc34ac4f151a38aefcb5c5f16f9927743ee808035756b7c"
     },
     {
       "id": "x_nearby_restaurants",
@@ -547,10 +547,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: nearby_restaurants) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "4e23ab3b68146d2d8774add2e0e50cab845cca9db74ea051a11590525cb30be0",
+      "approved_voice_sha256": "4f9043481a30a299292f1917fbb42ac3350f1227db48fb724585759f8992c610"
     },
     {
       "id": "x_nearby_schools",
@@ -593,10 +593,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: nearby_schools) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "5a36cf65974dca63f7a48258fd3444016c927283162f8a38af3c97bbfb90a9eb",
+      "approved_voice_sha256": "5443d10940b440c5d6b874e6984fbf82245f414417bbaf2fac2af21377fdaf55"
     },
     {
       "id": "x_park_green",
@@ -619,10 +619,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: park_green) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "fd624300e80789deb1a521acafc81403b31ac36d4835c5a08d0f33a823bdb77d",
+      "approved_voice_sha256": "a5a0dde4f0688814b9f65f954de3819123869bb994686702837137eb8a4a4e22"
     },
     {
       "id": "x_pilates_where",
@@ -645,10 +645,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: pilates_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "f4a32733ce7ad0bb9c2e1751984863fec3099c5857dbbdc19e5245d82534e2cd",
+      "approved_voice_sha256": "d4ba1656cf6d4b1c46eacc051be0d1d78afc0b82d019eb70c6a11bf5a240b6d5"
     },
     {
       "id": "x_playground_where",
@@ -660,10 +660,10 @@
       "en": "The Playground is an outdoor play area by the pool, next to Junior World. It's space-themed, with a spaceship to climb, slides, swings and trampolines, plus a splash pond with fountains, right by the Kid Pool.",
       "numbers": [],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: playground_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "bb96d7b828a85d6723625fc9b619ccd23aef61a3547348481b70d4b44aa30646",
+      "approved_voice_sha256": "033ee1a911caa715333385d356f05286c4d52595d0eac19e2937f2855e5037f0"
     },
     {
       "id": "x_pools_all",
@@ -704,10 +704,10 @@
         "The main one"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: pools_all) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "6db8a90b5ef398d7cf379f28e6093cf73d8d3c0f25dc2256d61aecd7c3a3bc4a",
+      "approved_voice_sha256": "d360eda481dea52d84a0c0eb866bacc962235038339a7d1c028e9ad19bed7bb0"
     },
     {
       "id": "x_salt_sauna_where",
@@ -722,10 +722,10 @@
         "the first room"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: salt_sauna_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "51af53425caff0e6049ebcaaaedbd735bcfbe086fe0edbdfcdee2e1add84ab68",
+      "approved_voice_sha256": "6f6b47dda29770f94dece786bd95762d54b972ee4e5f5595632bd49495e07fcf"
     },
     {
       "id": "x_saunas_where",
@@ -743,10 +743,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: saunas_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "8f4361b65fe9aeebbcbdb52b0de8ecad9a5758391182081c4fd8138e53a57fea",
+      "approved_voice_sha256": "be8228ec7cac0a2515eddbc504a35b32f6081eefc456500473292b3e579ba680"
     },
     {
       "id": "x_site_area",
@@ -774,10 +774,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: site_area) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "cc383551bfc3a58e7f53835fad43a1f309dec4eb3966a5ec76caa5614157f126",
+      "approved_voice_sha256": "552f1421aa4b7f53197ce383e14f38b5201d48566245f1b715d3de60e4a67482"
     },
     {
       "id": "x_sky_pool_where",
@@ -800,10 +800,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: sky_pool_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "972d77cafa9e2d760c2af0ae09dc9a0618b73ae4a2fbfb3204401523faa40b95",
+      "approved_voice_sha256": "a7437bd1642502415f623fd8322bae9426d3d4829bde8207dab93f40f6842c1d"
     },
     {
       "id": "x_smart_environment",
@@ -815,10 +815,10 @@
       "en": "Our project looks after its environment with smart systems, like a Weather and UV System for the conditions outside. A Water Quality Dashboard keeps watch on the pool water, such as its temperature and pH. An Air Quality Dashboard and CO₂ sensors watch the air around the buildings. A Smart Irrigation System looks after the planting, managed zone by zone and with the weather, so the gardens stay green all year.",
       "numbers": [],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: smart_environment) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "491c8077ad55c37bf2b97d41d1ae551b359ce974ea56199caa61d01db38fa452",
+      "approved_voice_sha256": "06850cbd36706920470f316e11a3bbae75550bdef812ff5060361ce163a0b038"
     },
     {
       "id": "x_social_lounge_where",
@@ -841,10 +841,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: social_lounge_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "daae85c175c56730bb19c0038c1af12f23e8cccaaef383150215a18c0f016b1f",
+      "approved_voice_sha256": "c50c8efce488cc0df5e9225ffd3fa3b5e54f8b0df50b8c4f401f7b0408457935"
     },
     {
       "id": "x_spinning_class_where",
@@ -867,10 +867,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: spinning_class_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "88a6eaceb46eb076c28b268d5f33bfe2c651339ef596619ce0f39e13d1d5b81f",
+      "approved_voice_sha256": "af8080cac347d8299b47bff6b70eef84e5a03ad02737e14f8f51c18839ce6f1e"
     },
     {
       "id": "x_swing_sauna_where",
@@ -888,10 +888,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: swing_sauna_where) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "36806a414ec8a38651be45da1cd2e63267bfb903caa5d3c27e3cb8e37ce0baca",
+      "approved_voice_sha256": "8cb18c0f9233a1ff7caaf91b36cd1517db65896e706d72321ab1e1fa3f508ebf"
     },
     {
       "id": "x_travel_airports",
@@ -913,10 +913,10 @@
         "ชั่วโมงครึ่ง"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: travel_airports) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "7098a5c0391298af2d31859470306ce898fa2bf7607bae6d60589e463ea97442",
+      "approved_voice_sha256": "37e27a946a774afacaad9f9e57c4a3e8cb7080687eb7f29c3476894e18833175"
     },
     {
       "id": "x_travel_bangkok",
@@ -948,10 +948,10 @@
         "1 ชั่วโมงครึ่ง"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: travel_bangkok) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "ed75b41fe71c871c96e89dd9c38f1f4f95e4704594b08882c080485a470b9120",
+      "approved_voice_sha256": "8aefffaecd888cd422be7e7ff106005b773c225bf02846736dcc080c1292ad74"
     },
     {
       "id": "x_travel_malls",
@@ -974,10 +974,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: travel_malls) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "dcd2a864a6057356c69e3292ecf0291a76838b149ab4c4c40cb4f5f36d64ee2a",
+      "approved_voice_sha256": "54cb065953d53c28197008eb04a3d39e26c5d1d2f318dd9935470a83c653cd9f"
     },
     {
       "id": "x_unit_compare_1br_2br",
@@ -1005,10 +1005,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: unit_compare_1br_2br) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "a2d5af36b23d1e7af61fd368082f81183f10079070a85727636e8d7468f6ad66",
+      "approved_voice_sha256": "ff065daf9b2bc1b7d1c496a5a185bc4634d6eac442632b002818fa56679442f5"
     },
     {
       "id": "x_unit_one_bedroom",
@@ -1045,10 +1045,10 @@
         "ห้องนอนเดียว"
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: unit_one_bedroom) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "0b29e45c7aa827813840437f553b1684d42ab5362e00ed71c5afe7832aeae0f9",
+      "approved_voice_sha256": "a26c619c2dd5534364ba84bd41237e0325fbe0924e7c3f46fc5c4a67dbdad542"
     },
     {
       "id": "x_unit_studio",
@@ -1071,10 +1071,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: unit_studio) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "685fa2daa4f8ef00c8514d995d41f306fa03225446b5c6f941e4b06f4c514c83",
+      "approved_voice_sha256": "682df2e7022875e20ff195f485673eb83ee1254a96aa5f499bba8b0c7a6ae2f7"
     },
     {
       "id": "x_unit_two_bedroom",
@@ -1107,10 +1107,10 @@
         }
       ],
       "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: unit_two_bedroom) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
-      "approved_voice_sha256": null
+      "approved_by": "pete",
+      "approved_at": "2026-11-26T09:11:45+07:00",
+      "approved_sha256": "3d608ebb82e2e2d1d7159e3116e7507fcb5a3d4e68eb7e71596feaa09c46c031",
+      "approved_voice_sha256": "3400308ba0098773eef48da007a28313edac5aaf12d0725f29db5ad4a03eb547"
     },
     {
       "id": "x_units_by_building",
@@ -1118,13 +1118,13 @@
       "scene_th": "คุณมิกิถามเรื่องนอกบท",
       "show": "units_by_building",
       "host_th": null,
-      "th": "ทั้ง 1,066 ยูนิตอยู่ใน 6 อาคารค่ะ อาคาร A 146 ห้อง อาคาร B 200 ห้อง อาคาร C 176 ห้อง อาคาร D 168 ห้อง อาคาร E 184 ห้อง และอาคาร F 192 ห้องค่ะ",
-      "en": "Our 1,066 residences are in six buildings: Building A has 146, Building B 200, Building C 176, Building D 168, Building E 184 and Building F 192.",
+      "th": "ทั้ง 900 กว่ายูนิตอยู่ใน 6 อาคารค่ะ อาคาร A 146 ห้อง อาคาร B 200 ห้อง อาคาร C 176 ห้อง อาคาร D 168 ห้อง อาคาร E 184 ห้อง และอาคาร F 192 ห้องค่ะ",
+      "en": "We have over 900 residences in six buildings: Building A has 146, Building B 200, Building C 176, Building D 168, Building E 184 and Building F 192.",
       "numbers": [
         {
-          "say": "ทั้ง 1,066 ยูนิตอยู่ใน 6 อาคารค่ะ",
+          "say": "ทั้ง 900 กว่ายูนิตอยู่ใน 6 อาคารค่ะ",
           "source": "story:units_by_building",
-          "as": "ทั้ง 1,066 ยูนิตอยู่ใน 6 อาคารค่ะ"
+          "as": "ทั้ง 900 กว่ายูนิตอยู่ใน 6 อาคารค่ะ"
         },
         {
           "say": "อาคาร A 146 ห้อง อาคาร B 200 ห้อง",
@@ -1142,10 +1142,10 @@
           "as": "อาคาร E 184 ห้อง และอาคาร F 192 ห้องค่ะ"
         }
       ],
-      "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: units_by_building) — ภาพบนจอคือเรื่องเดียวกัน",
-      "approved_by": null,
-      "approved_at": null,
-      "approved_sha256": null,
+      "note_th": "บรรทัดของเรื่องเล่าที่อนุมัติแล้ว (stories.json: units_by_building) — ภาพบนจอคือเรื่องเดียวกัน · 28 พ.ย. 2569: จำนวนรวม 900 กว่ายูนิต / over 900 แทน 1,066 ตามที่คุณมิกิขอ (owner approved in chat 28 Nov) — ตัวเลขแยกอาคารไม่ได้แตะ รวมกันยังเป็น 1,066 · เสียงอัดเดิมไม่ตรงคำใหม่ = Gemini อ่านสดจนกว่าเจ้าของจะฟังเทคใหม่",
+      "approved_by": "pete",
+      "approved_at": "2026-11-28T17:40:03+07:00",
+      "approved_sha256": "3287f495827d6ae834c43469f07845035d504d99df92987fbc78b9cbc614cfce",
       "approved_voice_sha256": null
     }
   ]

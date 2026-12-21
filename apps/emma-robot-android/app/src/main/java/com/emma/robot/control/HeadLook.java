@@ -9,8 +9,8 @@ package com.emma.robot.control;
  * robot's left / down -- and never a pulse. The pulses, the channels and the
  * hard clamps are here, in the robot's own code.
  *
- * Why the span is wider than BodyGestures' +-40 (which stays, for the voice
- * gestures): on 15 Oct the owner had ch7 and ch8 driven to 1300 and 1700
+ * Why the span is wider than BodyGestures' (ch7 +-40 until 8 Dec, +-80 since -- its
+ * voice gestures): on 15 Oct the owner had ch7 and ch8 driven to 1300 and 1700
  * with a camera on the robot, twice, 60/60 commands without an error --
  * ch7 + = the robot's left, ch8 + = down (docs/robot-arm-command-map-
  * 2026-09-16.md, "หมายเลขช่องเซอร์โว"; the limits and their evidence are in

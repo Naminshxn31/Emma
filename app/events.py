@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import Callable
 
 from app import turnlog
@@ -176,6 +177,12 @@ async def announce(
     from app import display
     from app import session as session_module
 
+    # `took_ms` / `summon_ms` on the row: the time from this call to the text going up, and the
+    # part of it spent waiting for a line to be dialled. Turn-log `t` is HH:MM:SS, and a camera
+    # greeting's whole wait was readable only to the second (owner 29 Nov, "ค.เร็วในการทักทาย?").
+    started = time.monotonic()
+    timing: dict = {}
+
     if source.startswith("face_"):
         # MUTE_CAMERA_GREETS=false: muted means no greeting either, on a line
         # still open as much as on a line the bell would have opened.
@@ -220,9 +227,10 @@ async def announce(
             session = session_module._active
             if session is not None and session.provider is not None:
                 break
+        timing["summon_ms"] = round((time.monotonic() - started) * 1000)
     if session is None or session.provider is None:
         logger.info("no live session — dropping the %s announcement", source)
-        turnlog.record("announce", source=source, sent=False, reason="no session")
+        turnlog.record("announce", source=source, sent=False, reason="no session", **timing)
         return False
 
     async with _lock:
@@ -288,6 +296,7 @@ async def announce(
             text = with_held_language(text, session.provider)
         if said_private:
             session._said_private = 1            # before the send: her first words can beat its return
+        timing["took_ms"] = round((time.monotonic() - started) * 1000)
         try:
             await session.provider.send_text(text)
         except Exception:
@@ -318,10 +327,13 @@ async def announce(
         # robot_arm.greet() preserves every hardware gate and the voice is
         # already on its way while the serial request is attempted.
         if arm_greeting:
-            from app import robot_arm
+            from app import robot_arm, speech_gestures
 
-            await robot_arm.greet(session=session)
+            # FACE_GREETING_WAVE (owner 14 Dec: "ทักก่อน แล้วยกมือทักทาย"): on the robot face her hand goes up once
+            # her voice of this greeting has started, not now -- the text's answer is 1-2 s away
+            if not speech_gestures.queue_greeting_wave(session):
+                await robot_arm.greet(session=session)
 
     logger.info("announced %s after waiting %.1fs for audio", source, waited)
-    turnlog.record("announce", source=source, sent=True, waited=round(waited, 1))
+    turnlog.record("announce", source=source, sent=True, waited=round(waited, 1), **timing)
     return True

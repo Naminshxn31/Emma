@@ -59,7 +59,10 @@ def test_the_pc_opens_only_the_robot_face_page_in_a_kiosk_of_its_own(pc):
     client, calls, tmp = pc
     url = "http://192.168.1.197:8002/mirror?ticket=abc"
     out = _do(client, "emma_screen_open", url=url)
-    assert out == {"ok": True, "opened": "emma_screen", "browser": "chrome", "display": "DISPLAY1"}
+    # ("room": the keeper that gives her the screen and the sound -- off in tests, conftest; 28 Nov)
+    # ("closing_browsers": the staff's Edge / Chrome closed once her window is up -- off in tests, conftest; 29 Nov)
+    assert out == {"ok": True, "opened": "emma_screen", "browser": "chrome", "display": "DISPLAY1", "room": False,
+                   "closing_players": False, "closing_browsers": False}
     # the old window goes first: one face, never a second one on top
     assert calls.index(("windows", True)) < next(i for i, c in enumerate(calls) if c[0] == "popen")
     args = next(c[1] for c in calls if c[0] == "popen")
@@ -478,6 +481,38 @@ def test_only_the_two_screen_actions_can_ever_leave_for_a_room_pc():
         if path.name in ("room_agent.py", "room_screens.py"):
             continue
         text = path.read_text(encoding="utf-8")
+        if path.name == "globe_clip.py":
+            # the LED globe's laptop (owner 26 Nov ~13:20): its own wire, its own five actions and nothing of the screen
+            from app import globe_clip
+
+            assert "emma_screen_" not in text, path
+            # (+ globe_black, owner 26 Nov ~15:10: the globe black until the show)
+            # (+ globe_loop, owner 26 Nov ~21:10: the loop clips -- a name from the laptop's own list)
+            assert set(globe_clip.ACTIONS) == {"globe_ready", "globe_black", "globe_play", "globe_stop", "globe_close",
+                                               "globe_status", "globe_loop"}
+            with pytest.raises(ValueError):
+                asyncio.run(globe_clip._ask("emma_screen_open", {"url": "http://x/mirror"}))
+            continue
+        if path.name == "hall_films.py":
+            # the hall laptop's own copies of the event's films (owner 27 Nov "เก็บวิดีโอไว้ในโน้ตบุ๊กจอใหญ่"): what it
+            # holds, and fetch one -- nothing of the screen, nothing else of the room
+            from app import hall_films
+
+            assert "emma_screen_" not in text, path
+            assert set(hall_films.ACTIONS) == {"hall_films", "hall_film_fetch"}
+            with pytest.raises(ValueError):
+                asyncio.run(hall_films._ask("emma_screen_open", {"url": "http://x/mirror"}))
+            continue
+        if path.name == "hall_clips.py":
+            # the hall laptop's clips at rest (owner 1 Dec ~09:55, the big screen's clip buttons): their list -- nothing of
+            # the screen, nothing else of the room
+            from app import hall_clips
+
+            assert "emma_screen_" not in text, path
+            assert set(hall_clips.ACTIONS) == {"hall_clips"}
+            with pytest.raises(ValueError):
+                asyncio.run(hall_clips._ask("emma_screen_open", {"url": "http://x/mirror"}))
+            continue
         assert "emma_screen_" not in text and "/do\"" not in text, path
 
 
@@ -952,5 +987,34 @@ def test_the_room_echo_guard_sits_on_the_mic_path_before_the_name_ears_and_the_p
     pump = src.split("async def _browser_to_provider(self)", 1)[1].split("if (text := message.get(\"text\"))", 1)[0]
     order = [pump.index(part) for part in ("self._mic_report(data)", "data = self._room_echo_guard(data)",
                                            "if data is None:\n                        continue",
-                                           "self._hear_name(data)", "await self.provider.send_audio(data)")]
+                                           "self._hear_name(data)", "await self._send_mic(data)")]   # (the forwarding, 27 Nov)
     assert order == sorted(order)
+
+
+def test_the_robot_has_no_big_screen_any_more():
+    """Owner 4 Dec 2026: "ไม่มีเปิดจอใหญ่แล้ว ทุกอย่างออกจากหุ่นทั้งหมดเลย". The listener is closed as well as the button: a
+    page left open on the laptop (its URL carries sound=1) would otherwise go on showing Emma and playing her voice."""
+    env = dict(line.split("=", 1) for line in (ROOT / "data" / "robot-server" / "robot.env").read_text(
+        encoding="utf-8").splitlines() if "=" in line and not line.startswith("#"))
+    assert env["MIRROR_PORT"] == "0" and env["ROOM_SCREENS_ENABLED"] == "false"
+    assert env["ROOM_SCREEN_SOUND"] == "false" and env["STAFF_OPEN_BIG_SCREEN"] == "false"
+    assert env["HALL_FILMS_SCREEN"] == "", "the staff page's poll must not ask the laptop either"
+    assert "screens" not in env["TOOL_GROUPS"].split(",")
+
+
+def test_with_those_settings_nothing_is_offered_watched_or_listened_for(monkeypatch):
+    import uvicorn
+
+    from app import mirror_server
+
+    def bound(*a, **k):
+        raise AssertionError("a listener was set up")
+
+    monkeypatch.setattr(uvicorn, "Config", bound)
+    monkeypatch.setattr(settings, "room_screens_enabled", False)
+    monkeypatch.setattr(settings, "mirror_port", 0)
+    monkeypatch.setattr(settings, "mirror_token", "t" * 32)
+    assert room_screens.offered() is False
+    room_screens.start()
+    assert room_screens._task["task"] is None
+    asyncio.run(asyncio.wait_for(mirror_server.serve(), 2))

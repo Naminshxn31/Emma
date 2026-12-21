@@ -328,6 +328,26 @@ class Settings:
     #: 120 s that ends it while people stood there talking. 0 = the 30 Sep rule as it
     #: was: a used line is a conversation until it ends.
     face_greet_lapse_s: float = float(os.getenv("FACE_GREET_LAPSE_S", "0") or 0)
+    #: A greeting the camera decided but did not send (she was talking, the call was muted by a tap, the
+    #: line changed) is OWED, not "greeted": the person is asked about again every 12 s while they stay
+    #: (5 min at most) and greeted once she is free (facewatch `Watcher.owe`), and a stranger not greeted
+    #: is not "ทักแล้ว" on the screen. Owner 14 Dec: "บางทีมันยังไม่ทักเลย แต่พอเห็นมันก็ขึ้นว่าทักไปแล้ว
+    #: แล้วต้องรอ" -- robot log 16 Nov-14 Dec: 43 named decisions not greeted (22 greeted), each then sat out
+    #: FACE_COOLDOWN_S (600 s) as greeted. Off = the old rule (the cooldown `see()` sets at the decision
+    #: stands) everywhere but the Emma Event call with EVENT_GUEST_NAMES, which always owed (29 Nov).
+    face_greet_owed: bool = _get_bool("FACE_GREET_OWED", False)
+    #: The camera's greeting first, then her hand: `greet_arm` (the vendor's "ยกแขนทักทาย", group 3) once her
+    #: voice of the greeting has started (app/speech_gestures.py `queue_greeting_wave`), in place of the
+    #: handshake (group 6) sent the moment the text was accepted -- ~2 s before she said a word (robot log 14
+    #: Dec, every greeting of the morning). Owner 14 Dec: "อยากให้มันทักก่อน แล้วยกมือทักทาย". A robot that
+    #: cannot play greet_arm then gets the handshake, at the same moment. Off = the handshake as before.
+    face_greeting_wave: bool = _get_bool("FACE_GREETING_WAVE", False)
+    #: Owner 14 Dec: "ถ้าเจอแล้วหน้าไม่สามารถอ่านได้ก็บอกให้เขาถอย" -- both cases (his answer): somebody the lidar
+    #: sees standing close in front while the head camera reads no face, and a face read but scoring "probably
+    #: somebody it may name" (facewatch `Sighting.unclear`). Either way she greets and asks them to step back
+    #: (app/greeter.py `_step_back_due`, `greeting_for`). Robot log 1-14 Dec: with a person within 0.4 m the head
+    #: camera (19 deg wide) saw a face 1 time in 18, within 0.6 m 26 %. Off = neither.
+    face_step_back: bool = _get_bool("FACE_STEP_BACK", False)
     # Narrower than this and they are across the room, not at the door —
     # which is also where recognition is least reliable, so both reasons
     # point the same way.
@@ -450,6 +470,9 @@ class Settings:
     guest_sync_port: int = int(os.getenv("GUEST_SYNC_PORT", "0") or 0)
     guest_sync_host: str = os.getenv("GUEST_SYNC_HOST", "0.0.0.0").strip() or "0.0.0.0"
     guest_sync_key: str = _get_token("GUEST_SYNC_KEY")
+    #: The project computer's copy of the booth's guests (app/guest_archive.py, owner 29 Nov: "ให้ส่งมาที่เครื่องนี้ด้วย").
+    #: Empty = data/faces/archive. Read only by scripts/guest_archive.py: no greeter opens it.
+    guest_archive_dir: str = os.getenv("GUEST_ARCHIVE_DIR", "").strip()
     #: Walking up to a scanned guest (app/face_approach.py). Off; and even on it
     #: does nothing until EVENT_WALK_ENABLED and staff press "on" on the phone page.
     face_approach: bool = _get_bool("FACE_APPROACH", False)
@@ -497,6 +520,24 @@ class Settings:
     #: there is a conversation and no walk. 126 = ~3.9 m named, 164 (x 1.3) = ~3 m stranger.
     #: Further than that, a face she can see is a reason to walk up.
     face_approach_door_px: int = int(os.getenv("FACE_APPROACH_DOOR_PX", "126"))
+    #: The robot stationed at the floor-1 lobby's front for daily use (owner 3 Dec 2026, "ทำเลย" to walking up
+    #: with nobody holding the phone page): staff switch the walk-up on once and may close the page. Its 5 s dead
+    #: man's switch no longer turns the walk-up off nor stops its walks (event_walk `Run.unattended`); the robot
+    #: face gone pauses it rather than turning it off; the switch survives a server restart
+    #: (FACE_APPROACH_ARMED_FILE). A person's stop -- the voice, B / the robot's screen, the desk, the red stop --
+    #: still turns it off until somebody presses on again, and the E-stop is the robot's own. Off = as before.
+    face_approach_unattended: bool = _get_bool("FACE_APPROACH_UNATTENDED", False)
+    #: Where that switch is kept across a restart (unattended only). "" = not kept.
+    face_approach_armed_file: str = os.getenv("FACE_APPROACH_ARMED_FILE", "data/robot/approach_armed.json").strip()
+    #: After a walk up she walks back to her post -- where she stood when staff switched it on -- once nobody has
+    #: talked with her for FACE_APPROACH_RETURN_AFTER_S (owner 3 Dec: "เดินกลับจุดประจำหน้าประตู"; until then she
+    #: stayed where she greeted, and drifted from the door one greeting at a time). Off = she stays, as before.
+    face_approach_return: bool = _get_bool("FACE_APPROACH_RETURN", False)
+    face_approach_return_after_s: float = float(os.getenv("FACE_APPROACH_RETURN_AFTER_S", "20"))
+    #: The floor-1 lobby's lights by voice, for anyone (app/lobby_lights.py, owner 3 Dec 2026): "id|ip/ch[,ip/ch]|
+    #: ชื่อไทย|English;..." -- the Shelly relays the ceremony drove. Empty = no `lobby_lights` tool (and the group
+    #: `lights` must also be in TOOL_GROUPS).
+    lobby_lights: str = os.getenv("LOBBY_LIGHTS", "").strip()
     #: The head camera says whether that is a person (app/person_vision.py; owner 5 Nov: "ให้กล้องช่วย
     #: ตรวจดูไม่ได้หรอ แบบเห็นเป็นคน ก็เข้าไปทัก"). On top of FACE_APPROACH_ANYONE: somebody who stood still
     #: all along, in the lens or glanced at, becomes somebody to walk up to, and what the lidar found
@@ -521,6 +562,11 @@ class Settings:
     #: (Watcher.deciding, NAME_SPAN_S; a stranger keeps FACE_FPS's pace), no pause before a
     #: greeting nothing plays before, and `track_s` + `face_perf` rows. Off = as before.
     face_fast_confirm: bool = _get_bool("FACE_FAST_CONFIRM", False)
+    #: Pre-ring the line for a NAME on its first frame instead of its second (facewatch
+    #: `someone_at`; owner 29 Nov "ค.เร็วในการทักทาย?"). With FACE_CONFIRM_FRAMES=2 the second
+    #: frame is the deciding one, so a greeting on a line that was down waited the whole dial.
+    #: Dials only: the name still needs every frame of its streak. Off = the floor of two, as before.
+    face_ring_named_first: bool = _get_bool("FACE_RING_NAMED_FIRST", False)
 
     # --- Wake word ("Emma") ---
     # Off by default: the gallery robot is started by staff each morning and
@@ -640,6 +686,19 @@ class Settings:
     # tolerated here rather than diagnosed at the first customer question.
     inventory_url: str = _get_token("INVENTORY_SUPABASE_URL").rstrip("/")
     inventory_key: str = _get_token("INVENTORY_SUPABASE_KEY")
+    #: The program account the inventory side made for us (28 Nov 2026,
+    #: condo-inventory role "customer": reads units and statuses, cannot
+    #: change one) -- app/inventory_auth.py signs in with these (Supabase
+    #: password grant + the project's publishable key), keeps the one-hour
+    #: token and refreshes it. All three set = used INSTEAD of the
+    #: service-role key above (which bypasses RLS and could write anything),
+    #: and scripts/robot_server.py then keeps that key off the robot; any one
+    #: blank = the service-key path exactly as before. The password is the one
+    #: value here that may hold a space: stripped, not cut at the first one.
+    inventory_email: str = _get_token("INVENTORY_SUPABASE_EMAIL")
+    inventory_password: str = field(
+        default=os.getenv("INVENTORY_SUPABASE_PASSWORD", "").strip(), repr=False)
+    inventory_publishable_key: str = _get_token("INVENTORY_SUPABASE_PUBLISHABLE_KEY")
     #: Seconds a fetched unit stays fresh. Short on purpose: the whole point
     #: of the live link is that "ว่าง" means now, not yesterday.
     inventory_cache_s: float = float(os.getenv("INVENTORY_CACHE_S", "30"))
@@ -673,11 +732,27 @@ class Settings:
     #: picked, and the screen would list nineteen offers that do not exist.
     #: Turn it on only once the rows in the sales system are real.
     units_promotions: bool = _get_bool("UNITS_PROMOTIONS", False)
+    #: The starting prices she says come live from the sales system (app/live_prices.py; owner 30 Nov
+    #: 2026 evening, after the sales team raised every unit 100,000 baht there): per quoted type the
+    #: cheapest available unit, Thai = promo_price, foreign = base_price, replacing the approved
+    #: "ราคาเริ่มต้น" line's value at render time -- and beside tool results / the price search for a
+    #: call older than the change. Unreachable = no figure (never the file's). Off = the sales room
+    #: PC's prompt byte-identical; robot.env on.
+    live_start_prices: bool = _get_bool("LIVE_START_PRICES", False)
+    #: Seconds one read of those prices stays fresh (a failed read: 30 s, app/live_prices.FAILED_TTL_S).
+    live_start_prices_cache_s: float = float(os.getenv("LIVE_START_PRICES_CACHE_S", "300"))
     #: Where the floor-plan images live. The sales app serves them as public
     #: static files on its Vercel deployment; floor->path comes from
     #: project sales/floor-plan-assets.json (copied from condo-inventory — recopy when
     #: their plans change). Not a secret, just an address.
     inventory_plan_base: str = _get_token("INVENTORY_PLAN_BASE") or "https://condo-inventory.vercel.app"
+    #: Keep the floor-plan pictures this machine has verified (app/plan_copies.py,
+    #: 11 Dec): show_plan's slow part on the robot was downloading, every five
+    #: minutes, bytes whose sha256 the manifest already pins. Off = download
+    #: each time, as before; robot.env on. The folder is under data/robot/
+    #: (gitignored, written by the robot's own server).
+    plan_picture_cache: bool = _get_bool("PLAN_PICTURE_CACHE", False)
+    plan_picture_dir: str = os.getenv("PLAN_PICTURE_DIR", "data/robot/plan-pictures")
     #: One JSON line per turn — see app/turnlog.py. Records what guests say,
     #: so it is a privacy decision as much as a debugging one; off with
     #: TURN_LOG=false. No audio is ever written, only text.
@@ -705,6 +780,18 @@ class Settings:
     #: searched by words only, with one log line; queries still embed. The
     #: PC builds, `robot_server.py deploy` ships the cache.
     embed_build: bool = os.getenv("EMBED_BUILD", "true").strip().lower() not in {"false", "0", "no"}
+    #: The local embedding model, as written in .env ("" = MiniLM). What USES it
+    #: is app/tools/retrieval.LOCAL_MODEL (read at import, with its default) --
+    #: this line is its entry in the register of settings: robot.env names
+    #: Xenova/bge-m3-int8 since 9 Dec, and every robot.env key must be one
+    #: config reads (tests/test_robot_server: a typo is a silent no-op).
+    embed_local_model: str = os.getenv("EMBED_LOCAL_MODEL", "")
+    #: Embed the texts a search will want before it wants them (11 Dec, owner:
+    #: "เวลาต่อการค้นหนึ่งครั้ง ทำให้ไวและแม่นกว่านี้ได้ไหม"): the search's two
+    #: vectors are made while its word search runs, instead of after it
+    #: (retrieval.prefetch). The same vectors. Local model only. Off here,
+    #: robot.env on.
+    embed_ahead: bool = _get_bool("EMBED_AHEAD", False)
     turn_log: bool = os.getenv("TURN_LOG", "true").strip().lower() not in {"false", "0", "no"}
     turn_log_dir: str = os.getenv("TURN_LOG_DIR", "data/logs")
     #: How long the raw transcripts are kept, in days. 0 keeps them forever.
@@ -834,6 +921,10 @@ class Settings:
     #: condo profile and an approved catalog. `robot_server.py deploy` ships the
     #: story pictures only while this is on in robot.env.
     stories_enabled: bool = _get_bool("STORIES_ENABLED", False)
+    # Owner 7 Dec 2026 ("ตอบสั้นก่อน ค่อยเล่าเมื่อขอ"): a bare name or one narrow question of the guest's gets the few
+    # lines of the story that answer it, the silence follow-up offers the rest (app/stories.py `brief_wanted`,
+    # `brief_lines`, `brief_offer`). Off = every story told whole, as before; robot.env sets it.
+    stories_brief: bool = _get_bool("STORIES_BRIEF", False)
     #: How long a slide's question waits for an answer before the tour moves
     #: on by itself. Long enough that a guest who is thinking isn't cut off,
     #: short enough that a room full of people who won't talk to a robot
@@ -1042,6 +1133,24 @@ class Settings:
     # 10 s (first connect of the day p50 6 s), so a ceiling must sit above
     # 10 s. 0 = off, the default: the sales room's PC dials exactly as before.
     connect_timeout_s: float = float(os.getenv("CONNECT_TIMEOUT_S", "0"))
+    #: Seconds a dropped call keeps trying to REJOIN (resume with its handle) while the dial fails on the network
+    #: (app/providers/gemini.py `_rejoin_retry_s`; robot 30 Nov 15:18: one resume 150 ms after the drop hit "Network is
+    #: unreachable", the call ended and the next call started from nothing -- the Wi-Fi was back in ~8 s). Waits 1/2/3 s
+    #: between tries; then the old last try (resume + one fresh dial). Never the ceremony's call (its offline Keeper).
+    #: 0 = off, the default: one try, as before (the sales room's PC unchanged).
+    reconnect_retry_s: float = max(0.0, float(os.getenv("RECONNECT_RETRY_S") or 0))
+    #: Seconds one mic send may wait in the socket's drain before the socket is taken for dead (app/providers/gemini.py
+    #: `_stalled_send`; network review 26 Nov: a WAN outage with the Wi-Fi up wedged the whole call -- the send waited
+    #: with no timeout and the face's socket went unread behind it). The write buffer (64 KiB) holds ~2 s of mic, so
+    #: a send only waits at all once ~2 s went nowhere. 0 = off, the default: the sales room's PC sends as before.
+    upstream_send_stall_s: float = float(os.getenv("UPSTREAM_SEND_STALL_S") or 0)
+    #: The face socket's mic frames go up through a queue of this many frames, sent by their own task (session.py
+    #: `_send_mic`; walking chat's review 27 Nov: the mic send was awaited INSIDE the face socket's reader, so with the
+    #: internet down and the Wi-Fi up a stalled send held every message behind it -- a body ack read later than its
+    #: 2.5 s, `_after_timeout` sent the body stop, the app latched 60 s and the walk ended `app_stop`). Full = the
+    #: oldest frame is dropped (a socket that stalls this long is being given up anyway: UPSTREAM_SEND_STALL_S).
+    #: 0 = off, the default: the frame is sent in the reader as before (the sales room's PC byte for byte).
+    mic_send_queue: int = int(os.getenv("MIC_SEND_QUEUE") or 0)
     #: How much conversation each turn re-sends (Live API context window
     #: compression). 0 = the API default: compress at 80% of the model's
     #: context window -- on the robot 20 Oct a 23-minute call grew to 85,000
@@ -1068,6 +1177,18 @@ class Settings:
     # Louder than this, prompt rule 3's "please say it again" stands. 0 = off
     # (the sales room's PC unchanged); robot.env sets it.
     noise_reply_near_rms: float = float(os.getenv("NOISE_REPLY_NEAR_RMS", "0") or 0)
+    # ...and her off-topic refusal ("ขออภัยค่ะ ดิฉันดูแลเฉพาะโครงการ ...") to words quiet at the robot that nobody
+    # asked HER (no question mark, not her name) is not played either: talk among other people, where the prompt's
+    # "ตอบแค่ ค่ะ" came out as a refusal instead (robot logs 9 Oct - 30 Nov: 28 such, every one of them staff/office
+    # talk or a TV; transcript_filter `_APOLOGY`). Only with NOISE_REPLY_NEAR_RMS on. Off = as before; robot.env sets it.
+    noise_reply_drop_refusals: bool = _get_bool("NOISE_REPLY_DROP_REFUSALS", False)
+    # ...and at any loudness, when what she heard was a fragment of at most this many letters that asked nobody: staff
+    # at the robot, 4 Dec, "บางทีมันฟังมั่ว" after "องศา" got the refusal (replay 9 Oct - 7 Dec: the ~60 loud refusals to
+    # unasked captions of <= 20 letters were bits of other people's talk; transcript_filter `_NOT_CAUGHT`). 0 = off.
+    noise_reply_fragment_letters: int = int(os.getenv("NOISE_REPLY_FRAGMENT_LETTERS", "0") or 0)
+    # ...and her "ขอโทษค่ะ เอ็มม่าได้ยินไม่ชัด ..." to quiet unasked words is not played: the owner's 29 Oct rule says the
+    # quiet unclear ones are noise (the near ones are asked again, and still are). Off = as before; robot.env sets it.
+    noise_reply_drop_not_caught: bool = _get_bool("NOISE_REPLY_DROP_NOT_CAUGHT", False)
     #: While the base walks on a walk no guest is on (a route run from the PC,
     #: board_walk over adb, a joystick -- not the event host's), nothing she
     #: says reaches the speaker or the screen; tool calls (a stop) go through.
@@ -1118,8 +1239,12 @@ class Settings:
     #: middle of that window, so a late start or a late ask has room either
     #: way (review 6 Nov; a "busy" retry 1.5 s later lands on group 99). Needs
     #: the app build with the slow lowering -- an older build's 3.6 s beat
-    #: is resting by 5.1 s.
-    speech_gesture_beat_gap_s: float = float(os.getenv("SPEECH_GESTURE_BEAT_GAP_S", "5.3"))
+    #: is resting by 5.1 s. 5.25 since 28 Nov (owner: every arm gesture "เร็วขึ้น
+    #: ยกเว้นเอามือลงหลังจับมือ"): that APK plays a recorded pose's frames but the
+    #: last at 80 % (BodyGestures.quicker), so its beat is 0.8+0.8+0.8+2.0 = 4.4 s
+    #: and it holds 4.4 .. 5.9 s. 5.25 is the middle of the window BOTH builds
+    #: hold in (4.6 .. 5.9 s): right before the new APK goes on and after.
+    speech_gesture_beat_gap_s: float = float(os.getenv("SPEECH_GESTURE_BEAT_GAP_S", "5.25"))
     speech_gesture_beat_min_left_s: float = float(os.getenv("SPEECH_GESTURE_BEAT_MIN_LEFT_S", "3"))
     #: Voice nav on the robot face goes to the on-robot launcher, and the
     #: chassis planner refuses moves — one navigation system at a time.
@@ -1197,6 +1322,15 @@ class Settings:
     room_screens_enabled: bool = _get_bool("ROOM_SCREENS_ENABLED", False)
     room_screens_file: str = os.getenv("ROOM_SCREENS_FILE", "data/room-screens.json").strip()
     room_screen_sound: bool = _get_bool("ROOM_SCREEN_SOUND", False)
+    # ROOM_SCREEN_SHOW_FIRST: the room screen the robot opens starts in the ceremony look (?show=1 -- black, no Emma, no
+    # concierge bubble) instead of the sales face until the ceremony call's `ready` (owner 25 Nov ~23:55 "หน้าแปลกๆ").
+    # Off = the sales room's screen as before; robot.env sets it on event days only.
+    room_screen_show_first: bool = _get_bool("ROOM_SCREEN_SHOW_FIRST", False)
+    # ROOM_SCREEN_BOOT_CLOSE: the server's start closes every room screen's kiosk (owner 28 Oct "ไม่มีเว็บค้างบนจอ").
+    # On the event day every restart took the hall page down (26 Nov: 8 `room_screen close by=boot` rows; owner "ปุ่มจอใหญ่
+    # หาย กดไปก็ไม่เห็นเชื่อมเลย") -- the page reconnects by itself across a restart (its cookie is MIRROR_TOKEN's), so false
+    # = left as it is. Default true = the sales room as before; robot.env sets false on event days only.
+    room_screen_boot_close: bool = _get_bool("ROOM_SCREEN_BOOT_CLOSE", True)
     # The room's amplifier goes to standby when nothing plays and wakes too late for her
     # first words (owner 16 Nov, the lobby screen: "พอไม่มีเสียงก็จะพักเสียงไปเองเลย ... กลัววันงาน
     # จะมีปัญหา"). "<hz>,<dB>" = the screen page holds one quiet tone the whole time it is
@@ -1219,12 +1353,82 @@ class Settings:
     # room echo tail is off (nothing of her voice is replayed late in the hall). Off (default): every page and the
     # sales robot exactly as they were.
     ceremony_voice_on_robot: bool = _get_bool("CEREMONY_VOICE_ON_ROBOT", False)
+    # The debut driven by hand (owner 30 Nov ~17:50): staff boxes on the ceremony page that say card 1's recorded lines
+    # with the scene's hand where the robot stands (app/ceremony_hand_lines.py). Off (default) = no boxes, the page as
+    # it was; robot.env turns it on.
+    ceremony_hand_lines: bool = _get_bool("CEREMONY_HAND_LINES", False)
+    # The catwalk music under the gamepad's drive (owner 30 Nov ~21:50 "อยากให้มีเพลง catwalk เวลาขยับจอยด้วย"): the first
+    # move of the wheels by the gamepad starts it on the hall's screen (the ceremony's show mode only), switching the drive
+    # off ends it (robot_face_link._hand_drive_music). Off (default) = the music is card 1's alone, as it was.
+    hand_drive_music: bool = _get_bool("HAND_DRIVE_MUSIC", False)
+    #: Card 2's lights: after her line ("Turning off the lobby lights now.") the read-back line ("The lobby lights are
+    #: off.") is said once the switches read back (event_order._lights_confirm, owner 26 Nov). false = it is marked said
+    #: and never played (owner 28 Nov, rehearsal: "หุ่นพูด 2 ประโยค มันเลยทำให้คนสับสน") -- one sentence per press.
+    ceremony_lights_confirm_line: bool = _get_bool("CEREMONY_LIGHTS_CONFIRM_LINE", True)
+    #: % of the hall screen's width, from its left edge, the ceremony show keeps clear (owner 28 Nov: the robot's box
+    #: stands in front of it) -- the show's stage and its Thai line start there, laid out in the width left. 0 = the
+    #: whole screen (as before). Clamped 0..45. The robot's chest frame never takes it (app/face_mirror.py `_join`).
+    hall_screen_left_pct: float = max(0.0, min(45.0, float(os.getenv("HALL_SCREEN_LEFT_PCT") or 0)))
     #: The mic is held while the Live socket is down and being rejoined (gemini.py `_hold_mic`, 24 Nov): a
     #: sentence begun in those 1-4 s is heard whole. Off = those seconds are dropped, as before.
     reconnect_keeps_mic: bool = _get_bool("RECONNECT_KEEPS_MIC", False)
     #: The music of card 1's walk on the hall's screen (app/catwalk_music.py, owner 24 Nov): the files of
     #: data/events/clips/catwalk_*. Off = nothing of it is sent or served.
     catwalk_music: bool = _get_bool("CATWALK_MUSIC", False)
+    #: The ceremony's lights (owner 25 Nov ~18:30-18:40; app/event_tour.lights_moment): Shelly Gen4 switches on the
+    #: robot's Wi-Fi, local RPC Switch.Set. "moment:on|off:ip/ch,ip/ch;..." -- moments: card1 (the press), miki (her
+    #: arrival at Khun Miki), card2 (card 2's start), spot.<id> (a walk to that spot, e.g. card 3's beside_globe), wave (her
+    #: greeting with the pageant pose). A moment may come twice, once on and once off ("wave:on:...;wave:off:...").
+    #: Empty = nothing sent. Only private IPv4 addresses and channels 0-3 are taken.
+    ceremony_lights: str = os.getenv("CEREMONY_LIGHTS", "").strip()
+    #: The names the staff pages give those switches (owner 26 Nov ~10:50 "ไฟล็อบบี้ชั้น 1 ดับ ไม่เห็นบอกสถานะเลย";
+    #: app/event_tour.lights_status): "ip/ch=ชื่อ,ip/ch=ชื่อ". A switch not named here is "ไฟ N" (its place in CEREMONY_LIGHTS).
+    ceremony_lights_names: str = os.getenv("CEREMONY_LIGHTS_NAMES", "").strip()
+    #: Card 1 not pressable until she is on the board's map (owner 26 Nov ~11:50 "A ก็ให้เช็คก่อน ถ้าไม่ใช่ก็ไม่สามารถกดได้
+    #: เลย ... ให้ระบบเช็ค จนกว่ามันจะสามารถกดได้"; app/card1_ready.py): Q and the lidar's fit measured in the background,
+    #: the press measured again. Off = nothing measured (the PC, the sales room).
+    card1_map_check: bool = _get_bool("CARD1_MAP_CHECK", False)
+    #: Card 1 closes the lobby curtain first and waits this long for it to close, then the lights go off and the rest as
+    #: ever (owner 26 Nov ~16:35 "การ์ด 1 ต้องปิดม่าน รอให้ปิดเสร็จก็ดับไฟแล้วค่อยเริ่มต่อจากนั้นเลย"). RF is one-way: the
+    #: curtain says nothing back, so "closed" is this many seconds after the hub took the command. 0 = no curtain.
+    card1_curtain_close_s: float = float(os.getenv("CARD1_CURTAIN_CLOSE_S", "0") or 0)
+    #: The venue device and action card 1 sends (data/events/venue_devices.json).
+    card1_curtain: str = os.getenv("CARD1_CURTAIN", "lobby_curtain_left:close,lobby_curtain_right:close").strip()
+    #: Card 1 walks out of the box to the corner FIRST, in silence, and the screen's debut (its music, its hit) plays at the
+    #: corner; on the hit the wave and her line, no catwalk music there -- the music comes on the walk to Khun Miki (owner
+    #: 27 Nov: "ปิดม่าน ปิดไฟ แล้วหุ่นตรงมาจนถึงจุดโค้ง ค่อยขึ้นเพลงกับภาพ เพราะต้องให้คนปิดกล่องก่อน ... จะไม่มีเสียงเดิน
+    #: catwalk ตอนแรก"; app/event_tour.py `_out_then_reveal`). Off = the debut's hit walks her out of the box, as before.
+    card1_reveal_at_corner: bool = _get_bool("CARD1_REVEAL_AT_CORNER", False)
+    #: The ceremony's card 1 waves on the walk up to Khun Miki, not standing at the corner (owner 29 Nov: "ให้เดินไปหามิกิ
+    #: ด้วยพร้อมโบก พอไปถึงเอาลงเร็วๆ แล้วหันหน้าจับมือเลย"; app/event_tour.py `_wave_on_the_way`): still at the corner, the
+    #: counter leg sets out at once, the pageant comes up on it, her line after its lead, the hand down once her voice is
+    #: over. Off = the standing wave at the corner, then the walk, as before.
+    ceremony_wave_walking: bool = _get_bool("CEREMONY_WAVE_WALKING", False)
+    #: A spot's `meet` is walked (card 3: to Khun Miki at the counter first, the left arm raised as an invitation, then on
+    #: to the globe -- owner 26 Nov). Off (robot.env, owner 29 Nov "ไปลูกโลกตรงเลย") = straight to the spot, no
+    #: invitation: event_host.meet_of answers None. On (default) = as before.
+    card3_meet: bool = _get_bool("CARD3_MEET", True)
+    #: A short Chinese / Japanese / Korean QUESTION counts for the language memory and the noise gate (review 26 Nov,
+    #: finding 7; app/talk_lang.cjk_question). Off = as before (the sales room).
+    talk_cjk_questions: bool = _get_bool("TALK_CJK_QUESTIONS", False)
+    #: The LED globe's clip (owner 26 Nov ~13:20, app/globe_clip.py): the globe laptop's room agent (its address; its key
+    #: in .env only -- never robot.env), the display of that laptop the globe is on ('' = its primary), and the spot whose
+    #: arrival puts the picture up paused (card 3's beside_globe). Empty = nothing.
+    globe_agent_url: str = os.getenv("GLOBE_AGENT_URL", "").strip()
+    globe_agent_token: str = os.getenv("GLOBE_AGENT_TOKEN", "").strip()
+    globe_agent_display: str = os.getenv("GLOBE_AGENT_DISPLAY", "").strip()
+    globe_ready_spot: str = os.getenv("GLOBE_READY_SPOT", "").strip()
+    #: The event's films kept on the hall laptop itself (owner 27 Nov "เก็บวิดีโอไว้ในโน้ตบุ๊กจอใหญ่", app/hall_films.py):
+    #: the name, in the room-screens table (data/room-screens.json -- its agent address and key), of the screen whose
+    #: laptop keeps them (ROOM_AGENT_HALL_FILMS there). The hall page then plays that copy and fetches nothing from the
+    #: robot; a page that cannot reach it fetches the robot's as before. Empty (default) = nothing asked, the page as
+    #: before. HALL_FILMS_PULL: that laptop may fetch a film it lacks from the robot, ONCE (off: copied in by hand or by
+    #: the room package's --hall-film).
+    hall_films_screen: str = os.getenv("HALL_FILMS_SCREEN", "").strip()
+    hall_films_pull: bool = _get_bool("HALL_FILMS_PULL", False)
+    #: The cards page's "เปิดจอใหญ่" (two taps: the room PC's kiosk full screen). Off = no button (owner 26 Nov ~15:00
+    #: "ห้ามเปิดจอใหญ่" -- someone works on that laptop; the review found the button reachable in the folded header).
+    staff_open_big_screen: bool = _get_bool("STAFF_OPEN_BIG_SCREEN", False)
     # The ceremony's film on the robot's own chest screen too (owner 24 Nov: "อยากจะให้ตอนพูด จอหุ่น กับจอคอมนี้ขึ้น
     # พรีเซ้นต์โมชั่นเหมือนกันเลย จะได้เหมือนซ้อมจริง"; app/face_film.py). On: in the Emma Ceremony app's call only, the
     # face page lays the room screen's own page (silent, same acts, same Thai subtitles, same clock) in a frame over
@@ -1235,6 +1439,10 @@ class Settings:
     # again on its own layer (1 = every pixel). Measured on a desktop with the CPU slowed x4 (scripts/perf_face_film.py):
     # the heavy acts are bound by pixels -- 15 -> 31 fps at 0.5. The robot's own WebView is unmeasured.
     ceremony_face_film_scale: float = max(0.4, min(1.0, float(os.getenv("CEREMONY_FACE_FILM_SCALE", "1") or 1)))
+    # Owner 25 Nov ~21:40, at the full run ("ที่จอหุ่นจะเปลี่ยนให้มันดำไปเลย"): the Emma Ceremony app's chest screen is
+    # plain BLACK for the whole call instead of the film (CEREMONY_FACE_FILM is then not sent). A hold on it still brings
+    # the mute / end controls back for 4.5 s. Off (default): as before.
+    ceremony_face_black: bool = _get_bool("CEREMONY_FACE_BLACK", False)
     # "ทั้งพิธีคุยสด ไม่ใช้บทกด" (owner 24 Nov 2026; app/ceremony_follow.py): card 2 of the ceremony's order turns on
     # follow mode -- the SERVER matches the host's words (the input transcription) against the host line that
     # comes before each next cue of the running order and plays that cue exactly as a staff press would; anything
@@ -1252,6 +1460,14 @@ class Settings:
     # Owner 24 Nov rehearsal "ทำไมยังพูดไทยเอาออกเลย": the ceremony call speaks English only (the language pin +
     # a rule in event_host.ceremony_block + the live brief). Off (default) = the language follows the host.
     ceremony_english_only: bool = _get_bool("CEREMONY_ENGLISH_ONLY", False)
+    # Log review 28 Nov 2026 (app/ceremony_recital.py): on the ceremony app's call, a live reply of hers whose opening is
+    # a script line's / an extra line's English (8 of her first 10 words in one run of it -- 16:03:57 the intro again, off
+    # her own voice through the collar mic) is dropped as `recited_line`; and one that says an act line's act is
+    # happening ("Turning off the lobby lights now." at 16:17:37, no light sent) while that line has not played in the
+    # last minute, as `act_claim`. The recorded lines, the server's turns and the Event/sales apps are never judged.
+    # Off (default) = the gate as before.
+    ceremony_drop_recital: bool = _get_bool("CEREMONY_DROP_RECITAL", False)
+    ceremony_drop_act_claim: bool = _get_bool("CEREMONY_DROP_ACT_CLAIM", False)
     # "เอาที่พูดสดเหมือนที่เราทำแอพเก่ามาใช้ได้นะ" (owner 24 Nov): in follow mode her live answer has the approved script
     # in context (event_host.script_block, the EVENT_SCRIPT_PROMPT mechanism of 6-7 Nov), so a lead-in the matcher
     # missed still gets roughly the scripted answer. Only the cues the server does not play itself (not the chain
@@ -1272,6 +1488,9 @@ class Settings:
     #: detector flagged speech, and 300 ms of pre-roll did not reach back to it (4 of 10): the caption had no name and the
     #: name-first rule refused the question. 0 = VAD_PREFIX_PADDING_MS as before.
     ceremony_prefix_padding_ms: int = int(os.getenv("CEREMONY_PREFIX_PADDING_MS", "0"))
+    # The ceremony call's VAD valve (26 Nov noise test: babble held the host's turn open to the 60 s valve, and his
+    # caption only comes after the turn ends). 0 = vad_gate.MAX_SEGMENT_S (60) as every other call.
+    ceremony_max_segment_s: float = float(os.getenv("CEREMONY_MAX_SEGMENT_S", "0") or 0)
     # "ส่วนมุก ... ให้หุ่นเล่นไปเองเลย ต่อจากบทก่อนหน้า" (owner 24 Nov): in LIVE FIRST the two chain jokes (a set-up whose
     # step carries `chain`) are pressed by the server itself once the cue before them was taken and her live answer to it
     # is over and the host is quiet -- the approved words, through the staff press path. Off (default) = staff press them.
@@ -1298,6 +1517,22 @@ class Settings:
     # after her name, nothing is decided until he stops; and a question that MEANS a line plays it whatever its words
     # (app/ceremony_call.py, host.json `means`). Off (default) = as before.
     ceremony_name_first: bool = _get_bool("CEREMONY_NAME_FIRST", False)
+    # Owner 28 Nov afternoon, Khun Miki's script test: "พูดชื่ออยู่นะตอนถาม What makes our project different?" then "ลองทำมา"
+    # -- the recogniser lost "Emma" from his question (robot 15:03:16) and card 2 stayed silent (`not_called`). With her
+    # name first, the VERY NEXT script line (only that one) plays on a question that matches it on its own, her name or
+    # not (ceremony_follow._unnamed_next). Off (default) = her name first as on 24 Nov.
+    ceremony_unnamed_next: bool = _get_bool("CEREMONY_UNNAMED_NEXT", False)
+    # Owner 28 Nov afternoon, same test: "แล้วทำให้มันตอบไวกว่านี้ได้ไหม" -- card 2 waited QUIET_S (0.9 s) after his last
+    # caption ON TOP of the VAD's own VAD_SILENCE_MS (0.9 s on the robot) that closed his segment. With the segment closed
+    # he has been silent that long already: the decision comes FAST_QUIET_S after the last caption (ceremony_follow.
+    # `_quiet_delay`). His segment still open is waited for as long after his caption as before; with her name first only,
+    # and with no VAD gate to ask, QUIET_S as before. Off (default) = as before.
+    ceremony_fast_decide: bool = _get_bool("CEREMONY_FAST_DECIDE", False)
+    # Card 2's prompter (owner 27 Nov 2026, after the rehearsal: "ลองทำแบบที่เป็นคอนเสิร์จเขาทำ ที่จะมีอีกจอให้ดูว่าต่อต้องพูดอะไร
+    # ... เราอาจจะให้มันตามสคริปเลย จะปิดด้นสด แต่ก็ต้องฟังคำถาม ... ของเดิมก็เก็บไว้"; app/ceremony_prompter.py): the start value of the
+    # "ตามบท" mode -- only the next question on the MC's iPad (and the one after it) plays by his words, she answers nothing
+    # live. Staff switch it at runtime on /ceremony-prompter (two taps, no deploy). Off (default) = card 2 as before.
+    ceremony_prompter_mode: bool = _get_bool("CEREMONY_PROMPTER_MODE", False)
     # "บางคำถามที่ในบทเราไม่มีโมชั่น ก้ไปเอาโมชั่นมาได้ไหม" (owner 24 Nov ~18:10): with her name first, the approved motion stories the
     # script does not answer (data/ceremony/offscript_stories.json) are told in the ceremony too (app/ceremony_stories.py).
     ceremony_offscript_stories: bool = _get_bool("CEREMONY_OFFSCRIPT_STORIES", False)
@@ -1346,20 +1581,34 @@ class Settings:
     # in the event file runs after its walk arrives (app/event_tour.py). Off = the scene as before (the debut alone);
     # robot.env turns it on.
     event_tour: bool = _get_bool("EVENT_TOUR", False)
+    # The Emma Event app knows who is in front by name (owner 29-30 Nov 2026: "ถ้าเห็นหน้าใครอยู่ แล้วเขาถามรู้ไหมฉันเป็น
+    # ใครก็ให้พูดชื่อที่ในกล่อง" / "เวลาคุยกันอยู่ก็มีชื่อเขาไปด้วยไหม ... บอกไปว่าทักไปแล้ว ทั้งที่ยังไม่ได้ทัก"): the
+    # `recall_guest_name` tool, the name beside every tool result, and a greeting the camera owes kept owed
+    # (app/guest_name.py). Off = the greeting's name for its one sentence, as before; robot.env turns it on.
+    event_guest_names: bool = _get_bool("EVENT_GUEST_NAMES", False)
+    # A guest's spoken greeting ("สวัสดี", "Hello Emma") answered with the handshake too, on the Emma Event app (owner
+    # 30 Nov 2026: "อย่าลืมจับมือทักทายทุกครั้งที่เจอคนนะ หรือมีคนพูดด้วยเวลาทักทายพวกนี้"; app/greet_back.py). Off =
+    # words only, as before; robot.env turns it on.
+    event_greet_back: bool = _get_bool("EVENT_GREET_BACK", False)
     # The arm at rest before a walk the server runs (app/event_walk.py `_arm_rested`): the app does it
     # for its own walks, and cannot see these (review 6 Nov: a handshake's arm out ~20 s, a leg at 45 s).
     event_walk_arm_rest: bool = _get_bool("EVENT_WALK_ARM_REST", True)
+    # An arm move sent down this long ago is taken as down (owner 25 Nov ~23:00, the costume on: "อาจทำให้คิดว่าไม่กลับ
+    # แต่ความจริงก็ไม่ต่างจากท่าพัก" -- the app's "done" came 19 s / 3 min late, a walk refused). app/event_pageant.active,
+    # app/event_walk._arm_settled. 0 = the app's word only (as before).
+    arm_settled_after_s: float = float(os.getenv("ARM_SETTLED_AFTER_S", "0") or 0)
     # The debut's hand leads her line by this (owner 11 Nov: "เหมือนมือจะขึ้นช้ากว่าเสียงที่พูด" -- the
     # raise was 6.9 s, the line went with its start): seconds from the app's "started" for the pageant
-    # (its frames going) to her line, app/event_pageant.hand_up. 2.7 = the raise's first two stages
-    # (the arm out, the forearm up: Pageant.RAISE_MS + RAISE_UP_MS, 1.5 + 1.2); the last two (1.6 s) land on
+    # (its frames going) to her line, app/event_pageant.hand_up. 2.2 = the raise's first two stages
+    # (the arm out, the forearm up: Pageant.RAISE_MS + RAISE_UP_MS, 1.2 + 1.0 since 28 Nov -- owner: every arm
+    # gesture "เร็วขึ้น ยกเว้นเอามือลงหลังจับมือ"; 1.5 + 1.2 = 2.7 from 23 Nov); the last two (1.6 s) land on
     # her "Hello everyone". 4.5 of the 6.9 s raise until 23 Nov (owner at the ceremony's opening on the robot:
-    # "ยกมือช้าไปหน่อย อยากให้ไวกว่านี้ได้ไหม" -- the raise is 4.3 s now). 0 = the line with the start, as
+    # "ยกมือช้าไปหน่อย อยากให้ไวกว่านี้ได้ไหม" -- the raise is 3.8 s now). 0 = the line with the start, as
     # before 11 Nov. Since 24 Nov only the FALLBACK for an app that says `pageant_v` 2 without its numbers
     # (or no caps at all): the app reports its own lead in body_caps (`pageant_lead_ms`, PageantTiming.java)
     # and an app without `pageant_v` is the old APK, 4.5 (event_pageant.lead_s; review 24 Nov: no version
     # handshake). tests/test_pageant_timing.py ties it to the app's frames.
-    event_pageant_lead_s: float = float(os.getenv("EVENT_PAGEANT_LEAD_S", "2.7") or 0)
+    event_pageant_lead_s: float = float(os.getenv("EVENT_PAGEANT_LEAD_S", "2.2") or 0)
     # The ceremony's running order (app/event_order.py): progress older than this is a
     # rehearsal's and is cleared, and the live window never outlasts it. Not the mode's clock any
     # more (9 Nov): the mode is the Emma Ceremony app being open (app/ceremony.py), and an app
@@ -1431,10 +1680,20 @@ class Settings:
     # and a walk with no poll for this long is stopped (a phone locked, its
     # Wi-Fi gone in the multimedia room -- CLAUDE.md "จุดอับ").
     event_walk_heartbeat_s: float = float(os.getenv("EVENT_WALK_HEARTBEAT_S", "5") or 5)
+    # The same switch while the Emma Ceremony app owns the call (owner 25 Nov ~20:45, after card 1's rehearsal
+    # ended "control_lost" at guest 2 on a Wi-Fi gap of over 5 s: "ยืดเป็น 15 วิช่วงพิธี"; ~21:00 "การ์ดเดินต่อเองเมื่อ
+    # มือถือหลุด" = inf on the robot: a silent page never stops card 1/3, the E-stop is the stop then). The red stop
+    # and the robot's E-stop still stop at once. 0 = the walk's own (EVENT_WALK_HEARTBEAT_S); "inf" = never.
+    ceremony_heartbeat_s: float = float(os.getenv("CEREMONY_HEARTBEAT_S", "0") or 0)
     # Below this % a walk is refused unless it goes to the dock (the staff page shows
     # the battery; nothing did before, review 5 Nov). A guess until the rehearsal has
     # measured the battery over an event day (docs/emma-event-rehearsal.md).
     event_walk_min_battery: int = int(os.getenv("EVENT_WALK_MIN_BATTERY", "20") or 20)
+    # Driving the robot by hand from the staff phone (app/event_drive.py, client/event-drive.html; owner 26 Nov ~02:30,
+    # the night before the launch: "ถ้าระบบรู้ว่ามันมีปัญหาการเดินก็ขึ้นคอนโซลมาเดี๋ยวบังคับ"): hold-to-drive arrows on the
+    # staff listener, the board's velocity control capped and gated by the lidar. Off = no page, no endpoint, no
+    # `drive` key in the phones' state -- the staff server as before. robot.env turns it on.
+    event_drive_console: bool = _get_bool("EVENT_DRIVE_CONSOLE", False)
     # Pictures of every walk (app/walk_frames.py; owner 31 Oct: "ลองให้เดินแล้วดู
     # ภาพประกอบด้วยจะได้ประเมินถูก"): while the robot walks, the head camera's
     # newest frame + the board's pose and lidar every WALK_FRAMES_EVERY_S, to
@@ -1454,6 +1713,13 @@ class Settings:
     gemini_api_key: str | None = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.8-live")
     gemini_voice: str = os.getenv("GEMINI_VOICE", "Despina")
+    #: Her speaking pace (app/voice_pace.py; the boss's list 29 Nov, item 3: "สามารถปรับความเร็วการพูดของ
+    #: Emma"): 0.90 = her voice at 90% of the speed Gemini spoke it, same pitch -- her live answers and the
+    #: ceremony's recorded cues, stretched on the server so every clock that follows her voice stays right.
+    #: Telling the model to speak slower does not work (27 Oct: 177 -> 181 wpm) and Live has no rate setting.
+    #: 1.0 (default) = her voice exactly as it came, nothing computed. 0.80-1.20; anything else clamps/is 1.0.
+    #: A pinned take played at another pace is that take stretched: listen to the samples before setting one.
+    voice_pace: str = (os.getenv("VOICE_PACE") or "1.0").strip()
     #: Model to use if GEMINI_MODEL cannot be opened. Blank disables it.
     #:
     #: Even a stable model can be unavailable for a key, region, or quota. On
@@ -1851,6 +2117,14 @@ class Settings:
     #: Direction of arrival from the robot's mic array (the face app reads
     #: the 8-channel Bothlent array natively and reports TDOA features).
     doa_enabled: bool = _get_bool("DOA_ENABLED", False)
+    #: 28 Nov: the GCK collar receiver over the Bothlent array -- acted on by scripts/emma_server.sh (root, the app's
+    #: 30 s watchdog), which powers the array's hub port off while a "GCK" device is plugged in. Read there from the
+    #: robot's .env; named here so robot.env's every key stays one this file knows (tests/test_robot_server.py).
+    mic_prefer_collar: bool = _get_bool("MIC_PREFER_COLLAR", False)
+    #: 28 Nov log review: which USB capture card Android is reading -- the GCK collar receiver or the Bothlent array --
+    #: from /proc/asound (app/mic_card.py): into the `mic_device` row, the ceremony page's state, and a warning (never a
+    #: refusal) on card 2 when the array is live. Off (default) / no /proc/asound (a PC) = "unknown", nothing changes.
+    mic_card_status: bool = _get_bool("MIC_CARD_STATUS", False)
     #: The DOA bearings reach focus (rule 4 "the voice comes from where a face
     #: is", the mascot's eyes, HEAD_FOLLOW_DOA). On = what DOA_ENABLED always
     #: did. Off = the link, the calibration and ARRAY_MIC's audio run and
@@ -2045,10 +2319,21 @@ class Settings:
     #: session can open app/providers/offline.py instead of Gemini (approved
     #: fixed lines + approved story lines, pre-rendered audio, local ASR).
     offline_fallback: bool = _get_bool("OFFLINE_FALLBACK", False)
+    #: The opening ceremony through an outage (app/ceremony_offline.py, 26 Nov; owner "อยากให้ถึงวันจริง
+    #: สามารถรันทุกอย่างได้เองและดี"). On: the Emma Ceremony app's face call (profile `ceremony`, the robot
+    #: face, Gemini) does not END when Gemini cannot be reached -- a failed dial or a dropped call whose
+    #: rejoins failed puts the offline voice under the SAME call (staff-pressed recordings only: deaf,
+    #: no answers, no captions), so the ceremony stays claimed and every press, walk, card, debut, screen
+    #: and light keeps working; Gemini comes back in place at a quiet moment. Its own switch, not an
+    #: OFFLINE_FALLBACK value: that one also changes every other profile's calls (offline-first dials,
+    #: a listening backup that answers, the call ended when the link is back). Off = nothing of it is
+    #: read and every call, the ceremony's too, is exactly what it was. robot.env only (ROBOT_ENV_ONLY).
+    ceremony_offline_keep: bool = _get_bool("CEREMONY_OFFLINE_KEEP", False)
     #: The staff pages' "เน็ต" lamp (owner 10 Nov: "วิธีทำเน็ตไม่หลุด ... วันงานคนน่าจะต้องเยอะมาก"):
-    #: the same probe of Google's Live host (app/net_health.py) every NET_PROBE_S, SHOWN only --
-    #: every decision the probe feeds (the offline voice, the dial back-off) stays behind
-    #: OFFLINE_FALLBACK. Before it, a dropped internet looked like Emma going quiet.
+    #: the same probe of Google's Live host (app/net_health.py) every NET_PROBE_S. Shown on the pages; the
+    #: decisions it feeds: the offline voice and the dial back-off (OFFLINE_FALLBACK), and -- since 26 Nov --
+    #: CEREMONY_OFFLINE_KEEP's Keeper, which goes offline on it and dials back only once it passes (so its
+    #: timeout, NET_PROBE_TIMEOUT_S, is a decision too). Before it, a dropped internet looked like Emma going quiet.
     net_status: bool = _get_bool("NET_STATUS", False)
     #: Seconds between background probes (DNS + TCP + TLS to the Live API
     #: host, no API call, no quota). 0 = no background probe.

@@ -9,9 +9,9 @@ Generated from `data/ceremony/floor1_ceremony.json` by `python scripts/export_ce
 - Rows are in the order staff press them on the ceremony page. The page shows no step numbers: a row is named by its **scene** and the **step's label as the page shows it**, and a line also by its **cue id**.
 - **Emma says (EN)** is read word for word. **Subtitle (TH)** is the Thai line, unchanged.
 - **Seconds** = length of Emma's rendered voice for that line, silence trimmed at both ends. Her reading on the day can differ by about 15%.
-- Total speech: **251 s over the 28 lines in the running order** (+ the backup line, pressed by hand only).
+- Total speech: **240 s over the 28 lines in the running order** (+ the backup line, pressed by hand only).
 - **SHOW TEAM** rows are not Emma's: the LED, the videos, the lights, the curtain, the globe, the box. Staff tick them on the page once they have really happened; Emma's "…เรียบร้อยแล้ว" line always comes after its tick.
-- Numbers are the approved ones: the beach is **about 600 metres in a straight line**, the indoor facilities **around 2,500 square metres (the sales team's estimate)**. The LED must show the same.
+- Numbers are the approved ones: the beach is **about 600 metres in a straight line**, the project has **over 900 units** (Thai: 900 กว่ายูนิต), the common facilities are **about 10,000 square metres in total** -- the last two changed on 28 Nov 2026 at Khun Miki's request. The LED must show the same.
 - A line is said on stage only once the owner has approved it (`scripts/approve_event_script.py`); a draft is never said.
 
 ## Scene 1 — วิสัยทัศน์และการเปิดตัวเอ็มม่า
@@ -19,6 +19,7 @@ Generated from `data/ceremony/floor1_ceremony.json` by `python scripts/export_ce
 | On the page | Who | Cue | Host's lead-in (TH) | Emma says (EN) | Subtitle (TH) | Seconds |
 |---|---|---|---|---|---|---|
 | ไฟห้องปิด ม่านปิด หุ่นพร้อมในกล่อง | **SHOW TEAM** | — | — | — | — | — |
+| คุณมิกิวางมือบนลูกโลก → เล่นคลิปลูกโลก + เสียงในห้อง | **SHOW TEAM** | — | — | — | — | — |
 | เปิดตัว (การ์ด 1) | Staff | — | — | — | — | — |
 
 ## Scene 2 — เอ็มม่าช่วยอะไรได้และโครงการแตกต่างอย่างไร
@@ -39,7 +40,7 @@ Generated from `data/ceremony/floor1_ceremony.json` by `python scripts/export_ce
 
 | On the page | Who | Cue | Host's lead-in (TH) | Emma says (EN) | Subtitle (TH) | Seconds |
 |---|---|---|---|---|---|---|
-| Emma: s04_l03 | Emma | `s04_l03` | เริ่มจากห้องพักก่อนเลยครับ โครงการของเรามีทั้งหมดกี่ยูนิต และมีห้องแบบไหนบ้าง? | Embassy World has 1,066 units in total: studios, 1-bedroom units and 2-bedroom units, to suit different ways of living. | Embassy World มีทั้งหมด 1,066 ยูนิตค่ะ มีทั้งห้องสตูดิโอ แบบ 1 ห้องนอน และแบบ 2 ห้องนอน เพื่อรองรับรูปแบบการใช้ชีวิตที่แตกต่างกันค่ะ | 8.7 |
+| Emma: s04_l03 | Emma | `s04_l03` | เริ่มจากห้องพักก่อนเลยครับ โครงการของเรามีทั้งหมดกี่ยูนิต และมีห้องแบบไหนบ้าง? | Embassy World has over 900 units in total: studios, 1-bedroom units and 2-bedroom units, to suit different ways of living. | Embassy World มีทั้งหมด 900 กว่ายูนิตค่ะ มีทั้งห้องสตูดิโอ แบบ 1 ห้องนอน และแบบ 2 ห้องนอน เพื่อรองรับรูปแบบการใช้ชีวิตที่แตกต่างกันค่ะ | 8.7 |
 | Emma: s04_l06 | Emma | `s04_l06` | แล้วสิ่งอำนวยความสะดวกของเรา มีอะไรที่เอ็มม่าอยากให้ทุกคนเห็นเป็นพิเศษครับ? | Our main common areas are in Building A: on the basement level, the ground floor and floor 3, as well as outdoors. A real highlight is the swimming pool, a full 155 metres long. There are several more places to relax, too. Khun Miki, is there an area you'd like me to show you in particular? | พื้นที่ส่วนกลางหลักของเราอยู่ที่อาคาร A ค่ะ มีทั้งบริเวณชั้นใต้ดิน ชั้นล่าง และชั้น 3 รวมถึงพื้นที่ภายนอกอาคาร และหนึ่งในไฮไลต์ คือสระว่ายน้ำความยาวถึง 155 เมตรค่ะ นอกจากนี้ยังมีพื้นที่พักผ่อนอีกหลายส่วน คุณมิกิอยากให้เอ็มม่าพาชมส่วนไหนเป็นพิเศษไหมคะ? | 18.1 |
 | Emma: s04_l09 | Emma | `s04_l09` | ว้าว... คุณจำรายละเอียดได้ดีมากเลยนะเอ็มม่า | Thank you, Khun Miki. I've studied this project very carefully. There's just a single thing I still haven't tried... | ขอบคุณค่ะคุณมิกิ เรื่องโครงการนี้เอ็มม่าศึกษามาอย่างดีแล้วค่ะ จะเหลือก็แค่อย่างเดียวที่ยังไม่เคยลองค่ะ... | 8.2 |
 | Emma: s04_l11 | Emma | `s04_l11` | (ต่อจากบทเกริ่นทันที ไม่เว้นจังหวะ — จอขึ้นภาพสระว่ายน้ำ) | Swimming in the 155-metre pool myself! | ลงไปว่ายน้ำในสระ 155 เมตรด้วยตัวเองค่ะ! | 4.6 |
@@ -61,7 +62,7 @@ Generated from `data/ceremony/floor1_ceremony.json` by `python scripts/export_ce
 
 | On the page | Who | Cue | Host's lead-in (TH) | Emma says (EN) | Subtitle (TH) | Seconds |
 |---|---|---|---|---|---|---|
-| Emma: s06_l03 | Emma | `s06_l03` | แล้วถ้าลูกค้าถามรายละเอียดลึกกว่านั้นล่ะครับเอ็มม่า อย่างความสูงของอาคาร ความลึกของสระว่ายน้ำ หรือขนาดพื้นที่ส่วนกลาง คุณตอบได้ไหม? | Certainly, Khun Miki. I have that information ready. The project's main swimming pool is 1.3 metres deep. The building is 8 storeys high, the roof level is about 23 metres above road level, and the sales team estimates the indoor facilities at around 2,500 square metres in total. | ได้ค่ะคุณมิกิ ข้อมูลส่วนนี้เอ็มม่าเตรียมไว้แล้วค่ะ สระว่ายน้ำหลักของโครงการมีความลึก 1.3 เมตร อาคารสูง 8 ชั้น พื้นดาดฟ้าสูงประมาณ 23 เมตรจากระดับถนน และทีมขายประมาณว่า Facility ในร่มมีพื้นที่รวมราว 2,500 ตารางเมตรค่ะ | 19.8 |
+| Emma: s06_l03 | Emma | `s06_l03` | แล้วถ้าลูกค้าถามรายละเอียดลึกกว่านั้นล่ะครับเอ็มม่า อย่างความสูงของอาคาร ความลึกของสระว่ายน้ำ หรือขนาดพื้นที่ส่วนกลาง คุณตอบได้ไหม? | Certainly, Khun Miki. I have that information ready. The project's main swimming pool is 1.3 metres deep. The building is 8 storeys high, the roof level is about 23 metres above road level, and there are about 10,000 square metres of common facilities in total. | ได้ค่ะคุณมิกิ ข้อมูลส่วนนี้เอ็มม่าเตรียมไว้แล้วค่ะ สระว่ายน้ำหลักของโครงการมีความลึก 1.3 เมตร อาคารสูง 8 ชั้น พื้นดาดฟ้าสูงประมาณ 23 เมตรจากระดับถนน และพื้นที่ส่วนกลางรวมราว 10,000 ตารางเมตรค่ะ | 18.1 |
 | Emma: s06_l05 | Emma | `s06_l05` | ถูกต้องครับเอ็มม่า คุณรู้รายละเอียดดีมากจริง ๆ | Absolutely, Khun Miki. Besides my good looks, I've studied everything about Embassy World very carefully. | แน่นอนค่ะคุณมิกิ นอกจากหน้าตาที่ดูดีแล้ว เรื่องข้อมูล Embassy World เอ็มม่าก็ตั้งใจศึกษามาอย่างดีค่ะ | 6.5 |
 | Emma: s06_l07 | Emma | `s06_l07` | (ต่อจากบทเกริ่นทันที ไม่เว้นจังหวะ — จอค้างภาพสรุปข้อมูล) | If there's ever an Embassy World superfan quiz... I'm sure I'd take first place! | ถ้ามีการจัดประกวดแฟนพันธุ์แท้ Embassy World เมื่อไร... เอ็มม่ามั่นใจว่าจะคว้าที่หนึ่งมาได้แน่นอนค่ะ! | 5.6 |
 
@@ -70,9 +71,7 @@ Generated from `data/ceremony/floor1_ceremony.json` by `python scripts/export_ce
 | On the page | Who | Cue | Host's lead-in (TH) | Emma says (EN) | Subtitle (TH) | Seconds |
 |---|---|---|---|---|---|---|
 | Emma: s07_l02 | Emma | `s07_l02` | อีกสิ่งหนึ่งที่ผมอยากให้ทุกคนเห็น คือเทคโนโลยีที่เราตั้งใจนำมาใช้ในการอยู่อาศัยและการดูแลโครงการครับ เอ็มม่า ช่วยเปิดวิดีโอเทคโนโลยีของ Embassy World ให้ทุกท่านชมหน่อยครับ | Of course, Khun Miki. Everyone, please enjoy the video. | ได้เลยค่ะคุณมิกิ ขอเชิญทุกท่านรับชมค่ะ | 3.9 |
-| วิดีโอเทคโนโลยี (ทีมจอ LED เล่น) | **SHOW TEAM** | — | — | — | — | — |
-| หน้าถัดไป: แดชบอร์ดคุณภาพน้ำ (ทีมจอ LED เปลี่ยน) | **SHOW TEAM** | — | — | — | — | — |
-| Emma: s07_l07 | Emma | `s07_l07` | หน้านี้แสดงอะไร และช่วยทีมดูแลโครงการอย่างไรครับ? | This page is the water-quality dashboard. On a single screen, the team looking after the project can see the information the system shows, and use it to help monitor the project's water quality. | หน้านี้คือแดชบอร์ดแสดงข้อมูลคุณภาพน้ำค่ะ ช่วยให้ทีมดูแลโครงการเห็นข้อมูลที่ระบบแสดงไว้บนหน้าจอเดียว และใช้ข้อมูลเหล่านี้ประกอบการติดตามดูแลคุณภาพน้ำของโครงการค่ะ | 13.4 |
+| วิดีโอเทคโนโลยี — เล่นเองบนจอห้องหลังบท (ไม่ต้องให้ทีมจอ LED เล่น) | **SHOW TEAM** | — | — | — | — | — |
 
 ## Scene 8 — สาธิตระบบ Smart Home
 
@@ -87,20 +86,19 @@ Generated from `data/ceremony/floor1_ceremony.json` by `python scripts/export_ce
 | Emma: s08_l14 | Emma | `s08_l14` | แล้วผ้าม่านล่ะครับ เอ็มม่า ช่วยเปิดผ้าม่านล็อบบี้ด้วยครับ | Of course, Khun Miki. Opening the lobby curtains now. | ได้เลยค่ะคุณมิกิ กำลังเปิดผ้าม่านล็อบบี้ค่ะ | 3.9 |
 | ผ้าม่านเปิดเสร็จ — ทีมงานยืนยัน | **SHOW TEAM** | — | — | — | — | — |
 | Emma: s08_l16 | Emma | `s08_l16` | (ผ้าม่านเปิดเสร็จ) | The curtains are open. | เปิดผ้าม่านเรียบร้อยแล้วค่ะ | 2.0 |
+| Emma: s08_curtain_close | Emma | `s08_curtain_close` | เอ็มม่า ช่วยปิดผ้าม่านล็อบบี้ด้วยครับ | Of course, Khun Miki. Closing the lobby curtains now. | ได้เลยค่ะคุณมิกิ กำลังปิดผ้าม่านล็อบบี้ค่ะ | 3.9 |
 
 ## Scene 9 — The Story และคำขอบคุณจากคุณมิกิ
 
 | On the page | Who | Cue | Host's lead-in (TH) | Emma says (EN) | Subtitle (TH) | Seconds |
 |---|---|---|---|---|---|---|
 | Emma: s09_l02 | Emma | `s09_l02` | ทุกอย่างที่ทุกท่านเห็นในวันนี้ เป็นส่วนหนึ่งของความตั้งใจที่เราใส่ลงไปใน Embassy World ครับ ก่อนเปิดพรีวิวอย่างเป็นทางการ ผมอยากให้ทุกท่านได้ชมภาพโครงการและเรื่องราวที่เราอยากถ่ายทอดผ่านงานออกแบบนี้ เอ็มม่า เปิดวิดีโอ Embassy World Story ครับ | With pleasure. Everyone, please enjoy the story of Embassy World. | ด้วยความยินดีค่ะ ขอเชิญทุกท่านรับชมเรื่องราวของ Embassy World ค่ะ | 4.7 |
-| วิดีโอ Embassy World Story (ทีมจอ LED เล่น) | **SHOW TEAM** | — | — | — | — | — |
+| วิดีโอ Embassy World Story — เล่นเองบนจอห้องหลังบท (ไม่ต้องให้ทีมจอ LED เล่น) | **SHOW TEAM** | — | — | — | — | — |
 
 ## Scene 10 — เปิดพรีวิวอย่างเป็นทางการ
 
 | On the page | Who | Cue | Host's lead-in (TH) | Emma says (EN) | Subtitle (TH) | Seconds |
 |---|---|---|---|---|---|---|
-| ไปยืนข้างลูกโลก LED | Emma walks | — | — | — | — | — |
-| คุณมิกิแตะลูกโลก → Fantasy + ไฮไลต์โครงการ (ทีมจอ LED เล่น) | **SHOW TEAM** | — | — | — | — | — |
 | Emma: s10_l05 | Emma | `s10_l05` | (วิดีโอ Fantasy จบ จอค้างภาพโครงการและโลโก้ ดนตรีเบาลง) | Thank you all for being part of Embassy World today. I'm delighted to be an assistant to our sales team and all of our agents, and I'm ready to help customers get to know our project even better. Please take a look at the project details, talk with our team, and try the Smart Home experience for yourselves. | ขอบคุณทุกท่านที่มาร่วมเป็นส่วนหนึ่งของ Embassy World ในวันนี้ค่ะ เอ็มม่ายินดีที่จะเป็นผู้ช่วยให้กับทีมขายและเอเจนต์ทุกท่าน และพร้อมช่วยให้ลูกค้าได้รู้จักโครงการของเรามากยิ่งขึ้นค่ะ ขอเชิญทุกท่านชมรายละเอียดโครงการ พูดคุยกับทีมงาน และทดลองประสบการณ์ Smart Home ได้เลยนะคะ | 18.7 |
 | จบพิธี → เปิดแอป Emma Event | Emma → Emma Event app | — | — | — | — | — |
 

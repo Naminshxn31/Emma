@@ -80,7 +80,7 @@ def test_the_call_server_has_the_routes_only_when_the_switch_was_on_at_start():
 
 def test_ready_carries_a_ticket_only_for_the_ceremony_robot_face_with_the_switch_on():
     src = (ROOT / "app" / "session.py").read_text(encoding="utf-8")
-    block = src[src.index('if robot_face and self.profile == "ceremony" and settings.ceremony_face_film:'):][:700]
+    block = src[src.index('elif robot_face and self.profile == "ceremony" and settings.ceremony_face_film:'):][:700]
     assert 'ready["film_ticket"] = film' in block and "face_film.ticket()" in block
     assert 'ready["film_scale"] = round(settings.ceremony_face_film_scale, 2)' in block   # only below 1
     # the room screens' copy of `ready` never carries it
@@ -152,6 +152,7 @@ def test_the_frames_socket_is_view_only_and_not_a_screen_of_the_hall(film):
             kinds.append(json.loads(ws.receive_text())["type"])
         assert face_mirror.watching() is True                               # it gets the stream ...
         assert face_mirror.screens() == 0 and face_mirror.screen_kinds() == []   # ... and is not a hall screen
+        assert face_mirror.hall_up() is False             # (a film pressed now is refused "no hall page", not played to it)
         face_mirror.publish_json({"type": "turn_complete"})
         assert json.loads(ws.receive_text())["type"] == "turn_complete"
     assert face_mirror.watching() is False
@@ -207,7 +208,7 @@ def test_the_face_page_opens_the_frame_only_in_the_ceremony_app_and_only_with_a_
     assert "location.origin" in body and "e.source !== faceFilmFrame.contentWindow" in body
     assert PAGE.count(" faceFilmOpen(evt);") == 1
     ready = PAGE[PAGE.index("        case 'ready':"):][:3600]
-    assert "if (evt.film_ticket && typeof faceFilmOpen === 'function') faceFilmOpen(evt);" in ready
+    assert "if ((evt.film_ticket || evt.face_black) && typeof faceFilmOpen === 'function') faceFilmOpen(evt);" in ready
     assert "MIRROR_TOKEN" not in body and "mirror_token" not in body.lower()
 
 
@@ -264,3 +265,21 @@ def test_nothing_of_the_film_is_in_the_sales_or_event_pages_paths():
     src = (ROOT / "app" / "session.py").read_text(encoding="utf-8")
     assert src.count("film_ticket") == 1
     assert "ceremonyApp = appShell && !mirror && q.get('ceremony') === '1';" in PAGE
+
+
+def test_black_instead_of_the_film_when_the_owner_says_so():
+    """CEREMONY_FACE_BLACK (owner 25 Nov ~21:40, at the full run: "ที่จอหุ่นจะเปลี่ยนให้มันดำไปเลย"): the ceremony app's
+    chest screen is plain black for the whole call -- no frame, no ticket; the film's own layer (controls rule, gone with
+    the call). Off by default: as before."""
+    assert settings.ceremony_face_black is False
+    src = (ROOT / "app" / "session.py").read_text(encoding="utf-8")
+    black = src.index('if robot_face and self.profile == "ceremony" and settings.ceremony_face_black:')
+    film = src.index('elif robot_face and self.profile == "ceremony" and settings.ceremony_face_film:')
+    assert black < film and 'ready["face_black"] = True' in src[black:film]       # black wins: no ticket made
+    body = PAGE[PAGE.index("var faceFilmFrame = null;"):PAGE.index("function releaseCallHardware() {")]
+    branch = body[body.index("evt.face_black === true"):body.index("if (!ceremonyApp || faceFilmFrame || !evt")]
+    assert "ceremonyApp && !faceFilmFrame" in body[body.index("function faceFilmOpen"):][:200]
+    assert "className = 'face-film face-film-black'" in branch and "faceFilmFrame = b;" in branch
+    assert "classList.add('face-film-on')" in branch and "iframe" not in branch
+    assert "html.app-shell .face-film.face-film-black { background: #000; }" in PAGE
+    assert "face_black" not in json.dumps(face_mirror.view({"type": "ready", "profile": "ceremony", "face_black": True}))

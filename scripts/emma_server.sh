@@ -98,9 +98,59 @@ adb_tcp() {   # adb over Wi-Fi up whenever the owner set a port for it -- a rest
   return 0
 }
 
+USBDEV=/sys/bus/usb/devices
+HUBIF=:1.0                    # a hub's own interface directory: 3-1 -> 3-1:1.0 -> 3-1-port3
+MICSTATE=$B/run/mic.array_port
+MICLOG=$B/run/mic.log
+mic_collar() {   # the collar mic's receiver over the robot's own array, while it is plugged in
+  # 28 Nov 2026 (owner "ทำเลย"): after every reboot Android takes the Bothlent array (card 1) as THE USB input and the
+  # GCK receiver (card 0) goes unread -- Khun Miki spoke into a live collar mic all afternoon and the robot heard the
+  # room through its own array: speech 3-6x quieter than the morning's, the heads of his sentences under the 0.02
+  # floor, captions lost. Powering the array's hub port off moves the open stream to the GCK at once (measured
+  # 15:59, the same call). Only with MIC_PREFER_COLLAR=true in .env (root's file, not data/), only while a "GCK"
+  # device is plugged in: pulled out = the array's port is powered back on (else no mic at all), and the switch
+  # turned off = the same. Every tick, cheap; a line in run/mic.log per change, nothing on stdout (the app reads it).
+  # The port is found by the array's own product name, or read back from our own state file and checked against
+  # the one shape it can have; nothing comes from the environment.
+  want=0
+  grep -qx 'MIC_PREFER_COLLAR=true' $C/.env 2>/dev/null && want=1
+  gck=0
+  for d in $USBDEV/*; do
+    [ "$(cat "$d/product" 2>/dev/null)" = GCK ] && { gck=1; break; }
+  done
+  if [ $want = 1 ] && [ $gck = 1 ]; then
+    for d in $USBDEV/*; do
+      [ "$(cat "$d/product" 2>/dev/null)" = "Bothlent UAC Dongle" ] || continue
+      n=${d##*/}
+      case "$n" in *[!0-9.-]*|*..*|*.) continue ;; *-*.*) ;; *) continue ;; esac
+      hub=${n%.*}
+      port=${n##*.}
+      f=$USBDEV/$hub/$hub$HUBIF/$hub-port$port/disable
+      [ -w "$f" ] || continue
+      mkdir -p $B/run && chmod 0700 $B/run
+      echo 1 > "$f" || continue
+      echo "$f" > "$MICSTATE"
+      echo "$(date '+%Y-%m-%d %H:%M:%S') mic: collar receiver in -- array $n powered off" >> "$MICLOG"
+    done
+  elif [ -f "$MICSTATE" ]; then
+    f=$(cat "$MICSTATE" 2>/dev/null)
+    case "$f" in
+      *..*) f= ;;
+      "$USBDEV"/[0-9]*-[0-9]*/[0-9]*-[0-9]*"$HUBIF"/[0-9]*-[0-9]*-port[0-9]*/disable) ;;
+      *) f= ;;
+    esac
+    [ -n "$f" ] && [ -w "$f" ] && echo 0 > "$f"
+    rm -f "$MICSTATE"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') mic: array port back on (want=$want collar=$gck)" >> "$MICLOG"
+  fi
+  [ -f "$MICLOG" ] && [ "$(wc -c < "$MICLOG")" -gt 100000 ] && mv -f "$MICLOG" "$MICLOG.1"
+  return 0
+}
+
 case "$1" in
   start)
     adb_tcp 2>/dev/null     # first, every tick: the robot reachable even when the server is fine
+    mic_collar 2>/dev/null  # every tick too: after a reboot the collar mic's receiver, not the array (28 Nov)
     if p=$(ours); then echo "running $p"; exit 0; fi
     [ -x $R/py ] || { echo "no runtime: robot_server.py install"; exit 2; }
     [ -f $C/.env ] || { echo "no .env: robot_server.py secrets"; exit 2; }

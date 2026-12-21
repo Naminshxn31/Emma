@@ -80,6 +80,11 @@ HANDOFF_WHY_TH = {
     "closed": "หน้าหุ่นปิดไปก่อนตอบ ดูที่หุ่นว่าแอป Emma Event ขึ้นแล้วหรือยัง",
     "replaced": "มีคำสั่งเปิดแอปใหม่มาแทน",
 }
+#: The hand-over while the internet is down (review 26 Nov, card 6 in an outage): Emma Event has no keeper of its own
+#: (OFFLINE_FALLBACK off on the robot) -- it would open with no call at all: mute, every walk `no_call`, and the cards
+#: page's way back ("เปิดแอป Emma Ceremony") `no_event_call`. The ceremony's call is kept through the outage
+#: (CEREMONY_OFFLINE_KEEP), so she stays in it until the link is back.
+NET_DOWN_HANDOFF_TH = "เน็ตหลุดอยู่ — ยังไม่ส่งต่อไป Emma Event (ไปตอนนี้หุ่นจะไม่มีสาย เงียบ เดินไม่ได้) รอเน็ตกลับแล้วกดอีกครั้ง"
 NOT_APP = "not_ceremony_app"
 NOT_APP_TH = "เปิดแอป Emma Ceremony บนหุ่นก่อน"
 
@@ -316,7 +321,46 @@ def claim(session, *, replies: str | None = None) -> bool:
                  adhoc_picture=False, adhoc_recent=False, adhoc_pressed=False)
     turnlog.record("ceremony_app", action="on", replies=STATE["replies"])
     _spawn(_quiet_the_event())
+    _spawn(_rearm_follow(session))
+    _spawn(_keep_lights(session))
     return True
+
+
+async def _keep_lights(session) -> None:
+    """The lobby's light switches kept in touch while this call is the ceremony's (owner 25 Nov ~23:35 "ให้ไฟดับก่อนเพลง":
+    card 1's press 30 s after a restart was their first contact, and failed -- the music went into a lit room). Read-only
+    GetStatus (event_tour.lights_keep_warm); nothing when no lights are set. Never raises."""
+    try:
+        from app import event_tour
+
+        await event_tour.lights_keep_warm(lambda: STATE["session"] is session)
+    except Exception:                                    # noqa: BLE001 -- the lights never end the call
+        logger.exception("ceremony: keeping the lights in touch")
+
+
+#: `_rearm_follow` waits this long after the call starts (its face's `ready`, the order's file read) before it looks.
+REARM_AFTER_S = 1.5
+
+
+async def _rearm_follow(session) -> None:
+    """Owner 25 Nov ~21:00 ("ระบบกลับมาฟังเอง"): every server restart turned card 2's follow mode off (it lives in
+    memory) -- she was deaf to Khun Miki until staff pressed card 2 again (rehearsal 25 Nov: "พูดแล้วหุ่นเงียบ" after
+    each restart). A new call of the ceremony app whose running order -- kept on disk, this order, today -- has card 2
+    done turns it back on by itself, as card 2's press would. A call re-dialled with the server up keeps follow without
+    this (ceremony_follow._adopt). Nothing when follow is on already, card 2 is not done (a reset order, before card 1's
+    end), or the follow mode is switched off. Never raises."""
+    try:
+        await asyncio.sleep(REARM_AFTER_S)
+        if STATE["session"] is not session:
+            return                                       # (the call is over / replaced meanwhile)
+        from app import ceremony_follow, event_order
+
+        if ceremony_follow.STATE.get("on") or not event_order.follow_done():
+            return
+        result = await ceremony_follow.start(by="restart")
+        turnlog.record("ceremony_follow", action="rearm", ok=bool(result.get("ok")), error=result.get("error"))
+    except Exception:                                    # noqa: BLE001 -- staff can still press card 2
+        logger.exception("ceremony: turning card 2 back on after a restart")
 
 
 def release(session, why: str = "ended") -> None:
@@ -340,16 +384,20 @@ def _ceremony_walk(run) -> bool:
     """A walk the ceremony's running order started (its mark holds the run id): a call that
     re-dials mid-walk (the network) must not stop its own ceremony's walk."""
     try:
-        from app import event_order, event_tour
+        from app import event_host, event_order, event_tour
 
         if event_tour.owns_walk(run):
             return True                                  # the opening's own (card 1 in the ceremony, owner 23 Nov)
+        if getattr(run, "id", None) is not None and run.id == event_host.ceremony_home_run_id():
+            return True                                  # "กลับแท่น" on the cards page in the ceremony (review 26 Nov)
         marks = list(event_order.STATE["marks"].values())
         if any(m.get("run") == getattr(run, "id", None) for m in marks):
             return True
         # a walk step still on its way to its run id (event_order._dispatch `walk_pending`): the
-        # only walk that can be "starting" then is the one it is starting
-        return getattr(run, "state", None) == "starting" and any(m.get("walk_pending") for m in marks)
+        # only walk on then is the one it is starting -- or, card 3's meet (event_host.go_spot, owner
+        # 26 Nov: Khun Miki at the counter, the invitation, then the globe), its walk to Khun Miki,
+        # WALKING while the press waits for it (a ceremony call re-dialled then stopped it as the Event's)
+        return getattr(run, "state", None) in ("starting", "walking") and any(m.get("walk_pending") for m in marks)
     except Exception:                                    # noqa: BLE001 -- unknown = the event's: stopped
         return False
 
@@ -386,9 +434,9 @@ def refusal() -> dict:
 # host said "เอ็มม่า" -- nearly every line of his -- and then said the line staff pressed too; her
 # live answer ran tools (the film, a story, a gesture); applause cut her line as a barge-in.
 # Cue-only closes all of that: the mic goes up as silence (providers `send_audio`, via
-# event_host.mic_deaf) except while the robot moves (a spoken "หยุด" must reach the stop tools:
-# then every reply that is not a server turn is dropped and every tool but the stops refused),
-# and the one live step is a window staff open.
+# event_host.mic_deaf) -- since 25 Nov also while the robot moves: a voice stop is not honored in
+# the ceremony app's call (owner "ไม่ฟังภาษาไทยกับคำว่าหยุด", app/robot_nav.py `voice_stop_refused`;
+# staff's red stop and the E-stop are its stops) -- and the one live step is a window staff open.
 
 def cue_only() -> bool:
     """A cue-only ceremony is running: she speaks only the lines staff press."""
@@ -819,8 +867,13 @@ SOURCE_ORDER_TH = ("ถ้าข้อมูลสองแหล่งขัด
 COMMON_AREA_CUE = "s06_l03"
 COMMON_AREA_ASK_TH = "ถ้าถูกถามว่าพื้นที่ส่วนกลางหรือ Facility ใหญ่แค่ไหน"
 COMMON_AREA_HANDOVER_TH = COMMON_AREA_ASK_TH + " ให้ส่งต่อทีมขายยืนยัน ไม่ตอบตัวเลขเอง"
-COMMON_AREA_TH = (COMMON_AREA_ASK_TH + " ตอบแบบบท: Facility ในร่มราว %s ซึ่งเป็นตัวเลขที่ทีมขายประมาณ ไม่ใช่ตัวเลขทางการ · "
-                  "ถ้าถูกถามพื้นที่รวมของทั้งโครงการหรือทุกส่วนรวมกัน ให้ส่งต่อทีมขายยืนยัน ไม่ตอบตัวเลขเอง")
+#: (owner 28 Nov 2026, for Khun Miki: the line's figure is now the common facilities in TOTAL, in place of the
+#: indoor-only estimate it had -- so the total is answered from the line, and a part of it the line does not give
+#: (indoor only, the pools, the gardens) goes to the sales team rather than the old indoor figure from memory.
+#: No figure is written here: the cue's own number row is the one source, as before. Said plainly -- the owner the
+#: same evening: no "the sales team's estimate" beside it ("ไม่ต้อง"))
+COMMON_AREA_TH = (COMMON_AREA_ASK_TH + " ตอบแบบบท: พื้นที่ส่วนกลางรวมราว %s · "
+                  "ถ้าถูกถามขนาดแยกเป็นส่วน (เฉพาะในร่ม สระ หรือสวน) ให้ส่งต่อทีมขายยืนยัน ไม่ตอบตัวเลขเอง")
 #: what she just said, beside her tool results (the approved line, as said: NOTE_SAID's precedent)
 SAID_TEXT_TH = "บทพิธีที่คุณเพิ่งพูด (ข้อมูลที่อนุมัติ ใช้ก่อนแหล่งอื่น ห้ามพูดซ้ำ): %s"
 SAID_TEXT_CHARS = 420
@@ -1016,14 +1069,97 @@ def open_app_result(session, event: dict) -> bool:
     return True
 
 
+def net_down() -> bool:
+    """The link is known down: net_health's prober says offline (NET_STATUS / OFFLINE_FALLBACK run it -- on the robot), or,
+    with no prober, the ceremony's call is on its offline voice. Unknown = not down. Never raises."""
+    try:
+        from app import ceremony_offline, net_health
+
+        if net_health.watched():
+            return bool(net_health.health.offline())
+        return bool(ceremony_offline.STATE.get("on"))
+    except Exception:                                    # noqa: BLE001 -- the hand-over is never held by a fault here
+        return False
+
+
 async def handoff(app: str = "event", *, wait_s: float | None = None) -> dict:
     """The order's handoff step: the ceremony face opens the Emma Event app. {"ok": True, "app"}
-    once the face says it did; else {"ok": False, "error", "error_th", "reason"}."""
+    once the face says it did; else {"ok": False, "error", "error_th", "reason"}. Not while the
+    internet is down (`net_down`, NET_DOWN_HANDOFF_TH)."""
     if app not in APPS:
         return {"ok": False, "error": "bad_app", "error_th": HANDOFF_FAILED_TH, "reason": None}
     session = active_session()
     if session is None:
         return refusal()
+    if net_down():
+        turnlog.record("ceremony_handoff", app=app, ok=False, reason="net_down")
+        return {"ok": False, "error": "net_down", "error_th": NET_DOWN_HANDOFF_TH, "reason": "net_down"}
+    answer = await _ask_to_open(session, app, wait_s)
+    ok = bool(answer.get("ok"))
+    reason = answer.get("reason")
+    turnlog.record("ceremony_handoff", app=app, ok=ok, reason=None if ok else reason)
+    if ok:
+        return {"ok": True, "app": app}
+    why = HANDOFF_WHY_TH.get(reason, reason) if answer.get("ours") else reason
+    return {"ok": False, "error": "handoff_failed", "reason": reason,
+            "error_th": HANDOFF_FAILED_TH + (" (%s)" % why if why else "")}
+
+
+#: The other way (owner 26 Nov ~10:50, on the cards page: "ไม่มีบังคับเปิดแอพงานหรอ" -> "เปิดแอปพิธีตอนนี้ + ทำปุ่ม"): after a
+#: boot the robot is in Emma Event (its BootReceiver), and the cards page could only say "open Emma Ceremony on the robot".
+#: Emma Event's own face opens Emma Ceremony (an APK that answers emma-face:open:ceremony -- MainActivity.openApp), then
+#: Emma Event closes itself as the ceremony app does at its hand-over. Only Emma Event's call; only "ceremony".
+OPEN_CEREMONY_FAILED_TH = "เปิดแอป Emma Ceremony ไม่ได้ — เปิดเองบนหุ่น"
+NO_EVENT_CALL_TH = "แอป Emma Event บนหุ่นไม่มีสายเปิดอยู่ — เปิดแอป Emma Ceremony เองบนหุ่น"
+OPEN_WALKING_TH = "หุ่นกำลังเดินอยู่ — รอเดินถึงหรือกดหยุดก่อน"
+#: What the face may answer that means "this robot's Emma Event cannot do it yet" (the APK before 26 Nov).
+_OLD_EVENT_APK = ("not_ceremony_app", "unknown_app", "bad_request", "no_bridge")
+
+
+async def open_ceremony_app(*, wait_s: float | None = None) -> dict:
+    """The cards page's button: Emma Event's face opens Emma Ceremony. {"ok": True, "app": "ceremony"} once the face says
+    the app started it (not that its call is up yet: the page sees that come); else {"ok": False, "error",
+    "error_th", "reason"?}. Nothing while a walk of the event runs (the app closing itself mid-walk leaves the wheels to
+    the walk alone, and its pause latch would stop that walk). Never raises."""
+    from app import event_walk, robot_face_link
+
+    def event_face(session) -> bool:
+        return (session is not None and getattr(session, "profile", None) == "event"
+                and robot_face_link.is_robot_face(session))
+
+    try:
+        session = _active_call()
+        if not event_face(session):
+            # No call up -- after a boot, or the mic held "Muted" (seen on the robot 26 Nov ~12:25: "Muted since 10:44",
+            # no call, the button said "no call"): ring the page the way a staff walk does (event_walk.call_for; an
+            # `event_` reason is answered under a held mic, the call opens MUTED -- the hold is the page's, untouched)
+            if not event_walk.walking():
+                await event_walk.call_for(lambda: True, reason="event_open_ceremony")
+            session = _active_call()
+        if not event_face(session):
+            return {"ok": False, "error": "no_event_call", "error_th": NO_EVENT_CALL_TH}
+        if event_walk.walking():
+            return {"ok": False, "error": "walking", "error_th": OPEN_WALKING_TH}
+        answer = await _ask_to_open(session, "ceremony", wait_s)
+    except Exception:                                    # noqa: BLE001 -- the phone says so
+        logger.exception("ceremony: opening the ceremony app")
+        return {"ok": False, "error": "error", "error_th": OPEN_CEREMONY_FAILED_TH}
+    ok = bool(answer.get("ok"))
+    reason = answer.get("reason")
+    turnlog.record("ceremony_open_app", app="ceremony", ok=ok, reason=None if ok else reason)
+    if ok:
+        return {"ok": True, "app": "ceremony"}
+    if not answer.get("ours") and reason in _OLD_EVENT_APK:
+        why = "แอป Emma Event บนหุ่นยังเป็นรุ่นที่เปิดแอปพิธีไม่ได้"
+    else:
+        why = HANDOFF_WHY_TH.get(reason, reason) if answer.get("ours") else reason
+    return {"ok": False, "error": "open_failed", "reason": reason,
+            "error_th": OPEN_CEREMONY_FAILED_TH + (" (%s)" % why if why else "")}
+
+
+async def _ask_to_open(session, app: str, wait_s: float | None) -> dict:
+    """Ask that call's face to open `app`, and wait for its `open_app_result` (HANDOFF_WAIT_S): {"ok", "reason",
+    "ours"?} -- "ours" = the server's own reason (not sent, no answer, replaced), else the face's."""
     old = STATE["handoff"]
     if old is not None:
         _fail_handoff(old["session"], "replaced")
@@ -1045,14 +1181,7 @@ async def handoff(app: str = "event", *, wait_s: float | None = None) -> dict:
     finally:
         if STATE["handoff"] is entry:
             STATE["handoff"] = None
-    ok = bool(answer.get("ok"))
-    reason = answer.get("reason")
-    turnlog.record("ceremony_handoff", app=app, ok=ok, reason=None if ok else reason)
-    if ok:
-        return {"ok": True, "app": app}
-    why = HANDOFF_WHY_TH.get(reason, reason) if answer.get("ours") else reason
-    return {"ok": False, "error": "handoff_failed", "reason": reason,
-            "error_th": HANDOFF_FAILED_TH + (" (%s)" % why if why else "")}
+    return answer
 
 
 # ---- for the staff pages ------------------------------------------------------------------

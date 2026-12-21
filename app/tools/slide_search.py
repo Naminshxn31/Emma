@@ -19,6 +19,7 @@ from app.tools.retrieval import (
     content_tokens,
     fingerprint_of,
     init_tokeniser,
+    local_bars,
     numpy_available,
     reciprocal_rank_fusion,
     robust_tokens,
@@ -303,6 +304,15 @@ class SlideSearch:
             min_similarity = settings.search_local_min_similarity
             show_similarity = settings.search_local_show_similarity
             min_coverage = settings.search_local_min_coverage
+            # A model other than MiniLM runs its own measured bars
+            # (retrieval.LOCAL_BARS) -- MiniLM's 0.389 under bge-m3 found
+            # 107/126, its own 0.53 115. SEARCH_LOCAL_* are MiniLM's (see
+            # retrieval.local_bars for why they do not override these).
+            bars = local_bars()
+            if bars is not None:
+                min_similarity = bars["slide_min"]
+                show_similarity = bars["slide_show"]
+                min_coverage = bars["slide_coverage"]
         else:
             min_similarity = MIN_SIMILARITY
             show_similarity = SHOW_SIMILARITY

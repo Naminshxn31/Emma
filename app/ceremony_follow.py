@@ -118,7 +118,8 @@ PAUSE_CLOSES = ("staff", "staff_stopped", "stop", "cut")
 END_CLOSES = ("reset",)
 
 PAUSED_TH = {"stop": "กดหยุดแดง — พักโหมดสด (กด 'กลับมาโหมดสด' เมื่อพร้อม)",
-             "staff": "ทีมงานกด 'กลับเข้าบท' — พักโหมดสด (กด 'กลับมาโหมดสด' เมื่อพร้อม)"}
+             "staff": "ทีมงานกด 'กลับเข้าบท' — พักโหมดสด (กด 'กลับมาโหมดสด' เมื่อพร้อม)",
+             "closing": "บทขอบคุณเล่นแล้ว = จบช่วงคุย — Emma ไม่เล่นบท/ไม่ตอบอีก (ถ้ากดขอบคุณผิดจังหวะ กด 'กลับมาโหมดสด')"}
 GATE_TH = {"busy": "กำลังทำขั้นก่อนหน้าอยู่", "chain": "มุกกำลังพูดต่อเนื่อง", "opening": "การ์ดเปิดตัวกำลังทำอยู่",
            "moving": "หุ่นกำลังเดินหรือทำท่า", "speaking": "Emma กำลังพูดอยู่", "answering": "Emma กำลังตอบสดอยู่", "unknown": "ตรวจสถานะหุ่นไม่ได้"}
 NO_HOST_TH = "ไม่มีบทคุณมิกิให้จับ — กดบทนี้เองเมื่อถึงจังหวะ"
@@ -150,8 +151,16 @@ _EXTRA = {"pending": False, "dropped": False, "lost_at": None, "redials": 0, "re
           "ex_stamp": None, "ex": None, "hall": None, "idle_since": None, "hall_obj": None, "topic_cue": None,
           # her name first: she may answer his last words live / the utterance whose call is used up / since when the
           # decision waits for his voice to stop
-          "may_answer": False, "may_at": 0.0, "call_spent": 0.0, "talk_since": None}
+          "may_answer": False, "may_at": 0.0, "call_spent": 0.0, "talk_since": None, "talk_waited": 0.0,
+          # when he was last let a live answer off the script (monotonic): a question of hers before it is answered
+          "live_at": 0.0,
+          # captions too thin for their voice (`_drop_thin`): the newest utterance a decision reached a verdict on, the
+          # one being decided now
+          "decided_at": float("-inf"), "decided_letters": 0,
+          # the closing line (`closing_at`): the mark time of the one staff chose to talk on after ("กลับมาโหมดสด")
+          "closing_resumed": 0.0}
 STATE.update(_EXTRA)
+STATE.update(thin_pending={}, thin_seen=[], asked_lines={})
 #: The ceremony app gone this long (not a re-dial of the network) ends follow.
 APP_GONE_S = 30.0
 #: A decision pending longer than this since the host's last caption is not waited for (her reply is released).
@@ -176,8 +185,10 @@ def reset() -> None:
             pass
     STATE.update(on=False, paused=None, since=None, session=None, utt={}, heard_mono=None, spent=0.0, timer=None,
                  task=None, keeper=None, quiet_since=None, cont_failed=None, opened_at=None, reopens=0,
-                 last_fire=None, last_eval=None, decision=0, closed_seen=0.0, auto_skipped=set(), hist={})
+                 last_fire=None, last_eval=None, decision=0, closed_seen=0.0, auto_skipped=set(), hist={},
+                 thin_pending={}, thin_seen=[], asked_lines={})
     STATE.update(_EXTRA)
+    STATE.pop("fire_note", None)
     _stock.pop("lines", None)
     _stock.pop("compiled", None)                         # (the words of the lines follow the file: never a stale set)
     _stock.pop("distinct", None)
@@ -244,8 +255,16 @@ def lines() -> dict:
                                 "not": [m for m in (row.get("means_not") or []) if isinstance(m, str) and m.strip()],
                                 "not_all": [m for m in (row.get("means_not_all") or []) if isinstance(m, str) and m.strip()],
                                 "means_next": [m for m in (row.get("means_next") or []) if isinstance(m, str) and m.strip()],
+                                # (his bare answer to HER question, no name: `_reply_rules`)
+                                "means_reply": [m for m in (row.get("means_reply") or []) if isinstance(m, str) and m.strip()],
                                 "alike": row.get("alike") if isinstance(row.get("alike"), str) else None,
                                 "tell": row.get("tell") is True,
+                                # (a line that switches, shows or prints something real: answers only to an order, now --
+                                # app/ceremony_call.act_refusal, `_act_holds`)
+                                "act": row.get("act") is True,
+                                "act_also": [m for m in (row.get("act_also") or []) if isinstance(m, str) and m.strip()],
+                                # (a line that only makes sense after another one has played: "lights back on")
+                                "after": row.get("after") if isinstance(row.get("after"), str) else None,
                                 "note_th": " ".join(str(row.get("note_th") or "").split()) or None}
     except (OSError, ValueError):
         logger.exception("ceremony follow: the host lines file")
@@ -510,7 +529,7 @@ def _ask_said(cue_id: str, text: str, whole: str | None = None) -> bool:
         from app import ceremony_call
 
         asked = ceremony_call._plain(ceremony_call.asked_part(whole if whole is not None else (text or "")))
-        if any(re.search(p, asked) for p in row["not_all"]):
+        if any(ceremony_call.find(p, asked) for p in row["not_all"]):   # (compiled once: ceremony_call.find)
             return False                                 # ("pretend I am a customer ... how can you help" is question 8)
     low = " ".join(re.sub(r"[^a-z' ]+", " ", (text or "").lower()).split())
     return not need or any(n in low for n in need)
@@ -638,7 +657,7 @@ def decide_text(text: str, cue_ids: list[str], *, final: bool = False) -> dict:
             from app import ceremony_call
 
             said = ceremony_call._plain(ceremony_call.last_words(text))
-            if any(re.search(p, said) for p in (lines().get(a["cue"]) or {}).get("not") or ()):
+            if any(ceremony_call.find(p, said) for p in (lines().get(a["cue"]) or {}).get("not") or ()):
                 a = None
         if a is not None and not a.get("tie"):
             out.update(verdict="match", by="ask", cue=a["cue"], cover=round(a["cover"], 3), second=round(a["second"], 3),
@@ -849,7 +868,7 @@ def _is_request(text: str) -> bool:
     return ceremony_call.is_request(text)
 
 
-def _elsewhere_match(texts: list, near: list, addressed: bool = False):
+def _elsewhere_match(texts: list, near: list, addressed: bool = False, her_q: dict | None = None):
     """(cand, res): a question of the script that is NOT among the next few -- asked out of order, come back to, or asked
     again (owner 24 Nov ~16:50 "เราต้องเผื่อกรณีที่เขาถามข้ามไปมานะ เพราะบางอาจจะถามอันนี้ก่อนแล้วกลับมาถามอันนี้ก็ได้") -- or None.
     Weighed against every question of the script, the next few included (a tie is no match). One he went past and that
@@ -865,30 +884,234 @@ def _elsewhere_match(texts: list, near: list, addressed: bool = False):
         if res["verdict"] != "match" or res["cue"] in near:
             return None
         cand = next(d for d in every if d["cue"] == res["cue"])
-        return (cand, res) if _may_play_again(cand, last, addressed) else None
+        return (cand, res) if _may_play_again(cand, last, addressed, her_q) else None
     except Exception:                                    # noqa: BLE001
         logger.exception("ceremony follow: a question out of order")
         return None
 
 
-def _may_play_again(cand: dict, last: str, addressed: bool) -> bool:
+def _may_play_again(cand: dict, last: str, addressed: bool, her_q: dict | None = None) -> bool:
+    """`her_q` (her name first): {"asked": the line of hers that just asked him something, "reply": the host cue that
+    answers it} -- `_her_question`; None = no question of hers is open."""
     if cand["state"] == "running":
         return False
     joke = cand["cue"] in {cue for _prev, _setup, cue in _joke_pairs()}
     if addressed:
         from app import ceremony_call
 
+        if her_q and her_q.get("reply") == cand["cue"]:
+            # his answer to the question she just asked -- asked again, so its answer is due again, in whatever form
+            # he says it (robot 28 Nov 22:50:31, s05_l03 replayed: "Okay Emma, I'm interested in a view of the sea."
+            # was neither a request nor short = nothing; "Emma, view of the sea." 9 s later played the line)
+            return True
+        if (her_q and cand["state"] == "done" and not _is_request(last) and not ceremony_call.is_question(last)):
+            # ...and a bare answer to her question is no ask for ANOTHER line said before (22:48:56: "Emma, the view
+            # of the common area." after "what kind of view do you like?" replayed the facilities overview -- its
+            # `means` "common areas"). Off the script then: she answers it live (`_off_script`).
+            return False
+
         # (a line not said yet still needs his words to ASK for it -- or be its own told kind, the praise before a joke.
         # Long-talk test 24 Nov night: "Emma, before I ask you, let me tell everyone something." held the call for a minute
         # and every told sentence after it that sounded like a line played it: the lights went off on "You will see the
         # lobby lights turn off later today.")
         tell = bool((lines().get(cand["cue"]) or {}).get("tell"))
-        return (cand["state"] != "done" and tell) or joke or _is_request(last) or ceremony_call.short(last)
+        # (`short_request`, not `short`: a short remark that tells -- "Emma, you will turn off the lights later." --
+        # switched the lobby lights off in the review's probes, 26 Nov. A joke's praise said TO her out of turn still
+        # plays its joke, by design: test_told_praise_about_her_out_of_its_turn_plays_no_joke)
+        return (cand["state"] != "done" and tell) or joke or _is_request(last) or ceremony_call.short_request(last)
     if cand["state"] == "done" or not cand["behind"]:
         from app.providers.transcript_filter import HER_NAME_ONLY
 
         return bool(HER_NAME_ONLY.search(last)) if joke else _is_request(last)
     return True
+
+
+#: A line she finished this recently (seconds since the end of its voice) is the answer already: asked again now,
+#: nothing plays (her line ends, he says "Emma, what about our facilities?" -- that WAS the answer)...
+LINE_AGAIN_AFTER_END_S = 20.0
+#: ...or, its end not known (event_cues keeps the last two), pressed this recently...
+LINE_AGAIN_AFTER_S = 45.0
+#: ...and a joke this recently (its press).
+JOKE_AGAIN_AFTER_S = 300.0
+
+
+def _just_played(cand: dict) -> bool:
+    """The line his words pick was pressed moments ago: it IS the answer, not a question asked again (26 Nov, card 2 run
+    end to end: "Thank you, Emma. Let me tell you, the facilities are amazing." played the facilities line -- his own
+    turn's line -- and his scripted "Emma, what about our facilities?" five seconds later played all 20 s of it AGAIN;
+    "...Emma knows our project very well." then "That's right, Emma. You really do know the details very well." told
+    joke 2 twice). Asked again later (the owner's own "asked again" rounds, 24 Nov: minutes apart) plays as before; staff
+    can always press it. Judged on the line that would play (after `_alike`)."""
+    if cand.get("state") != "done":
+        return False
+    if cand["cue"] in {cue for _prev, _setup, cue in _joke_pairs()}:
+        return time.time() - _done_at(cand) < JOKE_AGAIN_AFTER_S
+    try:
+        from app import event_cues
+
+        ends = [float(e["at"]) for e in event_cues.STATE.get("said_log") or [] if e.get("id") == cand["cue"]]
+    except Exception:                                    # noqa: BLE001
+        ends = []
+    if ends:
+        return time.monotonic() - ends[-1] < LINE_AGAIN_AFTER_END_S
+    return time.time() - _done_at(cand) < LINE_AGAIN_AFTER_S
+
+
+#: A remark with a question tag on it ("the facilities are amazing, right?", "very interesting, don't you think?"): no ask
+#: for a line.
+_TAG_REMARK = re.compile(r",?\s*\b(?:right|isn'?t (?:it|that|she|he|this)|aren'?t (?:they|we|you|these|those)|"
+                         r"don'?t you (?:think|agree)|doesn'?t it|wouldn'?t you (?:say|agree)|correct|yes|no|ok(?:ay)?|"
+                         r"huh|eh)\s*[?!.]*\s*$", re.IGNORECASE)
+
+
+def _asks_for_it(text) -> bool:
+    """His words ASK for something -- a question or a request (ceremony_call.is_request) -- and are not a remark with a
+    tag on it. Never raises."""
+    try:
+        from app import ceremony_call
+
+        t = " ".join(str(text or "").split())
+        return bool(t) and ceremony_call.is_request(t) and not _TAG_REMARK.search(t)
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def _mark_of(cand: dict):
+    """The order's mark of `cand`'s step (event_order writes a new one on every press, staff or follow), None = none.
+    Never raises."""
+    try:
+        from app import event_order
+
+        if not (isinstance(cand.get("n"), int) and isinstance(cand.get("i"), int)):
+            return None
+        return event_order.STATE["marks"].get(event_order._key(cand["n"], cand["i"]))
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
+def _has_clip(cue: str) -> bool:
+    """The script cue plays a film (`clip`). Never raises (unknown = True: no replay)."""
+    try:
+        from app import event_script
+
+        raw = next((c for c in event_script.cues() if c.get("id") == cue), None)
+        return bool((raw or {}).get("clip"))
+    except Exception:                                    # noqa: BLE001
+        return True
+
+
+def _asked_again(cand: dict, texts: list, her_q: dict | None = None, ptr_kind: str | None = None) -> bool:
+    """The line his words pick was just played (`_just_played`) -- and a QUESTION of his played it, and he asks for it
+    again in a new utterance: the same answer again, not silence. Robot 28 Nov 22:35:34, 22:37:03, 22:37:38: the boss
+    testing many phrasings of one question ("ถามได้หลายๆ แบบ ... ได้คำตอบเดิม") got nothing 7-11 s after her line ended
+    -- `already` dropped her live reply too. What `already` is for stays: his scripted question right after a line that
+    a remark of his had played early (26 Nov: "...the facilities are amazing" played the facilities line, then "Emma,
+    what about our facilities?" 5 s after it ended played all 20 s again) -- that line was not asked for
+    (`asked_lines`); a staff press neither; and a joke is never told twice in a row.
+
+    Never a line that switches, shows or prints something real (host.json `act`, or a script cue with a `clip`):
+    review 28 Nov night -- "turn off the lobby lights" then "turn it off" 6 s later switched the lights twice, the
+    quotation printed twice, "could you play the technology video?" twice restarted the film. Only the LAST play of
+    the line counts (`asked_lines` holds the order's mark of the play his question made: a staff press since is a new
+    mark -- the review's stale case). Never raises."""
+    try:
+        cue = cand["cue"]
+        if cue in {c for _prev, _setup, c in _joke_pairs()}:
+            return False
+        if (lines().get(cue) or {}).get("act") or _has_clip(cue):
+            return False
+        rec = STATE["asked_lines"].get(cue)
+        if not rec or not rec[0] or rec[1] is None or rec[1] is not _mark_of(cand):
+            return False
+        # ...and only while that line is still where the conversation is (second review 28 Nov night): her LAST line
+        # is it (not her quotation question after the sea view -- "Emma, yes please, a quotation for the sea view unit."
+        # replayed the sea view), no continuation of hers is about to play (a re-ask in the second before s02_l05 /
+        # s05_l08 played the line twice), and no question of hers is open (after s04_l06's own "is there an area you'd
+        # like ...?", "can you tell me more about the facilities?" replayed the 20 s overview)
+        from app import event_cues
+
+        log = event_cues.STATE.get("said_log") or []
+        if not log or log[-1].get("id") != cue or ptr_kind == "continues" or her_q is not None:
+            return False
+        return bool(texts) and _asks_for_it(texts[-1])
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: a question asked again")
+        return False
+
+
+def _too_early(cue: str, texts: list) -> bool:
+    """host.json `after`: this line plays by his words only once that one has played in this order (noise test 26 Nov:
+    "turn off the lobby lights" heard as "turn on" played "Turning the lobby lights on now" before they were ever off;
+    the clean run in order is the same 13/13). Too early = nothing plays, nothing is answered; staff can still press it.
+    Never raises (unknown = not too early)."""
+    try:
+        before = (lines().get(cue) or {}).get("after")
+        if not before:
+            return False
+        from app import event_order
+
+        state = next((d["state"] for d in _all_host_cues() if d["cue"] == before), None)
+        if state is None:
+            for sc in event_order._scenes() or []:
+                for st in sc["steps"]:
+                    if st.get("cue") == before:
+                        state = (event_order.STATE["marks"].get(event_order._key(sc["n"], st["i"])) or {}).get("state")
+        if state in ("done", "running"):
+            return False
+        # its lights switched even if the line was cut after (a red stop: "failed" with the lobby dark -- review 26 Nov)
+        if getattr(event_order, "lights_ran", None) and event_order.lights_ran(before):
+            return False
+        # ...and its curtains sent (30 Nov evening, the close line after "Opening the lobby curtains now": a red stop during
+        # it left s08_l14 "failed" with the curtains open, and "close the curtains" was too early)
+        if getattr(event_order, "curtains_ran", None) and event_order.curtains_ran(before):
+            return False
+        STATE["may_answer"] = False
+        STATE["last_eval"] = {"at": time.time(), "verdict": "too_early", "why_th": "ยังไม่ถึงบทนี้ (ต้องเล่น %s ก่อน)" % before,
+                              "cue": cue, "cover": None, "second": None, "spoke": True}
+        turnlog.record("ceremony_follow", action="eval", verdict="too_early", cue=cue)
+        return True
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: a line too early")
+        return False
+
+
+def _already(cand: dict, stamp: float) -> None:
+    """His words picked the line just played: nothing pressed, his call used up, her live reply to them dropped (the
+    opener's `just` path, ceremony_follow._play)."""
+    STATE["spent"] = max(STATE["utt"]) if STATE["utt"] else STATE["spent"]
+    STATE["utt"] = {}
+    STATE["call_spent"] = stamp
+    STATE["may_answer"] = False
+    STATE["dropped"] = True
+    STATE["last_eval"] = {"at": time.time(), "verdict": "already", "why_th": "บทนี้เพิ่งเล่นไป — ไม่เล่นซ้ำ", "cue": cand["cue"],
+                          "cover": None, "second": None, "spoke": True}
+    turnlog.record("ceremony_follow", action="already", cue=cand["cue"])
+
+
+def _done_at(cand: dict) -> float:
+    """When the step of `cand` was taken (its mark's `at`, time.time()); 0 = unknown (long ago). Never raises."""
+    try:
+        from app import event_order
+
+        mark = event_order.STATE["marks"].get(event_order._key(cand["n"], cand["i"])) or {}
+        at = mark.get("at")
+        return float(at) if isinstance(at, (int, float)) else 0.0
+    except Exception:                                    # noqa: BLE001
+        return 0.0
+
+
+def _told_of_her(cue: str, texts: list, near: list) -> bool:
+    """His words for a line he TELLS her (host.json `tell`: the praise before each joke, "stay and help the sales team",
+    the customer he plays, the view he likes) were said ABOUT her to the guests -- her name in his last sentence, not
+    calling her -- and that line is not the very next one. 26 Nov, card 2 run end to end: "Thank you, Emma. Ladies and
+    gentlemen, as you can see, Emma knows our project very well." -- the thank-you calls her, and the told praise after it
+    played joke 2 out of turn (and three times over a run). At its own turn the praise about her still plays the joke."""
+    if not (lines().get(cue) or {}).get("tell") or (near and near[0] == cue):
+        return False
+    from app import ceremony_call
+
+    last = ceremony_call.last_words(str(texts[-1]) if texts else "")
+    return bool(ceremony_call.NAME.search(last)) and not ceremony_call.called(last)
 
 
 # ---- her name first (CEREMONY_NAME_FIRST, owner 24 Nov ~17:40; app/ceremony_call.py) ----------------------
@@ -899,9 +1122,15 @@ CALL_GAP_S = 12.0
 CALL_AFTER_S = 8.0
 #: ...and for this long in all, from the sentence with her name.
 CALL_MAX_S = 60.0
-#: A short answer to a question SHE just asked him ("what kind of view do you like?") would need no name for this long after
-#: her line. 0 = her name, always (owner 24 Nov ~18:10: "ให้พูด emma ทุกครั้งแม้ว่าจะสั่งเปิดปิดไฟ ม่าน ด้วย").
-REPLY_TO_HER_S = 0.0
+#: A short answer to a question SHE just asked him ("what kind of view do you like?", "would you like me to prepare a
+#: quotation?") needs no name for this long after her line (event_cues `said_log`: when its audio was all pushed, ~2 s
+#: before the room hears its last word). Owner 24 Nov ~18:10 had it 0 ("ให้พูด emma ทุกครั้ง..."); 26 Nov ~02:20 he
+#: asked for it: "ตอนเอ็มม่าบอกว่าอยากปริ้นใบเสนอราคาไหม มิกิตอบแค่ ใช่ มันก็ได้แล้วไหม". Only the very next host cue, only
+#: after a line of hers that ends with "?" (s04_l06, s05_l03, s05_l08), only its `means` + `means_reply` (`_reply_rules`).
+#: 20: rehearsals 24 Nov answered her within 4-9 s of the line's end; a slower answer needs her name, as before.
+#: 30 (rehearsal 28 Nov 03:03: "I would like a room with a sea view." 16-18 s after her question, staff talk between --
+#: past 20, and he had to say "Emma" and ask again).
+REPLY_TO_HER_S = 30.0
 #: Off the script: this much more silence before her live answer is let out (he may only be taking a breath).
 OFF_SCRIPT_WAIT_S = 1.0
 #: Her leave to answer his last words live runs out after this.
@@ -917,6 +1146,9 @@ def name_first() -> bool:
 def may_answer(text: str) -> bool:
     """NoiseReplyGate / the silence watchdog: may she answer these words live? Her name first: only when the decision
     about his words said so (he called her, and asked for something no line answers). Otherwise: her name is in them."""
+    if _prompter_on():
+        # card 2's "ตามบท" mode (owner 27 Nov "จะปิดด้นสด", app/ceremony_prompter.py): nothing is answered live
+        return False
     if name_first():
         # (it runs out: a voice with no caption long after her answer is not answered on it -- review 24 Nov)
         return bool(STATE["may_answer"]) and time.monotonic() - STATE["may_at"] <= MAY_ANSWER_S
@@ -925,11 +1157,84 @@ def may_answer(text: str) -> bool:
     return bool(HER_NAME_ONLY.search(text or ""))
 
 
+def _prompter_on() -> bool:
+    """Card 2's "ตามบท" mode (app/ceremony_prompter.py). Never raises: unknown = off, as before."""
+    try:
+        from app import ceremony_prompter
+
+        return ceremony_prompter.on()
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def _act_holds(cand: dict, res: dict | None, texts: list, *, reply: bool = False) -> bool:
+    """A line that switches, shows or prints something real (host.json `"act": true`) plays only on his order, now, in
+    its own words -- whichever path found it (review 27 Nov evening: the near path pressed "Emma, everyone saw the lobby
+    lights turn off.", the cover path ignored `means_not`, "please don't open the curtains" opened them). Her name first
+    only (the robot's mode); off = as before. Never raises: a broken check holds nothing."""
+    try:
+        if not name_first():
+            return False
+        row = lines().get(cand.get("cue")) or {}
+        if not row.get("act"):
+            return False
+        from app import ceremony_call
+
+        # (all he said since he called her -- "Emma" / "turn the lobby lights" / "back on please" is one order; the
+        # check finds the order's own sentence in it)
+        text = " ".join(str(t) for t in (texts or []))
+        why = ceremony_call.act_refusal(text, row, reply=reply)
+        if (why is None and not reply and not _her_question_leads_to(cand.get("cue"))
+                and _another_thing_before(list(texts or []), _thing_of(cand.get("cue")))):
+            # ("Emma, the video. Put it on." -- "it" is the video. Not his answer to her question, whose "it" is the thing
+            # SHE named: "would you like me to prepare a quotation?" -- "Yes, that would be great. Please print it.")
+            why = "other_thing"
+        if why is None:
+            return False
+        STATE["last_eval"] = {"at": time.time(), "verdict": "act_held", "cue": cand.get("cue"), "cover": None,
+                              "second": None, "why_th": ACT_HELD_TH.get(why, ACT_HELD_TH["means"]), "spoke": True}
+        turnlog.record("ceremony_follow", action="act_held", cue=cand.get("cue"), why=why, by=(res or {}).get("by"))
+        return True
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: the act check")
+        return False
+
+
+#: What the staff page says when a real line was held (`_act_holds`): the line stays for him to ask again, or for them.
+ACT_HELD_TH = {
+    "means": "ยังไม่ได้สั่งบทนี้ตรงๆ — ไม่เล่น (กดเองได้)",
+    "not": "ประโยคนี้ไม่ใช่คำสั่งของบทนี้ — ไม่เล่น (กดเองได้)",
+    "negated": "เป็นประโยคปฏิเสธ (อย่า/ไม่) — ไม่เล่น",
+    "later": "สั่งไว้ทำทีหลัง — ไม่เล่นตอนนี้ (กดเองเมื่อถึงเวลา)",
+    "asks_her": "เป็นคำถามถึง Emma ไม่ใช่คำสั่ง — ไม่เล่น",
+    "question": "เป็นคำถาม ไม่ใช่คำสั่ง — ไม่เล่น",
+    "reported": "เล่าคำพูดของคนอื่น — ไม่เล่น",
+    "imagined": "เป็นประโยคสมมติ — ไม่เล่น",
+    "told": "เล่าให้แขกฟัง ไม่ใช่คำสั่ง — ไม่เล่น",
+    "other_thing": "คำว่า it/them หมายถึงของอื่นที่เพิ่งพูดถึง — ไม่เล่น",
+}
+
+
+def _prompter_holds(cand: dict, res: dict | None, stamp: float) -> bool:
+    """The "ตามบท" mode: the line his words picked is not the next question on the MC's screen (or the one after it) --
+    nothing plays (app/ceremony_prompter.py `holds`). Off = False. Never raises."""
+    try:
+        from app import ceremony_prompter
+
+        return ceremony_prompter.holds(cand, res, stamp)
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: the prompter's filter")
+        return False
+
+
 def _note_call(at: float, text: str, now: float) -> None:
     from app import ceremony_call
 
     hist = STATE["hist"]
-    hist[at] = {"t": now, "called": ceremony_call.called(text)}
+    called = ceremony_call.called(text)
+    hist[at] = {"t": now, "called": called, "letters": _letters(text),
+                # (a thank-you to her closes the exchange: it does not carry her call over to what he says next -- `addressed`)
+                "closes": bool(called and ceremony_call.only_thanks(text))}
     STATE["may_answer"] = False
     for key in [k for k in hist if at - k > CALL_MAX_S + BUFFER_S]:
         hist.pop(key, None)
@@ -944,6 +1249,12 @@ def addressed(stamp: float) -> float | None:
         if (after is not None and after - hist[key]["t"] > CALL_GAP_S) or stamp - key > CALL_MAX_S:
             return None
         if hist[key]["called"]:
+            if key != stamp and hist[key].get("closes"):
+                # "Thank you, Emma." then his talk to the guests (blind MC set 26 Nov: 48 of 180 told sequences after a
+                # thank-you played a line or got a live answer -- "Everyone loves the sea view from the upper floors.",
+                # "Please enjoy the technology video ...", "Next, the Story video is about to begin."). His next question
+                # to her calls her again (the rule of the day: "Emma" every time).
+                return None
             return key
         after = key
     return None
@@ -964,19 +1275,113 @@ def _since_call(key: float) -> list:
     return texts
 
 
-def _reply_cue() -> str | None:
-    """The host cue his words may answer without her name: the next one after the line she just said, when that line
-    ended by asking him something. None = none. Never raises."""
+def _asked_by_her(at: float | None = None, text: str = "") -> str | None:
+    """The cue of the line she said last, when that line ended by asking him something and he began his words (`at` /
+    `text`: his caption, `_lead`) within REPLY_TO_HER_S of it; None = no question of hers is open. Never raises."""
     try:
-        from app import event_cues, event_order, event_script
+        from app import event_cues, event_script
 
         log = event_cues.STATE.get("said_log") or []
-        if not log or time.monotonic() - float(log[-1]["at"]) > REPLY_TO_HER_S:
+        if not log:
+            return None
+        lead = 0.0 if at is None else _lead(at, text)
+        began = (at - lead) if lead > 0.0 else time.monotonic()
+        if began - float(log[-1]["at"]) > REPLY_TO_HER_S:
             return None
         said = log[-1]["id"]
-        line = ((event_script.servable() or {}).get(said) or {}).get("en") or ""
-        if not line.strip().endswith("?"):
+        # (the cheap look first -- three of the script's lines end with "?" -- then the servable check, ~18 ms on the
+        # PC and several times that on the robot, ON the loop: only for those)
+        raw = next((c for c in event_script.cues() if c.get("id") == said), None)
+        if raw is None or not str(raw.get("en") or "").strip().endswith("?"):
             return None
+        line = ((event_script.servable() or {}).get(said) or {}).get("en") or ""
+        return said if line.strip().endswith("?") else None
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: her last question")
+        return None
+
+
+def _her_question(stamp: float, text: str = "") -> dict | None:
+    """{"asked": her line that just asked him something, "reply": the host cue that answers it (or None)} for his
+    caption at `stamp`; None = no question of hers is open (`_asked_by_her`). Never raises."""
+    asked = _asked_by_her(stamp, text)
+    if asked is None:
+        return None
+    try:
+        from app import event_cues
+
+        if float(STATE.get("live_at") or 0.0) > float((event_cues.STATE.get("said_log") or [{}])[-1].get("at") or 0.0):
+            # a live answer of hers came after it: that question is answered (one answer per question of hers -- his
+            # next statement is listened to, as anywhere). The unnamed reply window (`_reply_cue`) is not touched.
+            return None
+    except Exception:                                    # noqa: BLE001
+        return None
+    return {"asked": asked, "reply": _next_host_cue(asked)}
+
+
+#: He is still thinking, not answering her question (ceremony_call `_plain` words).
+_STALLING = re.compile(r"\b(?:(?:good|great|interesting|nice|tough|hard|difficult|excellent|fair) question|"
+                       r"let me (?:think|see|check|decide|consider)|let'?s see|i (?:need|have) to think|thinking about it|"
+                       r"(?:hm+|um+|uh+|er+|erm|ah+)|not (?:so |quite |really |too )?sure|i don'?t know|no idea|"
+                       r"(?:give|wait) (?:me )?a (?:moment|second|sec|minute)|one (?:moment|second|sec|minute)|hold on|"
+                       r"i'?ll (?:think|decide|tell you|let you know|get back)|later|we'?ll see|not yet|maybe later)\b")
+#: Words that turn his sentence to the room, not to her.
+_TO_THE_ROOM = re.compile(r"\b(?:ladies and gentlemen|ladies|gentlemen|everyone|everybody|all of you|you all|"
+                          r"(?:our|the|dear|distinguished|honou?red) guests|guests)\b", re.IGNORECASE)
+
+
+def _her_question_leads_to(cue) -> bool:
+    """`cue` is the line that answers the question she just asked him (`_her_question` on his newest words). Never
+    raises."""
+    try:
+        stamp = max(STATE["utt"]) if STATE["utt"] else time.monotonic()
+        return bool(cue) and (_her_question(stamp, str(STATE["utt"].get(stamp) or "")) or {}).get("reply") == cue
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def _answers_her_question(text: str, her_q: dict | None) -> bool:
+    """He called her and his words answer the question she just asked him (`her_q`, `_her_question`) -- a statement,
+    not a thank-you: "Emma, the view of the swimming pool." after "what kind of view do you like?". Never raises."""
+    try:
+        from app import ceremony_call
+
+        if not her_q or not text.strip() or ceremony_call.only_thanks(text) or ceremony_call.only_her_name(text):
+            return False
+        if ceremony_call.only_attention(text) or ceremony_call.unfinished(text):
+            return False
+        if _STALLING.search(ceremony_call._plain(text)):
+            # (second review 28 Nov night: "Emma, that's a good question.", "Emma, hmm, let me think about it.",
+            # "Emma, I'm not sure yet." got a live answer at once -- he is thinking, not answering)
+            return False
+        if _TO_THE_ROOM.search(text):
+            # (review 28 Nov night: "Emma, ladies and gentlemen are waiting for the next part." got a live answer --
+            # words for the guests, her name in them)
+            return False
+        thai, latin = len(_THAI.findall(text)), len(re.findall(r"[A-Za-z]", text))
+        return latin > thai                              # (the room's Thai with one English word in it is not his answer)
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: an answer to her question")
+        return False
+
+
+def _reply_cue(at: float | None = None, text: str = "") -> str | None:
+    """The host cue his words may answer without her name: the next one after the line she just said, when that line
+    ended by asking him something. None = none. Never raises.
+
+    `at` / `text`: his caption -- the window is measured to when he BEGAN saying it (`at - _lead`), not to the caption or
+    the decision: robot 28 Nov 03:03, his answer's segment opened 22 s after her question, its caption landed at 30 s
+    and the decision at 31 s -- past REPLY_TO_HER_S, not_called, she stayed silent. No segment known = to now (as
+    before: `at` is then not trusted to be on the gate's clock)."""
+    said = _asked_by_her(at, text)
+    return None if said is None else _next_host_cue(said)
+
+
+def _next_host_cue(said: str) -> str | None:
+    """The first host cue of the order after the step of `said`; None = none. Never raises."""
+    try:
+        from app import event_order
+
         scenes, rows, past = event_order._scenes() or [], lines(), False
         for n, i in event_order._flat(scenes):
             st = event_order._find(scenes, n, i) or {}
@@ -986,6 +1391,15 @@ def _reply_cue() -> str | None:
     except Exception:                                    # noqa: BLE001
         logger.exception("ceremony follow: an answer to her question")
     return None
+
+
+def _reply_rules(cue: str) -> dict:
+    """His answer to her question with no name in it: the cue's own `means` and `means_reply` only -- never `means_next` --
+    and only when it is short or asks for something (by_meaning without `tell`): inside the window "They will give you a
+    quotation after the ceremony." / "Everyone loves the sea view from the upper floors." are told to the guests."""
+    row = lines().get(cue) or {}
+    return {cue: {"means": list(row.get("means") or ()) + list(row.get("means_reply") or ()), "not": row.get("not") or [],
+                  "not_all": row.get("not_all") or [], "next": [], "alike": None, "tell": False}}
 
 
 def _meaning_rules(cues: list, nxt: str | None) -> dict:
@@ -1000,7 +1414,7 @@ def _meaning_rules(cues: list, nxt: str | None) -> dict:
     return out
 
 
-def _meaning_match(texts: list, near: list, only: str | None = None):
+def _meaning_match(texts: list, near: list, only: str | None = None, her_q: dict | None = None):
     """(cand, res): the cue his words MEAN when they are not the script's (host.json `means`; `means_next` counts for the
     very next cue only), or None. His last utterance; a short one ("... our project?") with the one before it."""
     try:
@@ -1031,12 +1445,159 @@ def _meaning_match(texts: list, near: list, only: str | None = None):
             cand = next((d for d in every if d["cue"] == res["cue"]), None)
             if cand is None:
                 return {"n": None, "i": None, "cue": res["cue"], "state": None, "behind": True, "extra": True}, res
-            if only is not None or _may_play_again(cand, said, True):
+            if only is not None or _may_play_again(cand, said, True, her_q):
                 return cand, res
             return None
     except Exception:                                    # noqa: BLE001
         logger.exception("ceremony follow: what he means")
     return None
+
+
+#: Her line that switched something real (host.json `act`) said this recently: "it" / "them" in his next order is that
+#: device.
+POINT_BACK_S = REPLY_TO_HER_S
+#: ...and the only order that may say "it" for it: the verb, the pronoun, its off / on -- after "ok / so / now", "please"
+#: or "can / could / would / will you" -- and nothing else (ceremony_call `_plain` words: lower case, her name and the
+#: punctuation out). No "should we ...", "maybe ...", "..., or not", "ask everyone to ...", "no, ...", "wait, ...".
+_POINTED_ORDER = re.compile(
+    r"^(?:(?:ok|okay|so|and|now|then|alright|all right)\s+)*"
+    r"(?:(?:(?:can|could|would|will) you\s+)?(?:please\s+)?)"
+    r"(?:turn|switch|shut|put|power|bring)\s+(?:it|them|those|these)\s+(?:back\s+)?(?:off|out|on)"
+    r"(?:\s+(?:please|now|again|for us|for everyone|right now|thank you|thanks))*$")
+#: A sentence before the order that says nothing ("Emma.", "Okay.", "Thank you.", "Hmm.", "Yes, that would be great.")...
+_NOTHING_SAID = frozenset("hey hi hello ok okay so wow now and then well yes yeah yep yup sure please thanks thank you "
+                          "alright right great good perfect sorry um uh oh ah hmm excellent wonderful lovely nice fine "
+                          "that would be sounds of course absolutely definitely certainly amazing awesome fantastic cool "
+                          "very much".split())
+#: A sentence that orders by a pronoun: an act verb (ceremony_call `_ACT_VERB`), then it / them / those / these.
+_PRONOUN_ORDER = re.compile(r"\b(?:turn|switch|shut|put|power|take|kill|cut|close|open|draw|pull|play|show|start|run|"
+                            r"roll|screen|print|prepare|issue|light|bring|restore|brighten|darken|dim|spin|make)\w*"
+                            r"(?:\s+\w+){0,2}?\s+(?:it|them|those|these)\b")
+#: ...or one about the act's own thing, with no other thing in it (`_another_thing_before`). The act lines' things, by the
+#: claim family of the line's English (ceremony_recital `act_families`):
+_THINGS = {
+    "lights": re.compile(r"\b(?:lights?|lighting|lamps?|lobby)\b"),
+    "curtains": re.compile(r"\b(?:curtains?|blinds?|drapes?)\b"),
+    "film": re.compile(r"\b(?:videos?|films?|movies?|clips?|story)\b"),
+    "quotation": re.compile(r"\b(?:quotations?|quotes?)\b"),
+}
+_FAMILY_THING = {"lights_off": "lights", "lights_on": "lights", "curtains_open": "curtains",
+                 "curtains_close": "curtains", "film": "film", "quotation": "quotation"}
+#: ...and the other things "it" could be (prefer holding: a missed order is said again, a wrong one switches the lobby)
+_OTHER_THING = re.compile(r"\b(?:screens?|music|songs?|sound|projector|microphones?|mics?|speakers?|tv|television|"
+                          r"monitors?|displays?|presentation|slides?|radio|fans?|air|aircon|camera|phones?|robot|machine|"
+                          r"fountain|water|heater|alarm|timer|app|doors?|windows?|signs?|led|globe|dashboard|page|"
+                          r"lights?|lighting|lamps?|curtains?|blinds?|drapes?|videos?|films?|movies?|clips?|"
+                          r"quotations?|quotes?)\b")
+
+
+def _thing_of(cue: str) -> str | None:
+    """"lights" / "curtains" / "film" / "quotation" for an act line (by its English's claim family), None = unknown.
+    Never raises."""
+    try:
+        from app import ceremony_recital, event_script
+
+        raw = next((c for c in event_script.cues() if c.get("id") == cue), None)
+        for fam in ceremony_recital.act_families((raw or {}).get("en")):
+            if fam in _FAMILY_THING:
+                return _FAMILY_THING[fam]
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: an act line's thing")
+    return None
+
+
+def _another_thing_before(texts: list, thing: str | None) -> bool:
+    """His order says "it" / "them" (`points_back`) without naming `thing` (an act line's: `_THINGS`), and a sentence he
+    said before it since he called her (`_since_call`'s window) is about something else: "it" is that, not hers.
+    Second review 28 Nov night: "Emma, the screen is too bright. Turn it off.", "Emma, the music. Turn it off.", "Emma,
+    the microphone is too loud." + "Turn it off please." each darkened the lobby; "Emma, the video. Put it on." turned it
+    back on -- the robot's code too, by s08_l10's own `means_next`. A sentence before may say nothing (her name, a
+    filler, thanks) or be about `thing` with no other thing in it ("Wow, everyone, look at our beautiful lobby."); any
+    other sentence holds the order. `thing` None (unknown) = only sentences that say nothing. Never raises (True: hold)."""
+    try:
+        from app import ceremony_call
+
+        sentences = [p for t in texts for p in re.split(r"(?<=[.!?])\s+", " ".join(str(t).split())) if p.strip()]
+        # the ORDER is his last sentence that orders by a pronoun (an act verb, then it / them): "... video for everyone.
+        # I think you will love it." has none -- its last sentence is no order (act guard test, review round 2)
+        at = next((k for k in range(len(sentences) - 1, -1, -1)
+                   if ceremony_call.points_back(sentences[k]) and _PRONOUN_ORDER.search(ceremony_call._plain(sentences[k]))),
+                  None)
+        if not at:
+            return False                                 # (no pronoun order, or nothing said before it)
+        order = ceremony_call._plain(sentences[at])
+        own = _THINGS.get(thing) if thing else None
+        if own is not None and own.search(order):
+            return False                                 # (the order names its thing itself: `act_refusal` reads it)
+        for sentence in sentences[:at]:
+            plain = ceremony_call._plain(sentence)
+            if not plain or set(plain.split()) <= _NOTHING_SAID:
+                continue
+            others = [m for m in _OTHER_THING.findall(plain) if own is None or not own.fullmatch(m)]
+            if others or own is None or not own.search(plain):
+                return True
+        return False
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: what 'it' is")
+        return True
+
+
+def _points_at_her_act(texts: list, stamp: float):
+    """(cand, res) for his order by a pronoun ("Emma, turn it off.") right after a line of hers that switched something
+    real -- robot 28 Nov 22:46:16, 15 s after "Turning the lobby lights on now.": nothing matched ("it" is no light),
+    no answer, and he had to say it again with the lights in it. The device is the one her line was about: only her
+    act line itself and the act lines paired with it by `after` (lights off / back on) are weighed, by their own
+    pronoun forms (`act_also`, which the meaning match never reads), and exactly one must hit; the act check
+    (`_act_holds`) then reads it as for any order. His own words naming it before her name are `_since_call`'s.
+
+    Only a plain ORDER, and only as his last sentence (`_POINTED_ORDER`): review 28 Nov night -- a pronoun order is
+    five or six words, so `act_refusal`'s short-cue exemptions (`bare`, `short_request`) let "Emma, should we turn it
+    off?", "Emma, turn it off, or not?", "Emma, ask everyone to switch it off." and "Emma, we can turn them off
+    together." darken the lobby, where the same sentences naming the lights were held. And the last sentence alone
+    (`last_words`): `_since_call` joins a told sentence before her name to a pronoun order -- "Wow, everyone, look at our
+    lobby. Emma, switch it off." -- and "Emma, turn it off. Just kidding." is no order. None = no such order. Never
+    raises."""
+    try:
+        from app import ceremony_call, event_cues
+
+        whole = str(texts[-1]) if texts else ""
+        last = ceremony_call.last_words(whole, 1)
+        if not ceremony_call.points_back(last) or not _POINTED_ORDER.match(ceremony_call._plain(last)):
+            return None
+        # (what "it" is may be in what he said before the order: `_another_thing_before`, read here for the lights her
+        # line was about, and again in `_act_holds` for any act line by any path)
+        if _another_thing_before(texts, "lights"):
+            return None
+        rows = lines()
+        lead = _lead(stamp, str(STATE["utt"].get(stamp) or whole))
+        began = (stamp - lead) if lead > 0.0 else time.monotonic()
+        said = None
+        for entry in reversed((event_cues.STATE.get("said_log") or [])[-2:]):
+            if began - float(entry.get("at") or 0.0) > POINT_BACK_S:
+                break
+            if (rows.get(entry.get("id")) or {}).get("act"):
+                said = entry["id"]
+                break
+        if said is None:
+            return None
+        pair = {said, (rows.get(said) or {}).get("after")} | {c for c, r in rows.items() if r.get("after") == said}
+        plain = ceremony_call._plain(last)
+        hits = [c for c in sorted(c for c in pair if c and (rows.get(c) or {}).get("act"))
+                if any(ceremony_call.find(p, plain) for p in (rows.get(c) or {}).get("act_also") or ())]
+        if len(hits) != 1 or hits[0] == said:
+            # (her own act line again is never picked by "it": she just did it -- second review: `_just_played` lets a
+            # line go again 20 s after its end, POINT_BACK_S is 30, and "Emma, turn it off." 20-30 s after her lights-off
+            # line re-sent OFF)
+            return None
+        cand = next((d for d in _all_host_cues() if d["cue"] == hits[0]), None)
+        if cand is None or cand["state"] == "running":
+            return None
+        n = len(plain.split())
+        return cand, {"verdict": "match", "cue": hits[0], "by": "points_back", "cover": 1.0, "second": 0.0,
+                      "matched": max(1, n), "tokens": n, "heard": n}
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: an order about her last act")
+        return None
 
 
 def _alike(cand: dict, near: list) -> dict:
@@ -1059,6 +1620,240 @@ def _host_talking() -> bool:
         return getattr(gate, "in_speech", False) is True
     except Exception:                                    # noqa: BLE001
         return False
+
+
+# ---- a caption that covers too little of its voice is not his (owner 25 Nov 22:58 "ตอนนั้นไม่มีใครพูดอังกฤษ") ----
+# Rehearsal 25 Nov 22:57-22:58: the staff talked Thai by the robot; the recogniser captioned 6.5 s of it "Emma", then
+# "What can you do?" -- her name and a scripted question, so s02_l03 played to a room where nobody spoke English (and at
+# 22:53 "Khun Miki" from 22 s of voice opened her name's window). The robot's log that evening, English captions only:
+# his real questions came at 3.3-18 letters per second of voice ("Emma, where is our project location?" 11.4, a lone
+# "Emma" 2.1-6.3 from 0.6-1.9 s); the made-up ones from long Thai talk at 0.2-1.0 ("Emma" 0.3/0.6, "Hello Emma." 0.8,
+# "Khun Miki" 0.4, "Wi-Fi" 0.2). Only a long voice with a short caption is dropped: a short call is his however few its
+# letters. What this does NOT catch: a whole made-up question at a speaking rate ("What can you do?" was 6.1).
+
+#: A caption is judged only once its voice ran this long (seconds of voice, the pre-roll and the closing quiet taken off).
+#: 4 (was 3, noise test 26 Nov): a lone real "Emma?" with somebody talking after it inside the same segment was dropped
+#: 47 of 96 times at 3 s, 0 at 4 s; the rehearsal's made-up "Emma" (6.5 s) is still dropped.
+COVER_MIN_VOICED_S = 4.0
+#: ...and is not his below this many letters per second of that voice. 1.0 (was 1.5, noise test 26 Nov): a lone real
+#: "Emma." with talk after it in the same segment was dropped 64 of 672 times at 1.5, 9 at 1.0; every made-up caption
+#: seen is under 1.0 ("Hello Emma." 0.91 the closest, "Emma" 0.62, "Khun Miki" 0.36).
+COVER_MIN_CPS = 1.0
+#: ...and only a caption this short can be: every made-up one seen is a name or a word ("Emma" 4, "Khun Miki" 8,
+#: "Hello Emma." 11, "Wi-Fi" 5, "WiFi WiFi" 8); a whole question is 20-40. Noise test 26 Nov (VadGate offline + 25 live
+#: clips): in babble at 0 dB the segment stays open to the 60 s valve (median 53 s) and a REAL full question came under
+#: 1.5 letters/s -- dropped in 11 of 64 runs.
+COVER_MAX_LETTERS = 12
+#: A caption's first words land this soon after its segment closed (robot log 24-25 Nov, 608 captions: 97% within 2 s at
+#: 1 s resolution). A segment that closed longer ago is not where they came from.
+COVER_LAG_S = 2.5
+#: An arrival dropped as thin is logged only once no more of it came for this long (its later words may rescue it).
+THIN_LOG_AFTER_S = 3.0
+
+
+def _voiced_s(at: float, now: float | None = None) -> float | None:
+    """Seconds of voice the caption that began at `at` came from; None = unknown (= his, kept). Never raises.
+
+    Its own segment is not known for sure: its first words can land after that segment closed and after the next one
+    opened (review 25 Nov: a real "Emma?", then the room's Thai -- the pre-roll backdates the new segment's start before
+    the caption). So each segment it may be from counts -- the one open when it began (its voice so far: it only grows),
+    and any that closed up to COVER_LAG_S before -- and the SHORTEST is the answer: dropped only when all of them say so.
+    Only that lag, not more (review: a 0.5 s "ครับ" 5 s earlier rescued a made-up "Emma" for good)."""
+    try:
+        gate = getattr(getattr(STATE.get("session"), "provider", None), "_vad_gate", None)
+        if gate is None:
+            return None
+        now = time.monotonic() if now is None else now
+        pad = getattr(gate, "_preroll_max", 0) / (2.0 * (getattr(gate, "_rate", 16000) or 16000))
+        # the quiet that closed the segment: the ceremony call's own (robot.env CEREMONY_LIVE_END_SILENCE_MS 1500), not
+        # VAD_SILENCE_MS -- a second too little taken off reads a real 2 s "Emma" as 3 s of voice, under the bar
+        hang = max(0.0, (settings.call_vad_silence_ms("ceremony") or settings.vad_silence_ms or 0) / 1000.0)
+        found = []
+        if getattr(gate, "in_speech", False) is True and float(getattr(gate, "_seg_open", 0.0) or 0.0) <= at:
+            t0 = float(getattr(gate, "_seg_t0", 0.0) or 0.0)
+            found.append(max(0.0, now - t0 - pad - float(getattr(gate, "_focus_quiet_s", 0.0) or 0.0)))
+        for start, opened, end, quiet in list(getattr(gate, "spans", ()) or ()):
+            if opened <= at <= end + COVER_LAG_S:
+                found.append(max(0.0, end - start - pad - max(float(quiet or 0.0), hang)))
+        return min(found) if found else None
+    except Exception:                                    # noqa: BLE001 -- unknown = his words, as before
+        return None
+
+
+def _gate_spans():
+    """(the call's VadGate, its closed segments [(t0, opened, end, quiet)]) -- (None, []) when unknown."""
+    gate = getattr(getattr(STATE.get("session"), "provider", None), "_vad_gate", None)
+    if gate is None:
+        return None, []
+    return gate, list(getattr(gate, "spans", ()) or ())
+
+
+#: `_lead` never counts more than this (the robot's valve, CEREMONY_MAX_SEGMENT_S): her answer window stays bounded.
+LEAD_MAX_S = 15.0
+#: ...nor more than his words could take at his slowest (real captions 3.3-18 letters per second of voice, 25 Nov):
+#: review 28 Nov -- "Yes." from a 15 s segment of the room's babble got 15 s back and printed the quotation 44 s after
+#: her question; its own 3 letters get 1 s.
+LEAD_CPS = 3.0
+
+
+def _lead(at: float, text: str = "") -> float:
+    """How long before his caption (`at`) he began saying it: back to the open of the segment it may be from -- the one
+    open when the caption began, or one closed up to COVER_LAG_S before it (`_voiced_s`) -- the LATEST of them (the
+    least time given back), at most LEAD_MAX_S and at most what `text` takes at LEAD_CPS. 0 when unknown. Never raises."""
+    try:
+        gate, spans = _gate_spans()
+        if gate is None:
+            return 0.0
+        found = [float(opened) for _t0, opened, end, _q in spans if float(opened) <= at <= float(end) + COVER_LAG_S]
+        seg_open = float(getattr(gate, "_seg_open", 0.0) or 0.0)
+        if getattr(gate, "in_speech", False) is True and 0.0 < seg_open <= at:
+            found.append(seg_open)
+        if not found:
+            return 0.0
+        return min(LEAD_MAX_S, _letters(text) / LEAD_CPS, max(0.0, at - max(found)))
+    except Exception:                                    # noqa: BLE001 -- unknown: measured to now, as before
+        return 0.0
+
+
+#: A segment the valve cut (CEREMONY_MAX_SEGMENT_S) ends with no closing quiet: the detector still heard voice
+#: (robot 28 Nov: quiet_ms 20 at the cut; a segment that ended on a pause has 1.3-1.8 s)...
+CUT_QUIET_S = 0.3
+#: ...AND ran to the valve, less this much (review 28 Nov: a segment that ends on loud non-speech -- music, applause --
+#: can read no quiet too: the focus counts only frames under 0.3x the speaker's level).
+CUT_VALVE_SLACK_S = 1.0
+#: ...and his voice ran on into the next segment when it opened this soon after the cut (that night: 0.85 s).
+RAN_ON_S = 2.0
+
+
+def _valve_s() -> float:
+    from app import vad_gate
+
+    return float(settings.ceremony_max_segment_s or 0.0) or vad_gate.MAX_SEGMENT_S
+
+
+def _ran_on(at: float, now: float | None = None, *, provisional: bool = False) -> bool:
+    """The caption that began at `at` is from a segment the valve cut, and the next segment opened right after it: his
+    voice went on. `provisional`: the next segment may not have opened yet -- True while it still can (RAN_ON_S after
+    the cut); the decision asks again for real. Never raises."""
+    try:
+        gate, spans = _gate_spans()
+        if gate is None:
+            return False
+        now = time.monotonic() if now is None else now
+        seg_open = float(getattr(gate, "_seg_open", 0.0) or 0.0)
+        speaking = getattr(gate, "in_speech", False) is True
+        valve = _valve_s()
+        for k, (t0, opened, end, quiet) in enumerate(spans):
+            opened, end = float(opened), float(end)
+            if not (opened <= at <= end + COVER_LAG_S) or float(quiet or 0.0) >= CUT_QUIET_S:
+                continue
+            if end - float(t0) < valve - CUT_VALVE_SLACK_S:
+                continue                                 # (no quiet, but not the valve: loud non-speech ended it)
+            later = [float(o) for _t, o, _e, _q in spans[k + 1:]] + ([seg_open] if speaking else [])
+            if any(end <= o <= end + RAN_ON_S for o in later):
+                return True
+            if provisional and not later and now - end <= RAN_ON_S:
+                return True
+        return False
+    except Exception:                                    # noqa: BLE001 -- unknown: thin as before
+        return False
+
+
+def _name_ran_on(at: float, text: str, now: float | None = None, *, provisional: bool = False) -> bool:
+    """Her name alone at the end of a segment the valve cut, his voice going on in the next: his call, kept (robot 28 Nov
+    03:00:08: "Emma" closed a 15 s segment cut by CEREMONY_MAX_SEGMENT_S -- 4 letters over 13.5 s of voice, dropped as
+    thin; his units question 6 s later in the next segment had no name and was not_called). The price: a made-up "Emma"
+    from the room's talk in a cut segment calls her too -- what he says next still has to pass every check of a call."""
+    try:
+        from app import ceremony_call
+
+        return bool(ceremony_call.only_her_name(text)) and _ran_on(at, now, provisional=provisional)
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def _letters(text: str) -> int:
+    return len("".join((text or "").split()))
+
+
+def thin_caption(text: str, voiced: float | None, letters: int | None = None) -> bool:
+    """Too few letters for the voice they came from (see above). Only in the English-only ceremony."""
+    if not settings.ceremony_english_only or voiced is None or voiced < COVER_MIN_VOICED_S:
+        return False
+    count = _letters(text) if letters is None else letters
+    return count <= COVER_MAX_LETTERS and count / voiced < COVER_MIN_CPS
+
+
+def _answers_her(text: str, at: float | None = None) -> bool:
+    """His short answer to the question she just asked, inside its window (`_reply_cue`, REPLY_TO_HER_S) and by that
+    cue's own reply rules (`_reply_rules`): never a thin caption. (26 Nov 03:00, owner: "เอ็มม่าบอกว่าอยากปริ้นใบเสนอราคา
+    ไหม มิกิตอบแค่ ใช่ มันก็ได้แล้วไหม": in a loud room his "Yes." rides a segment the room holds open 4-15 s -- 3 letters
+    over 5 s reads like the room's Thai captioned as English, and the quotation was never printed.) The room's talk
+    captioned "Yes." in those 20 s plays the very line the script says comes next. Never raises."""
+    try:
+        cue = _reply_cue(at, str(text or ""))
+        if cue is None:
+            return False
+        from app import ceremony_call
+
+        return ceremony_call.by_meaning(str(text), _reply_rules(cue)) is not None
+    except Exception:                                    # noqa: BLE001
+        logger.exception("ceremony follow: an answer to her question, thin or not")
+        return False
+
+
+def _note_thin(at: float, letters: int, voiced: float) -> None:
+    """One log row per caption dropped (numbers only, never the words)."""
+    seen = STATE.setdefault("thin_seen", [])
+    if at in seen:
+        return
+    seen.append(at)
+    del seen[:-8]
+    turnlog.record("ceremony_follow", action="thin", letters=letters, voiced_s=round(voiced, 1))
+
+
+def _flush_thin(now: float) -> None:
+    """Arrivals dropped as thin whose words stopped coming without one of them being kept: logged now. (Review 25 Nov: a
+    real question whose first chunk "Emma," came after its segment closed was logged thin, then kept on its next chunk --
+    the log would count it among the room's.)"""
+    pending = STATE.setdefault("thin_pending", {})
+    for at in list(pending):
+        letters, voiced, last = pending[at]
+        if at in STATE["utt"]:
+            pending.pop(at, None)
+        elif now - last >= THIN_LOG_AFTER_S:
+            pending.pop(at, None)
+            _note_thin(at, letters, voiced)
+
+
+def _drop_thin(now: float) -> None:
+    """Drop the utterances whose caption covers too little of their voice: from his words, and from the calls -- also
+    the calls already pushed out of his words (the buffer keeps 3, the calls 85 s: an unchecked thin "Emma" left there
+    would still call her)."""
+    _flush_thin(now)
+    for key in list(STATE["utt"]):
+        text = STATE["utt"].get(key) or ""
+        voiced = _voiced_s(key, now)
+        if not thin_caption(text, voiced) or _answers_her(text, key):
+            continue
+        if _name_ran_on(key, text, now, provisional=True):
+            # (her name at the valve's cut, his voice on in the next segment: his call -- `provisional`: this decision
+            # may come before the next segment opened (review 28 Nov), the next one asks again for real once RAN_ON_S
+            # has passed; `ran_on` keeps the call when his next words push it out of the buffer)
+            (STATE["hist"].get(key) or {})["ran_on"] = True
+            continue
+        STATE["utt"].pop(key, None)
+        STATE["hist"].pop(key, None)
+        _note_thin(key, _letters(text), voiced)
+    for key in list(STATE["hist"]):
+        entry = STATE["hist"].get(key) or {}
+        if (key in STATE["utt"] or entry.get("letters") is None
+                or (entry.get("ran_on") and _ran_on(key, now, provisional=True))):
+            continue
+        voiced = _voiced_s(key, now)
+        if thin_caption("", voiced, entry["letters"]):
+            STATE["hist"].pop(key, None)
+            _note_thin(key, entry["letters"], voiced)
 
 
 def _off_script_logo(texts: list) -> None:
@@ -1377,8 +2172,48 @@ def resume(by: str = "staff") -> bool:
     if not STATE["on"] or not STATE["paused"]:
         return False
     STATE.update(paused=None, utt={}, cont_failed=None, closed_seen=time.time())   # (the stop's closure is read: not again)
+    closing = closing_at()
+    if closing is not None:
+        STATE["closing_resumed"] = closing               # (staff chose to talk on after the thank-you: not paused again for it)
     turnlog.record("ceremony_follow", action="resume", by=by)
     return True
+
+
+def closing_at() -> float | None:
+    """The ceremony's closing line -- the order's LAST cue step, when it is one staff press (no host line of his: s10_l05,
+    the thank-you of the staff page's card 4; a last line he asks for is a question, asked again like any other) --
+    pressed in this order: its mark's time; None = not yet. Never raises.
+
+    Rehearsal 25 Nov 22:52-22:58: the thank-you was pressed and card 2's follow stayed on for the walk to the globe and
+    the hand-off. 22:53 a bare "Khun Miki" from the staff's Thai talk got a live reply whose speech gesture then held
+    card 3's walk ("arm_not_rest", 22:53:26); 22:57-22:58 a made-up "Emma" + "What can you do?" played s02_l03 -- her
+    greeting, after her goodbye. Nothing of hers comes after that line in the script (card 3 walks, the globe's video
+    "Emma ไม่พูด", card 6 hands over): `_closing` pauses follow there -- no line by voice, no live answer, the window
+    shut (the mic deaf, `event_host.mic_deaf`) -- and staff can still press any line, or "กลับมาโหมดสด"."""
+    try:
+        from app import event_order
+
+        last, cue = None, None
+        for sc in event_order._scenes() or []:
+            for st in sc["steps"]:
+                if st.get("do") == "cue" and st.get("cue"):
+                    last, cue = (sc["n"], st["i"]), st["cue"]
+        if last is None or (lines().get(cue) or {"kind": "manual"})["kind"] != "manual":
+            return None
+        mark = event_order.STATE["marks"].get(event_order._key(*last)) or {}
+        if mark.get("state") not in ("running", "done"):
+            return None
+        at = mark.get("at")
+        return float(at) if isinstance(at, (int, float)) and at > 0 else 1.0
+    except Exception:                                    # noqa: BLE001 -- unknown: follow goes on as it was
+        logger.exception("ceremony follow: the closing line")
+        return None
+
+
+def _closing() -> bool:
+    """The closing line was pressed and staff have not chosen to talk on after it (`resume`)."""
+    closing = closing_at()
+    return closing is not None and closing > float(STATE.get("closing_resumed") or 0.0)
 
 
 # ---- the host's words ---------------------------------------------------------------------
@@ -1400,11 +2235,22 @@ def on_host_words(session, caption) -> None:
                 # (review 24 Nov: the staff's Thai in the room filled the 3-utterance buffer and pushed his question out,
                 # cancelled a decision waiting at the gates, and held continuations/jokes for "the host is talking")
                 return
+            now_m = time.monotonic()
+            _flush_thin(now_m)
+            voiced = _voiced_s(at, now_m)
+            if (thin_caption(text, voiced) and not _answers_her(text, at)
+                    and not _name_ran_on(at, text, now_m, provisional=True)):
+                # (the same, for the room's Thai captioned as English -- "Emma" from 6.5 s of it, 25 Nov 22:57: dropped
+                # here, before it cancels a decision on his words. Its segment still young = judged at the decision.
+                # Her name at a valve's cut with his voice going on is kept: `_drop_thin` asks again at the decision.)
+                STATE.setdefault("thin_pending", {})[at] = (_letters(text), voiced, now_m)
+                return
         now = time.monotonic()
         STATE["utt"][at] = text
         if name_first():
             _note_call(at, text, now)
             STATE["talk_since"] = None
+            STATE["talk_waited"] = 0.0
         STATE["topic_cue"] = None                        # (the cue his scripted line named: for the joke by topic)
         STATE["ex_stamp"] = at                           # (free talk: a new utterance = a new exchange for the hall)
         STATE["heard_mono"] = now
@@ -1420,7 +2266,7 @@ def on_host_words(session, caption) -> None:
         if old is not None:
             old.cancel()
         try:
-            STATE["timer"] = asyncio.get_running_loop().call_later(QUIET_S, _quiet)
+            STATE["timer"] = asyncio.get_running_loop().call_later(_quiet_delay(), _quiet)
         except RuntimeError:
             STATE["timer"] = None
             _decide_sync()                               # (no loop: a script / the plain test path)
@@ -1428,19 +2274,50 @@ def on_host_words(session, caption) -> None:
         logger.exception("ceremony follow: the host's words")
 
 
+#: CEREMONY_FAST_DECIDE (owner 28 Nov "ทำให้มันตอบไวกว่านี้ได้ไหม"): the wait after his last caption once his VAD segment
+#: is closed. The VAD closed it after VAD_SILENCE_MS of quiet (0.9 s on the robot) -- he HAS stopped; this only lets a
+#: caption still on its way land. QUIET_S came on top of that silence: robot 28 Nov 14:59-15:06, his last caption to her
+#: line 1.5-1.9 s, 0.9 of it this wait.
+FAST_QUIET_S = 0.35
+
+
+def _fast() -> bool:
+    """CEREMONY_FAST_DECIDE on, her name first (the mode whose `_quiet` waits for his open segment -- live first keeps its
+    timing as it was, review 28 Nov), and a VAD gate to ask (VAD_MODE=local) -- without one `_host_talking` cannot tell a
+    closed segment from "unknown", and QUIET_S stays. Never raises."""
+    try:
+        if not settings.ceremony_fast_decide or not name_first():
+            return False
+        gate = getattr(getattr(STATE.get("session"), "provider", None), "_vad_gate", None)
+        return gate is not None and isinstance(getattr(gate, "in_speech", None), bool)
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def _quiet_delay() -> float:
+    """How long after his last caption the decision comes: QUIET_S, or FAST_QUIET_S (`_fast`) -- his segment still open
+    then is waited for in `_quiet`, as with her name first."""
+    return FAST_QUIET_S if _fast() else QUIET_S
+
+
 def _quiet() -> None:
     STATE["timer"] = None
+    # (CEREMONY_FAST_DECIDE: the caption's wait was shorter by `early` -- his voice is waited for as long after his last
+    # caption as before, here and in `_press` alike: review 28 Nov)
+    early = (QUIET_S - FAST_QUIET_S) if _fast() else 0.0
     if name_first() and _host_talking():
         # (owner 24 Nov ~17:40 "ในกรณีที่เขาพูดชื่อ emma แล้วยังพูดก็ยังไม่ตอบรอจนกว่าเขาจะพูดเสร็จ"): his voice went on after the
         # last caption -- nothing is decided until it stops; a segment that never closes is not waited for
         now = time.monotonic()
         STATE["talk_since"] = STATE["talk_since"] or now
-        if now - STATE["talk_since"] < HOST_TALK_MAX_S:
+        if now - STATE["talk_since"] < HOST_TALK_MAX_S + early:
             try:
                 STATE["timer"] = asyncio.get_running_loop().call_later(POLL_S, _quiet)
                 return
             except RuntimeError:
                 pass
+    # (what this decision already waited for his voice: its press waits only the rest of HOST_TALK_MAX_S -- `_press`)
+    STATE["talk_waited"] = (max(0.0, time.monotonic() - STATE["talk_since"] - early) if STATE["talk_since"] else 0.0)
     STATE["talk_since"] = None
     STATE["task"] = _spawn(_decide())
 
@@ -1450,18 +2327,47 @@ def _decide_sync() -> None:
 
 
 async def _decide() -> None:
+    mine: dict = {}
     try:
-        await _decide_inner()
+        await _decide_inner(mine)
     finally:
+        # the words a decision reached a verdict on (played, held, off the script, not called...): not cut short by newer
+        # words -- those are decided with them (`_drop_thin`'s case: the newer words were the room's). Kept per decision,
+        # not in STATE: decisions overlap (a press waits up to 20 s at the gates -- review 25 Nov round 3).
+        done = mine.get("stamp")
+        if (done is not None and (not STATE["utt"] or max(STATE["utt"]) <= done)
+                and (done, mine["letters"]) > (STATE["decided_at"], STATE["decided_letters"])):
+            STATE["decided_at"], STATE["decided_letters"] = done, mine["letters"]
         if STATE["timer"] is None:                       # (a newer caption re-armed the timer: that one decides)
             STATE["pending"] = False
             _exchange_unclaimed()
 
 
-async def _decide_inner() -> None:
+async def _decide_inner(mine: dict | None = None) -> None:
     try:
         if not (STATE["on"] and not STATE["paused"] and settings.ceremony_follow_host):
             return
+        if _closing():
+            # (the keeper pauses at its next look -- 0.4 s; a decision in between plays nothing either)
+            STATE["may_answer"] = False
+            STATE["last_eval"] = {"at": time.time(), "verdict": "closed", "why_th": PAUSED_TH["closing"], "cue": None,
+                                  "cover": None, "second": None, "spoke": True}
+            turnlog.record("ceremony_follow", action="eval", verdict="closed")
+            return
+        newest = max(STATE["utt"]) if STATE["utt"] else None
+        _drop_thin(time.monotonic())                     # (the room's talk captioned as English: never said)
+        if newest is not None and newest not in STATE["utt"]:
+            # The newest was the room's. What is left is decided on only if no decision reached a verdict on it yet: its
+            # own was cancelled by the room's caption (review 25 Nov: his question lost). Decided already = nothing new
+            # (review: deciding again replayed a line the staff had pressed by hand while its own press was held).
+            # (the same utterance grown since its verdict is new words: decided again -- review round 3, a partial
+            # "Emma, what facilities are" decided at the talk cap, the rest arriving under the same key)
+            rest = max(STATE["utt"]) if STATE["utt"] else None
+            if rest is None or (rest, _letters(STATE["utt"][rest])) <= (STATE["decided_at"], STATE["decided_letters"]):
+                return
+        if mine is not None and STATE["utt"]:
+            mine["stamp"] = max(STATE["utt"])
+            mine["letters"] = _letters(STATE["utt"][mine["stamp"]])
         texts = [STATE["utt"][k] for k in sorted(STATE["utt"])]
         if not texts:
             return
@@ -1482,16 +2388,43 @@ async def _decide_inner() -> None:
                 turnlog.record("ceremony_follow", action="eval", verdict="listening")
                 return
         if named and called_at is None:
-            answer_to_her = _reply_cue()
+            # (from when he began saying it -- not the decision's time)
+            answer_to_her = _reply_cue(stamp, str(STATE["utt"].get(stamp) or ""))
             if answer_to_her is None or ptr["kind"] in ("running", "chain"):
-                _not_called(texts)
+                unnamed = _unnamed_next(texts, ptr)
+                if unnamed is None:
+                    _not_called(texts)
+                    return
+                # (CEREMONY_UNNAMED_NEXT, owner 28 Nov: his question for the very next line, her name lost by the recogniser)
+                cand, res = unnamed
+                STATE["last_eval"] = {"at": time.time(), "verdict": "match", "cue": cand["cue"], "cover": res["cover"],
+                                      "second": res["second"], "why_th": UNNAMED_TH, "spoke": True}
+                turnlog.record("ceremony_follow", action="eval", verdict="match", cue=cand["cue"], cover=res["cover"],
+                               second=res["second"], matched=res["matched"], tokens=res["tokens"], heard=res["heard"],
+                               window=1, by=res.get("by"), unnamed=True,
+                               after_s=(round(time.monotonic() - STATE["heard_mono"], 1)
+                                        if STATE["heard_mono"] is not None else None))
+                if _too_early(cand["cue"], texts) or _prompter_holds(cand, res, stamp):
+                    return
+                await _press(cand, res, stamp, [])
                 return
-            found = _elsewhere_match(texts, [], True)
-            if found is None or found[0]["cue"] != answer_to_her:
-                found = _meaning_match(texts, [], only=answer_to_her)
+            from app import ceremony_call
+
+            last = str(texts[-1])
+            # (her name in it, not calling her: told to the guests about her -- "Emma remembers ..." -- no answer to her)
+            about_her = bool(ceremony_call.NAME.search(last)) and not ceremony_call.called(last)
+            found = None if about_her else _elsewhere_match(texts[-1:], [], True)
+            if not about_her and (found is None or found[0]["cue"] != answer_to_her):
+                res = ceremony_call.by_meaning(last, _reply_rules(answer_to_her))
+                cand = next((d for d in _all_host_cues() if d["cue"] == answer_to_her), None)
+                found = (cand, res) if res is not None and cand is not None else None
             if found is None:
                 _not_called(texts)
                 return
+            if _act_holds(found[0], found[1], texts[-1:], reply=True):
+                return                                   # (a real line: "No, not now." is no answer to print it)
+            if _prompter_holds(found[0], found[1], stamp):
+                return                                   # ("ตามบท": her question's answer is the next one -- held only if not)
             await _press_found(found, stamp, [], "reply")
             return
         if not ptr["cands"] or (ptr["kind"] not in ("host",)
@@ -1529,7 +2462,9 @@ async def _decide_inner() -> None:
                                   "second": res["second"], "why_th": None, "spoke": True}
             turnlog.record("ceremony_follow", action="eval", verdict=res["verdict"], cue=res["cue"], cover=res["cover"],
                            second=res["second"], matched=res["matched"], tokens=res["tokens"], heard=res["heard"],
-                           window=res.get("window"), by=res.get("by"), grace=res.get("grace"))
+                           window=res.get("window"), by=res.get("by"), grace=res.get("grace"),
+                           after_s=(round(time.monotonic() - STATE["heard_mono"], 1)
+                                    if STATE["heard_mono"] is not None else None))
         found = None
         if script_mode and res["verdict"] == "match":
             # a longer question of elsewhere said whole is the one he asked: at question 1, "I am a customer looking for a
@@ -1537,6 +2472,15 @@ async def _decide_inner() -> None:
             found = _elsewhere_match(texts, [res["cue"]], named)
             if found is not None and found[1]["matched"] <= res["matched"]:
                 found = None
+            if (found is not None and named
+                    and (_her_question(stamp, str(STATE["utt"].get(stamp) or "")) or {}).get("reply") == res["cue"]):
+                # (the line in front IS the answer to the question she just asked: "Emma, yes please, a quotation for
+                # the sea view unit." after "would you like me to prepare a quotation?" is the quotation -- the longer
+                # "sea view unit" of the line before it is what the quotation is for. Second review 28 Nov night)
+                found = None
+        if (named and res["verdict"] == "match" and found is None
+                and _told_of_her(res["cue"], texts, [c["cue"] for c in ptr["cands"]])):
+            res = {**res, "verdict": "about_her"}        # (praise told of her to the guests, out of its turn: `_told_of_her`)
         if res["verdict"] != "match" or found is not None:
             if live_first() and not picked:
                 await _pick_early(texts, ptr["cands"], stamp)    # script-first: a partial / loose question about a scripted topic
@@ -1544,18 +2488,35 @@ async def _decide_inner() -> None:
             if not settings.ceremony_script_show_only:
                 return
             near = [c["cue"] for c in ptr["cands"]]
+            # (her name first, he called her: the question she just asked him, if one is open -- his answer to it is
+            # weighed as an answer, not as a new ask: `_may_play_again`)
+            her_q = _her_question(stamp, str(STATE["utt"].get(stamp) or "")) if named else None
             if found is None:
-                found = _elsewhere_match(texts, near, named)
+                found = _elsewhere_match(texts, near, named, her_q)
             if found is None and named:
-                found = _meaning_match(texts, near)
+                found = _meaning_match(texts, near, her_q=her_q)
             if found is None and named:
-                await _off_script(texts, stamp)
+                found = _points_at_her_act(texts, stamp)
+            if found is not None and named:
+                # (the praise pair first: joke 1's words at joke 2's turn are joke 2's -- then "told of her" is judged on
+                # the line that would play)
+                found = (_alike(found[0], near), found[1])
+                if _told_of_her(found[0]["cue"], texts, near):
+                    found = None
+            if found is None and named:
+                await _off_script(texts, stamp, her_q)
                 return
             if found is None:
                 _off_script_logo(texts)
                 return
             if named:
-                found = (_alike(found[0], near), found[1])
+                if _just_played(found[0]):
+                    if not _asked_again(found[0], texts, her_q, ptr.get("kind")):
+                        _already(found[0], stamp)
+                        return
+                    turnlog.record("ceremony_follow", action="asked_again", cue=found[0]["cue"])
+                if _too_early(found[0]["cue"], texts):
+                    return
             # a question out of order, or one already said asked again (rehearsal 24 Nov 15:26-16:47): its line is played
             # whole -- voice, motion from the start, subtitle -- the staff's own press (the order never goes back, and
             # nothing in between is marked skipped: what was jumped over can still be asked)
@@ -1565,15 +2526,70 @@ async def _decide_inner() -> None:
                            else "jump", cue=cand["cue"], by=res.get("by"))
         else:
             cand = next(c for c in ptr["cands"] if c["cue"] == res["cue"])
+            if named and _too_early(cand["cue"], texts):
+                return
             if live_first():
                 await _show_cue(cand, res, ptr["cands"][:ptr["cands"].index(cand)], stamp)
                 return
             # (robot log 24 Nov 11:36: `dropped` was set HERE, before the gate: the press was refused with her own reply
             # streaming = her reply dropped AND no cue = silence. It is set only after the press went ok, below.)
             skipped = [c for c in ptr["cands"][:ptr["cands"].index(cand)]]
+        if _act_holds(cand, res, texts):
+            return                                       # (a real line -- lights, curtains, a film, the quotation: his order, now)
+        if _prompter_holds(cand, res, stamp):
+            return                                       # ("ตามบท", owner 27 Nov: only the MC screen's next question, or the one after it)
         await _press(cand, res, stamp, skipped)
     except Exception:                                    # noqa: BLE001 -- the ceremony goes on by hand
         logger.exception("ceremony follow: deciding")
+
+
+#: The staff page's word for a line played by `_unnamed_next`.
+UNNAMED_TH = "บทถัดไปตรงคำถาม (ไม่ได้ยินชื่อ Emma ในคำที่ถอดได้)"
+#: Her name in Thai letters inside an English caption (`ceremony_call.NAME` is Latin only): a trace of her name = not
+#: this path (review 28 Nov).
+_THAI_NAME = re.compile("เอ็?มม?[่้]?[าะ]")
+
+
+def _unnamed_next(texts: list, ptr: dict):
+    """CEREMONY_UNNAMED_NEXT (owner 28 Nov afternoon, Khun Miki's script test: "พูดชื่ออยู่นะตอนถาม What makes our project
+    different?" -- robot 15:03:16, the recogniser's caption had no "Emma" and card 2 stayed silent, `not_called`; then
+    "ลองทำมา"): with her name first, his question may play the VERY NEXT script line without her name in the caption.
+    -> (cand, res) or None. Only all of this, so his talk to the guests stays unanswered as on 24 Nov:
+      * the pointer's FIRST host line (never one further on, never one said again, never a jump);
+      * his last utterance alone (no buffer window: a line pieced together from his talk is not his question);
+      * a match on that line's own words -- cover, key words or its question form (`decide_text`), the best of the lines
+        in front, not the loose `next` rule;
+      * never a generic line, a line that switches / shows / prints something real (`act`), or one he TELLS her (`tell`);
+      * no trace of her name in his words (a name heard but not calling her is talk ABOUT her: name first decides that);
+      * a question in form (`ceremony_call.is_question`: "?" or a question's opening) -- a statement to the guests is not.
+    The price, said to the owner: a question of the next line asked of the GUESTS ("what makes our project different?
+    let me tell you") plays it. Never raises (None)."""
+    try:
+        # (the pointer kinds the named decision reads his questions at, in script mode: a continuation of hers or a
+        # staff's line in front with his questions behind it -- never a line running, a joke's punchline waiting)
+        if (not settings.ceremony_unnamed_next or ptr.get("kind") not in ("host", "continues", "manual")
+                or not ptr.get("cands") or not texts):
+            return None
+        from app import ceremony_call
+
+        cand = ptr["cands"][0]
+        cue = cand["cue"]
+        row = lines().get(cue) or {}
+        if row.get("act") or row.get("tell") or cue in generic_cues("any"):
+            return None
+        last = str(texts[-1])
+        if (ceremony_call.NAME.search(last) or _THAI_NAME.search(last) or not ceremony_call.is_question(last)
+                # (review 28 Nov: "What facilities do we have near the" | a pause | "beach?" played the facilities line on
+                # the fragment -- the named path waits for the rest of a question left hanging; this one does not play it)
+                or ceremony_call.dangling(last)):
+            return None
+        res = decide_text(last, [c["cue"] for c in ptr["cands"]], final=True)
+        if res.get("verdict") != "match" or res.get("cue") != cue or res.get("by") == "next":
+            return None
+        return cand, {**res, "window": 1}
+    except Exception:                                    # noqa: BLE001 -- name first, as before
+        logger.exception("ceremony follow: the next line without her name")
+        return None
 
 
 def _not_called(texts: list) -> None:
@@ -1584,28 +2600,64 @@ def _not_called(texts: list) -> None:
     turnlog.record("ceremony_follow", action="eval", verdict="not_called", heard=len(tokens(str(texts[-1]))))
 
 
-async def _off_script(texts: list, stamp: float) -> None:
+async def _off_script(texts: list, stamp: float, her_q: dict | None = None) -> None:
     """He called her and no line answers his words. He asks for something: she answers live, short, nothing on the
     screen, once he has really stopped. He is only telling something: the call holds and she goes on listening."""
     from app import ceremony_call
 
     last = str(texts[-1])
     asked = _is_request(last) and not ceremony_call.only_attention(last) and not ceremony_call.unfinished(last)
+    by = None
+    if not asked and _answers_her_question(last, her_q):
+        # his answer to the question SHE just asked him (her last line ended with "?"), with her name, that no line
+        # answers: hers to answer live (robot 28 Nov 22:48-22:50, after "what kind of view do you like?": "Emma, the
+        # project's swimming pool view is good for me." was only "listening" -- silence, while Gemini looked units up)
+        asked, by = True, "her_question"
+    if asked and _prompter_on():
+        # card 2's "ตามบท" mode (owner 27 Nov "จะปิดด้นสด"): she stays silent; the screen stays as it is (no answer to clear for)
+        from app import ceremony_prompter
+
+        ceremony_prompter.silent(stamp)
+        return
     if asked:
-        await asyncio.sleep(OFF_SCRIPT_WAIT_S)
+        if not _fast():
+            # (no VAD gate to ask: a breath of his is waited out here, as before)
+            await asyncio.sleep(OFF_SCRIPT_WAIT_S)
+        else:
+            # (his segment still open at the decision = `_quiet` gave up on it at HOST_TALK_MAX_S -- a noise holding it
+            # open, or him: the old second of grace for that path only, review 28 Nov night)
+            waited = 0.0
+            while _host_talking() and waited < OFF_SCRIPT_WAIT_S and STATE["on"] and not STATE["paused"]:
+                await asyncio.sleep(POLL_S)
+                waited += POLL_S
+        # CEREMONY_FAST_DECIDE: `_quiet` already waited for his segment to CLOSE -- the VAD's own end silence is the
+        # breath. The second it waited here on top held her reply back ("wait") the whole time, and the next voice
+        # segment to open in it (him asking again because she was silent, ~2 s after his end) cancelled her reply
+        # upstream before a word of it was heard: robot 28 Nov 22:25:04, 22:32:02, 22:33:48 -- `off_script`, then no
+        # answer at all, 3 of the 7 off-script questions of the day. He goes on after she began = a barge-in, as anywhere.
         if not STATE["on"] or STATE["paused"] or (STATE["utt"] and max(STATE["utt"]) != stamp) or _host_talking():
-            return                                       # he went on: that is decided with his next words
+            # he went on: that is decided with his next words (a row: 28 Nov this exit wrote nothing, and four questions
+            # of his looked unanswered for no reason the log could tell)
+            turnlog.record("ceremony_follow", action="off_script_later",
+                           why=("stopped" if not STATE["on"] or STATE["paused"] else
+                                "newer" if STATE["utt"] and max(STATE["utt"]) != stamp else "talking"))
+            return
     STATE["may_answer"], STATE["may_at"] = asked, time.monotonic()
-    turnlog.record("ceremony_follow", action="off_script" if asked else "listening")
+    turnlog.record("ceremony_follow", action="off_script" if asked else "listening", **({"by": by} if by else {}))
     if asked:
         STATE["call_spent"] = stamp                      # (the next question is asked with her name again)
         _off_script_logo(texts)
         try:
             from app import ceremony
 
+            # (first, while her reply is still held: a story picture of THIS answer comes with its first words --
+            # cleared after it, it would be the new one going down. Review 28 Nov night)
             await ceremony._clear_adhoc_picture()        # (the story of the answer before is not this one's)
         except Exception:                                # noqa: BLE001 -- the answer, never its screen
             logger.exception("ceremony follow: the last story's picture")
+    if STATE["timer"] is None and (not STATE["utt"] or max(STATE["utt"]) == stamp):
+        # (decided: her held reply goes out now)
+        STATE["pending"] = False
 
 
 async def _press_found(found, stamp: float, skipped: list, why: str) -> None:
@@ -1624,13 +2676,22 @@ async def _press(cand: dict, res: dict, stamp: float, skipped: list) -> None:
     recorded = bool(script_mode and await asyncio.to_thread(_recorded, cand.get("cue")))
     if script_mode:
         STATE["press_wait"] = time.monotonic()
+    # (seconds per gate, for the `fire` row: rehearsal 26 Nov 01:13:49-56, 7 s from his words to her line -- the log
+    # could not say where they went. Numbers only.)
+    gates: dict = {}
+    # One wait for his voice per utterance, not two (rehearsal 26 Nov 01:13:49 -> 01:13:56: "Emma, wow, you remember the
+    # details very well." -- 7 s to her line; a praise draws laughter and applause on his collar mic, which hold the VAD
+    # segment open: `_quiet` waited up to HOST_TALK_MAX_S for it before deciding, then the press waited up to as long
+    # again on the same sound). The press gets what the decision left of it.
+    talk_left = max(0.0, HOST_TALK_MAX_S - float(STATE.get("talk_waited") or 0.0))
     try:
         while True:
             gate = _gate_why(recorded)
-            if gate is None and name_first() and _host_talking() and waited < HOST_TALK_MAX_S:
+            if gate is None and name_first() and _host_talking() and waited < talk_left:
                 gate = "host_talks"
             if gate is None:
                 break
+            gates[gate] = round(gates.get(gate, 0.0) + POLL_S, 1)
             if waited >= hold_s or STATE["decision"] != token or STATE["paused"] or not STATE["on"]:
                 _note_fire(cand, res, "host", ok=False, error="held",
                            error_th="ไม่เล่นบท: %s" % GATE_TH.get(gate, gate))
@@ -1644,6 +2705,8 @@ async def _press(cand: dict, res: dict, stamp: float, skipped: list) -> None:
         return                                       # the host said more meanwhile / a stop: a later decision
     if name_first() and STATE["utt"] and max(STATE["utt"]) != stamp:
         return
+    STATE["fire_note"] = {"waited_s": round(waited, 1), "gates": ",".join("%s:%s" % kv for kv in gates.items()) or None}
+    asked = _asks_for_it(STATE["utt"].get(stamp))       # (read before the press clears his words)
     result = await _play(cand, res, "host", skipped)
     if (script_mode and isinstance(result, dict) and not result.get("ok")
             and result.get("error") == "still_speaking" and waited < hold_s):
@@ -1661,6 +2724,8 @@ async def _press(cand: dict, res: dict, stamp: float, skipped: list) -> None:
             result = await _play(cand, res, "host", skipped)
     if isinstance(result, dict) and result.get("ok"):
         STATE["dropped"] = True                      # her live reply to these words never plays: the recording does
+        # (did a question of his play it -- and which play: the step's mark now, a newer press = a new mark. `_asked_again`)
+        STATE["asked_lines"][cand["cue"]] = (asked, _mark_of(cand))
     else:
         _reopen_window()                             # a refused press closed the window (script_press): reopen it at once
 
@@ -1671,7 +2736,10 @@ def _reopen_window() -> None:
     try:
         from app import ceremony
 
-        if STATE["on"] and not STATE["paused"] and ceremony._adhoc_live(time.time()) is None:
+        from app import event_order
+
+        if (STATE["on"] and not STATE["paused"] and ceremony._adhoc_live(time.time()) is None
+                and not event_order.opener_holds()):
             result = ceremony.adhoc_open(follow=True, quiet=True)
             if result.get("ok"):
                 STATE["opened_at"] = time.time()
@@ -1746,8 +2814,13 @@ def _note_fire(cand: dict, res: dict | None, by: str, *, ok: bool, error: str | 
     STATE["last_fire"] = {"at": time.time(), "cue": cand["cue"], "n": cand["n"], "i": cand["i"], "by": by, "ok": ok,
                           "cover": (res or {}).get("cover"), "second": (res or {}).get("second"),
                           "error": error, "error_th": error_th}
+    note = STATE.pop("fire_note", None) if by == "host" else None
+    heard = STATE.get("heard_mono")
     turnlog.record("ceremony_follow", action="fire", cue=cand["cue"], by=by, ok=ok, error=error,
-                   cover=(res or {}).get("cover"), second=(res or {}).get("second"))
+                   cover=(res or {}).get("cover"), second=(res or {}).get("second"),
+                   **({"waited_s": note.get("waited_s"), "gates": note.get("gates"), "press_s": note.get("press_s"),
+                       "after_s": round(time.monotonic() - heard, 1) if heard is not None else None}
+                      if note else {}))
 
 
 async def _show_cue(cand: dict, res: dict | None, skipped: list, stamp) -> None:
@@ -1978,6 +3051,12 @@ def on_answer_words(session, text) -> None:
     try:
         if _pressed_line():
             return                                       # (a staff-pressed line Gemini reads is not an answer to the host: review B)
+        if (text and text.strip() and STATE["on"] and STATE["may_answer"] and session is STATE["session"]
+                and name_first()):
+            # her live answer to him is really out (these are the words the reply gate let through): a question of
+            # hers before it is answered (`_her_question`). Not at the decision: an answer cut or dropped before a word
+            # of it was heard leaves her question open for his repeat (review 28 Nov night)
+            STATE["live_at"] = time.monotonic()
         if (text and text.strip() and STATE["on"] and STATE["ans_started"] is None and live_first()
                 and session is STATE["session"]):
             STATE["ans_started"] = time.monotonic()      # she has started to answer: no nudge for this one
@@ -2043,11 +3122,30 @@ async def _play(cand: dict, res: dict | None, by: str, skipped: list | None = No
     too), then the order's press -- every gate of it."""
     from app import ceremony, event_order
 
+    if not cand.get("extra"):
+        # card 2's opener said her greeting already: its `instead_of` line, picked again by a question of his, is the
+        # opener's `then` line instead (event_order.opener_stand_in; rehearsal 25 Nov 18:22 replayed the old greeting)
+        stand = event_order.opener_stand_in(cand.get("cue"))
+        if stand is not None:
+            turnlog.record("ceremony_follow", action="opener_stand_in", cue=cand.get("cue"), instead=stand["cue"], by=by,
+                           just=bool(stand.get("just")))
+            if isinstance(cand.get("n"), int) and isinstance(cand.get("i"), int):
+                skipped = list(skipped or []) + [{"n": cand["n"], "i": cand["i"]}]   # the old greeting: skipped, never said
+            cand = stand
     if STATE["utt"]:
         STATE["spent"] = max(STATE["utt"])
     STATE["utt"] = {}
+    if cand.get("just"):
+        # the opener's `then` is playing / just played: it answers this question already -- nothing pressed, his call
+        # spent as by any press (above: a later sentence without her name is not hers to answer -- test agent 25 Nov),
+        # her live reply to his words dropped as for any pressed line (`_press`: ok), the fire noted for the staff page
+        _note_fire(cand, res, by, ok=True)
+        for sk in skipped or []:
+            await event_order.skip(sk["n"], sk["i"])
+        return {"ok": True, "already": True, "cue": cand["cue"]}
     if by == "host":
         _preempt_live_reply()
+    began = time.monotonic()
     try:
         async with ceremony.script_press("script"):
             if cand.get("extra"):
@@ -2058,6 +3156,8 @@ async def _play(cand: dict, res: dict | None, by: str, skipped: list | None = No
                 result = await event_order.press(cand["n"], cand["i"])
     finally:
         _preempt_live_reply(False)
+    if isinstance(STATE.get("fire_note"), dict):
+        STATE["fire_note"]["press_s"] = round(time.monotonic() - began, 1)
     ok = bool(isinstance(result, dict) and result.get("ok"))
     _note_fire(cand, res, by, ok=ok, error=None if ok else (result or {}).get("error"),
                error_th=None if ok else (result or {}).get("error_th"))
@@ -2282,6 +3382,9 @@ async def _tick() -> None:
         STATE["quiet_since"] = now_m
     if STATE["paused"]:
         return
+    if _closing():
+        pause("closing")                                 # (the thank-you: the talk is over -- closing_at)
+        return
     live = ceremony._adhoc_live(time.time()) is not None
     if not live:
         closed = ceremony.STATE.get("adhoc_closed")
@@ -2310,6 +3413,10 @@ async def _tick() -> None:
     if (event_order.STATE.get("chain") or {}).get("state") == "waiting":
         # Two lines said as one (the jokes, question 1's answer): no window to talk in between them (owner 24 Nov ~15:45
         # "พยายามให้มันเป็นบทเดียวกันเลย ไม่งั้นมันจะเปิดให้พูด"). The chain's own watcher ends that state, bounded.
+        return
+    if event_order.opener_holds():
+        # card 2's opener and its `then` line, the same (owner 30 Nov ~02:05 "อันแรกที่จะพูดต่อกัน ... ยังมีเสียงให้พูดได้
+        # ทำให้มิกิสับสน"): the window opens once `then` is pressed and said, as after any line
         return
     result = ceremony.adhoc_open(follow=True, quiet=STATE["reopens"] > 0)
     if result.get("ok"):

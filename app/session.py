@@ -32,6 +32,7 @@ from pathlib import Path
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from app import greet_back
 from app import display, face_mirror, heard, live_subtitle, robot_contracts, robot_face_link, speech_gestures, turnlog, voices
 from app.config import settings
 from app.prompts import SALES_PROFILES, build_instructions, greeting_for
@@ -210,6 +211,17 @@ FOLLOW_UP_TEXT = ("ระบบแจ้ง: ลูกค้าเงียบ�
                   # owner 15 Oct: "ทำไมชอบถามว่าลงทุนหรืออยู่เอง ควรจะถามเกี่ยวกับโครงการ"
                   "ห้ามถามว่าซื้อไว้อยู่เองหรือลงทุน "
                   "และห้ามเอ่ยถึงข้อความแจ้งนี้")
+def follow_up_text() -> str:
+    """FOLLOW_UP_TEXT, plus the offer of the rest of a story she just answered short (STORIES_BRIEF, owner 7 Dec:
+    "ตอบสั้นก่อน ค่อยเล่าเมื่อขอ" -- app/stories.py `brief_offer`). Never raises: the plain text then."""
+    try:
+        from app import stories
+
+        return FOLLOW_UP_TEXT + stories.brief_offer()
+    except Exception:  # noqa: BLE001 -- a follow-up is never worth an error
+        return FOLLOW_UP_TEXT
+
+
 #: Her answer already ends on a question: the guest's silence is them
 #: thinking about it, not an opening for a second one.
 _ENDS_ON_QUESTION = re.compile(
@@ -245,10 +257,55 @@ def mic_device_row(event: dict) -> dict:
 
     label = event.get("label")
     inputs = event.get("inputs")
-    return {"label": label[:60] if isinstance(label, str) else "",
-            "rate": number(event.get("rate")), "channels": number(event.get("channels")),
-            "agc": flag(event.get("agc")), "ec": flag(event.get("ec")), "ns": flag(event.get("ns")),
-            "inputs": [x[:40] for x in inputs[:6] if isinstance(x, str)] if isinstance(inputs, list) else None}
+    row = {"label": label[:60] if isinstance(label, str) else "",
+           "rate": number(event.get("rate")), "channels": number(event.get("channels")),
+           "agc": flag(event.get("agc")), "ec": flag(event.get("ec")), "ns": flag(event.get("ns")),
+           "inputs": [x[:40] for x in inputs[:6] if isinstance(x, str)] if isinstance(inputs, list) else None}
+    # 28 Nov log review: the label was "" in all 27 rows that day -- which USB card the kernel is capturing
+    # (MIC_CARD_STATUS, app/mic_card.py: collar / array / unknown + the ALSA id). Off = the row as it was.
+    try:
+        from app import mic_card
+
+        row.update(mic_card.row())
+    except Exception:                                    # noqa: BLE001 -- the row, never the reading
+        logger.exception("mic_device: the capture card")
+    return row
+
+
+#: "Wait, please. I would like to talk first" and "be quiet" (robot 1 Dec): nine seconds later her own follow-up
+#: question went into the guest's introduction. The floor is theirs for FLOOR_HOLD_S, or until they call her by name
+#: or ask for something (a tool runs) -- one utterance was not enough: the introduction itself has no such word in it
+#: (review 4 Dec).
+FLOOR_HOLD_S = 60.0
+_WAIT_EN = re.compile(
+    r"\b(?:wait|hold on|hang on|(?:one|just a) (?:moment|second|minute|sec)(?! bed)|give me a (?:minute|moment|second)|"
+    r"(?:be|keep|stay) (?:quiet|silent)|quiet please|stop talking|don'?t talk|let me (?:talk|speak|finish)|"
+    r"(?:talk|speak) first)\b|^\W*quiet\W*$", re.I)
+_CANT_WAIT = re.compile(r"\b(?:can'?t|cannot|can not) wait\b", re.I)
+_WAIT_TH = ("รอก่อน", "รอสักครู่", "รอแป๊บ", "รอเดี๋ยว", "สักครู่", "เดี๋ยวก่อน", "แป๊บนึง", "แป๊บหนึ่ง", "เงียบก่อน",
+            "เงียบหน่อย", "เงียบๆ", "หยุดพูด", "หยุดก่อน", "ฟังก่อน", "พูดก่อน", "คุยก่อน", "อย่าเพิ่งพูด")
+_WAIT_OTHER = re.compile(
+    r"שקט|חכי|חכה|רגע|подожди|помолчи|тихо|минутку|секунд|等一下|等一等|稍等|安静|安靜|待って|静かに|잠깐|잠시만|조용히|"
+    r"\b(?:espera|espere|un momento|silencio|attends|attendez|un instant|warte|warten sie|moment mal|einen moment|"
+    r"várj|várjon|egy pillanat|csend)\b", re.I)
+#: A question about waiting or quiet is a buyer's question ("ห้องเงียบไหม", "Здесь тихо?", "Wait, how much is it?").
+#: "...ได้ไหม" / "can you..." is a request.
+_PLEASE_DO = re.compile(r"\b(?:can|could|would|will) you\b|ได้ไหม|ได้มั้ย|能不能|可以", re.I)
+_QUESTION = re.compile(r"[?？؟]|ไหม|มั้ย|吗|嗎|か。|^\W*(?:how|what|when|where|which|who|why|is|are|do|does)\b|"
+                       r"\bhow (?:much|many|long|far)\b", re.I)
+
+
+def _guest_asked_to_wait(text: str) -> bool:
+    text = text or ""
+    if _QUESTION.search(text) and not _PLEASE_DO.search(text):
+        return False
+    if _WAIT_EN.search(_CANT_WAIT.sub(" ", text)) or _WAIT_OTHER.search(text):
+        return True
+    if re.fullmatch(r"\s*เงียบ\s*(?:นะ|สิ|ครับ|ค่ะ|คะ|นะคะ|นะครับ)?\s*", text):
+        return True
+    from app import heard
+
+    return heard.has_words(text, _WAIT_TH)
 
 
 def _guest_closed(text: str) -> bool:
@@ -401,6 +458,10 @@ class VoiceSession:
         #: the owner tries the backup without pulling the cable). `_offline`:
         #: the provider that actually opened is the offline one.
         self._offline = False
+        #: CEREMONY_OFFLINE_KEEP (off by default: False, nothing imported): the Emma Ceremony app's
+        #: face call is kept through an outage by app/ceremony_offline.py's Keeper -- its own fallback,
+        #: never OFFLINE_FALLBACK's (no offline-first dial, no call ended when the link is back).
+        self._ceremony_keep = self._ceremony_keep_choice()
         self._offline_first = self._offline_first_choice()
         #: Milliseconds of reply audio handed to the browser for the current
         #: turn — OpenAI needs this to truncate an interrupted reply.
@@ -576,6 +637,16 @@ class VoiceSession:
                 # offline provider): nothing to hang the door on, so every voice passes -- said
                 # out loud, not silently (review 20 Nov: this branch used to log nothing).
                 one_voice.no_gate(self.profile, provider=type(provider).__name__)
+        if self._ceremony_keep:
+            # CEREMONY_OFFLINE_KEEP: Gemini, and under it the offline voice when Gemini cannot be had --
+            # the same call, so the ceremony stays claimed (app/ceremony_offline.py). After the door
+            # above: it went onto Gemini's own gate, and the keeper carries it to the next Gemini.
+            from app import ceremony_offline
+
+            provider = ceremony_offline.Keeper(
+                self, provider,
+                make_live=lambda: get_provider(self.provider_name, self.voice, instructions, **dial_kwargs),
+                make_offline=lambda: ceremony_offline.offline_provider(self.voice, instructions, dial_kwargs))
         opener = self._offline_dial(provider, instructions, dial_kwargs)
 
         from app.metrics import active
@@ -651,6 +722,12 @@ class VoiceSession:
                     "hold_speech": hold_speech,
                     "hold_floor": settings.hold_speech_floor,
                 }
+                # VOICE_PACE (app/voice_pace.py): the pace her voice plays at, for the pages' story engine (its
+                # rates are of her voice as Gemini speaks it). Only when one is set: every `ready` as it was at 1.0.
+                from app import voice_pace
+
+                if voice_pace.pace() != 1.0:
+                    ready["voice_pace"] = voice_pace.pace()
                 # Tap-to-ask topics (app/quick_asks.py), the robot face only:
                 # the sales-room desk page's `ready` stays exactly as it was.
                 self._robot_face_claim = robot_face
@@ -660,7 +737,10 @@ class VoiceSession:
                     asks = quick_asks.for_page(self.profile, settings.project_name)
                     if asks is not None:
                         ready["quick_asks"] = asks
-                if robot_face and self.profile == "ceremony" and settings.ceremony_face_film:
+                if robot_face and self.profile == "ceremony" and settings.ceremony_face_black:
+                    # CEREMONY_FACE_BLACK (owner 25 Nov "ให้มันดำไปเลย"): the chest screen plain black, no film
+                    ready["face_black"] = True
+                elif robot_face and self.profile == "ceremony" and settings.ceremony_face_film:
                     # The ceremony's film on the chest screen too (app/face_film.py): the face page's frame
                     # enters with this one-time ticket (face_mirror.view does not pass `ready`'s extras on)
                     from app import face_film
@@ -867,9 +947,22 @@ class VoiceSession:
     # at a quiet moment once the link answers again, so the next dial is
     # Gemini: fixed lines and stories are a backup, never the better Emma.
 
+    def _ceremony_keep_choice(self) -> bool:
+        """CEREMONY_OFFLINE_KEEP applies to this call: the switch on, the ceremony profile, the robot
+        face, Gemini (app/ceremony_offline.py `applies`). Off: False without importing anything."""
+        if not settings.ceremony_offline_keep:
+            return False
+        from app import ceremony_offline
+
+        headers = getattr(self.ws, "headers", None) or {}
+        return ceremony_offline.applies(self.profile, self.provider_name,
+                                        "EmmaRobot/" in (headers.get("user-agent", "") or ""))
+
     def _offline_first_choice(self) -> str | None:
         if not settings.offline_fallback:
             return None                    # off: net_health is never imported
+        if getattr(self, "_ceremony_keep", False):
+            return None                    # the ceremony's keeper decides for itself (no listening backup)
         if self.provider_name == "offline":
             return "asked"
         if self.provider_name != "gemini":
@@ -887,7 +980,7 @@ class VoiceSession:
         """What run() enters: the provider itself (switch off, a non-Gemini
         call, or already offline), or the dial that can fall back."""
         if (self._offline_first or not settings.offline_fallback
-                or self.provider_name != "gemini"):
+                or self.provider_name != "gemini" or getattr(self, "_ceremony_keep", False)):
             return provider
         return _OfflineFallbackDial(
             self, provider,
@@ -1873,7 +1966,7 @@ class VoiceSession:
                         # this very frame, so "Emma, ..." in one breath is
                         # heard with its pre-roll (FOCUS_WAKE).
                         self._hear_name(data)
-                    await self.provider.send_audio(data)
+                    await self._send_mic(data)
                     continue
 
                 if (text := message.get("text")) is not None:
@@ -2058,6 +2151,75 @@ class VoiceSession:
         except Exception:
             logger.exception("browser->provider pump failed")
             self._note_end("mic_pump_failed")
+        finally:
+            await self._mic_queue_close()
+
+    # ---- the mic's own sender (MIC_SEND_QUEUE) ----
+
+    #: How long a pump that ends waits for the frames still queued to go up (the last words before a close).
+    MIC_FLUSH_S = 1.0
+
+    async def _send_mic(self, data: bytes) -> None:
+        """One mic frame to the provider. MIC_SEND_QUEUE off: awaited here, as before. On: queued for `_mic_sender`, so
+        a stalled send never holds the face socket's reader (and every message behind it: the body's acks). Full =
+        the oldest frame goes (counted, logged once per call). A sender that failed fails the pump here, as the
+        awaited send did (`mic_pump_failed`)."""
+        size = int(settings.mic_send_queue or 0)
+        if size <= 0:
+            await self.provider.send_audio(data)
+            return
+        task = getattr(self, "_mic_task", None)
+        if task is not None and task.done():
+            task.result()                                # (raises what the sender met; a cancel = CancelledError)
+        q = getattr(self, "_mic_q", None)
+        if q is None or task is None:
+            q = self._mic_q = asyncio.Queue(maxsize=size)
+            self._mic_dropped = 0
+            self._mic_task = asyncio.get_running_loop().create_task(self._mic_sender(q))
+        try:
+            q.put_nowait(data)
+        except asyncio.QueueFull:
+            try:
+                q.get_nowait()
+                q.task_done()
+            except asyncio.QueueEmpty:
+                pass
+            q.put_nowait(data)
+            self._mic_dropped = getattr(self, "_mic_dropped", 0) + 1
+            if self._mic_dropped == 1:
+                logger.warning("mic: the upstream is not taking frames -- the oldest are dropped (%d queued)", size)
+                turnlog.record("mic_queue_full", size=size)
+
+    async def _mic_sender(self, q: asyncio.Queue) -> None:
+        while True:
+            data = await q.get()
+            try:
+                await self.provider.send_audio(data)
+            finally:
+                q.task_done()
+
+    async def _mic_queue_close(self) -> None:
+        """The pump ended: what is queued goes up (at most MIC_FLUSH_S), then the sender stops. Never raises."""
+        task, q = getattr(self, "_mic_task", None), getattr(self, "_mic_q", None)
+        self._mic_task = self._mic_q = None
+        if task is None:
+            return
+        try:
+            if q is not None and not task.done():
+                await asyncio.wait_for(q.join(), self.MIC_FLUSH_S)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            pass
+        except Exception:                                # noqa: BLE001 -- the call is ending anyway
+            logger.debug("mic: flushing the queue at the pump's end", exc_info=True)
+        if not task.done():
+            task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):      # noqa: BLE001 -- (its failure was the pump's already)
+            pass
+        dropped = getattr(self, "_mic_dropped", 0)
+        if dropped:
+            turnlog.record("mic_queue_dropped", frames=dropped)
 
     # ---- provider -> browser ----
 
@@ -2234,6 +2396,7 @@ class VoiceSession:
                     # for diagnostics without treating it as model truth.
                     turnlog.record("heard", text=event.text or "")
                     self._guest_text = (getattr(self, "_guest_text", "") + " " + (event.text or ""))[-300:]
+                    self._note_floor()
                     # Kept so the destructive slide tools can check whether
                     # anybody asked for what they are about to do. See
                     # `app/heard.py` — this is the field that decides. Per
@@ -2241,6 +2404,8 @@ class VoiceSession:
                     _utt = (event.data or {}).get("utterance_id")
                     heard.record(event.text or "", session=self,
                                  utterance_id=_utt if isinstance(_utt, str) else None)
+                    # EVENT_GREET_BACK: "สวัสดี" / "Hello Emma" from a guest = the handshake too (app/greet_back.py)
+                    greet_back.heard(self, event.text or "", _utt if isinstance(_utt, str) else None)
                     self._note_ceremony_words()       # "ตอบสด": the host's topic on the event screen
                     # Somebody is in the room. Only guest speech resets the
                     # idle clock — the robot narrating to nobody is the case
@@ -2267,8 +2432,10 @@ class VoiceSession:
                     if _chunk.count("\n") >= 2 and len(_chunk) >= 40:
                         self._silent_block_seen = True
                         turnlog.record("silent_block", chars=len(_chunk))
-                    if getattr(self, "_said_private", 0):
-                        # The name is in here, spelled however the transcript spells it.
+                    if getattr(self, "_said_private", 0) or getattr(self, "_guest_named", False):
+                        # The name is in here, spelled however the transcript spells it. `_guest_named`: a booth
+                        # guest's name went beside a tool result of this call (app/guest_name.py `hand_over`,
+                        # EVENT_GUEST_NAMES) -- she may say it in any answer from then on.
                         turnlog.record("said", text="", withheld=True, chars=len(event.text or ""))
                     else:
                         turnlog.record("said", text=event.text or "")
@@ -2294,6 +2461,7 @@ class VoiceSession:
                     self._tool_mark(event, opened=False)
 
                 elif event.kind == "tool_call":
+                    self._floor_until = 0.0              # they asked for something (_note_floor)
                     self._tool_started(event)
                     self._tool_mark(event, opened=True)
                     # Review 12 Oct: a follow-up must not land while a tool runs
@@ -2776,6 +2944,17 @@ class VoiceSession:
             old.cancel()
         self._follow_up_task = asyncio.create_task(self._follow_up_after_silence(self._follow_up_gen))
 
+    def _note_floor(self) -> None:
+        """The guest asked her to wait or be quiet: no follow-up of hers for FLOOR_HOLD_S. Their next words with her
+        name in them, or a question she runs a tool for, give the floor back."""
+        from app.providers.transcript_filter import HER_NAME_ONLY
+
+        text = getattr(self, "_guest_text", "") or ""
+        if _guest_asked_to_wait(text):
+            self._floor_until = time.monotonic() + FLOOR_HOLD_S
+        elif HER_NAME_ONLY.search(text):
+            self._floor_until = 0.0
+
     def _follow_up_veto(self, now: float) -> str | None:
         """Why this silence must not be followed up, or None."""
         from app import event_host, focus
@@ -2791,6 +2970,9 @@ class VoiceSession:
             return "she_asked"
         if _guest_closed(getattr(self, "_guest_text", "") or ""):
             return "guest_closed"
+        if (now < getattr(self, "_floor_until", 0.0)
+                or _guest_asked_to_wait(getattr(self, "_guest_text", "") or "")):
+            return "guest_waiting"
         if slides.STATE.get("deck") or slides.STATE.get("awaiting"):
             return "tour"
         if focus._robot_moving():
@@ -2852,7 +3034,7 @@ class VoiceSession:
                     and not self._guest_speaking()
                     and not self._she_is_audible(time.monotonic()))
 
-        sent = await events.announce(FOLLOW_UP_TEXT, source="follow_up", still_relevant=still_quiet)
+        sent = await events.announce(follow_up_text(), source="follow_up", still_relevant=still_quiet)
         turnlog.record("follow_up", sent=bool(sent), after_s=round(wait_s, 1))
 
     async def _respeak_silent_block(self) -> None:
@@ -3048,7 +3230,8 @@ class VoiceSession:
 
         topic = data.get("topic") if isinstance(data.get("topic"), str) else None
         cue = data.get("cue") if isinstance(data.get("cue"), str) else None
-        by = "offscript" if data.get("by") == "offscript" else "cue"      # present_story's own rows have no `by`
+        # present_story's own rows have no `by`; "scene" = an Event scene line's picture (app/scene_pictures.py)
+        by = data.get("by") if data.get("by") in ("offscript", "scene") else "cue"
         if data.get("clear") is True:
             # The picture of a line that did not stand: staff stopped it, or her
             # voice of it never came (event_cues.cut / read mode) -- down on the
@@ -3078,7 +3261,11 @@ class VoiceSession:
             return
         turnlog.record("story_shown", topic=result["topic"], taps=len(result["story"].get("taps") or []),
                        by=by, cue=cue)
-        stories.mark_shown(result["topic"])
+        if by != "scene":
+            # A scene line's picture is not her telling the story (review 29 Nov): marked "just told", a guest's
+            # "how far is the sea?" under location_beach was kept from that story for SHOWN_WINDOW_S and got a bare
+            # answer that took the picture down -- and the tables scene marked facilities_overview at every stop.
+            stories.mark_shown(result["topic"])
         self._note_screen("present_story", result, False)
         shown = {"type": "tool_result", "name": "present_story", "result": result}
         self._note_ceremony_picture(shown, own=by == "offscript")   # a cue's own picture: never ตอบสด's to take
@@ -3182,6 +3369,8 @@ class VoiceSession:
         long_frames = number(report.get("long_frames"), 100000)
         turnlog.record("story_report", topic=sid, beats=len(at_s), at_s=at_s, cue_s=cue_s,
                        lag_ms=lag_ms, interrupted=report.get("interrupted") is True,
+                       # (STORIES_BRIEF: answered short, the overview at once -- no beat timing to read)
+                       **({"brief": True} if report.get("brief") is True else {}),
                        audio_s=number(report.get("audio_s"), 600),
                        frames=None if frames is None else int(frames),
                        fps=number(report.get("fps"), 240), p95_ms=number(report.get("p95_ms"), 10000),
@@ -3344,6 +3533,9 @@ class VoiceSession:
             # see, field by field: never the guest's words, never a command)
             if payload.get("type") == "ready":
                 face_mirror.call_started()
+                # the robot's own speaker with the hall-voice switch ON (owner 30 Nov): told by face_mirror on this
+                # call's socket, first at this `ready`'s publish below (the profile known)
+                face_mirror.robot_voice_to(self._send_json, lambda: getattr(self, "_play_until", 0.0) or 0.0)
             face_mirror.publish_json(payload)
 
     def _note_ceremony_picture(self, payload: dict, *, own: bool) -> None:
@@ -3623,7 +3815,9 @@ async def handle_connection(ws: WebSocket, provider: str | None = None, voice: s
     # its first row; with the switch off `_offline_first` is always None.
     turnlog.record("session_start",
                    provider="offline" if session._offline_first else session.provider_name,
-                   voice=session.voice)
+                   voice=session.voice,
+                   # (walking chat's review 27 Nov: the event's, the ceremony's and the sales calls looked alike in the logs)
+                   profile=getattr(session, "profile", None))
     try:
         await session.run()
     finally:
@@ -3647,6 +3841,9 @@ async def handle_connection(ws: WebSocket, provider: str | None = None, voice: s
             except Exception:                # noqa: BLE001
                 logger.exception("head follow: call end not recorded")
         try:
+            # the robot's own speaker (hall-voice switch, app/face_mirror.py): this call's sink only, before any await --
+            # `call_ended` below runs after awaits a new call's `ready` can land in (review 30 Nov)
+            face_mirror.robot_voice_release(session._send_json)
             if _active is session:
                 _reset_conversation_state()
                 _active = None

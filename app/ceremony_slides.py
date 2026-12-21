@@ -181,6 +181,10 @@ ALLOWED_WORDS = frozenset(
 QUALIFIED: dict[str, tuple[tuple[str, ...], ...]] = {
     "600": (("about",), ("straight line",)),
     "2500": (("around", "about"), ("estimate",)),
+    # the common facilities, "about 10,000 m²" (owner 28 Nov 2026, for Khun Miki: it replaced the indoor
+    # ~2,500) -- said plainly, not as the sales team's estimate (owner the same evening: "ไม่ต้อง"), so only
+    # its "about" rides with it
+    "10000": (("around", "about"),),
     "23": (("about",),),
 }
 _BEAT_FIELDS = frozenset({"show", "at", "at_en", "at_th"})
@@ -1101,8 +1105,21 @@ def acts_manifest() -> dict:
     try:
         if act_asset_problem(IDLE_CLIP, video=True) is None:
             out["idle"] = _act_video(IDLE_CLIP)
+            # its last frame as a still: the held logo while the clip has not drawn that frame yet (IDLE_STILL)
+            if act_asset_problem(IDLE_STILL) is None:
+                out["idle"]["still"] = _act_picture(IDLE_STILL)["src"]
     except Exception:
         logger.exception("ceremony slides: the idle clip")
+    # the event's backdrop on the hall laptop: looped, silent, instead of the logo at rest (owner 28 Nov ~19:15) -- the
+    # laptop's own file; the page keeps the logo when the laptop has none (404) or can not play it
+    try:
+        from app import hall_films
+
+        url = hall_films.backdrop_url()
+        if url:
+            out["backdrop"] = url
+    except Exception:
+        logger.exception("ceremony slides: the backdrop")
     # the debut reveal's sound: the screen asks for it now, so the press starts it at once
     try:
         from app import ceremony_reveal
@@ -1146,6 +1163,10 @@ _CREDIT = re.compile(r"© [A-Za-z][A-Za-z .]{1,40}(?: · [A-Za-z][A-Za-z .]{1,30
 #: screen, once (owner 18 Nov night: "เอาเปิดอันแรก ส่วนตอนรอระหว่างบทไม่ต้องมีเลย" -- the
 #: owner's new 6.7 s clip, not the 10 s `logo_chrome`; never an interstitial between lines).
 IDLE_CLIP = "c_logo_reveal"
+#: That clip's last frame as a still (the index's c_logo_end, looked at 1:1 on 20 Nov): the held logo on the room screen
+#: while the clip has not drawn its last frame yet (owner 28 Nov: after an F5 of the hall laptop "ขึ้นโลโก้" gave the lit
+#: stage and no logo; the 4.8 MB clip comes again over the robot's Wi-Fi, the still is 0.2 MB) -- ceremony-show.js idleStill.
+IDLE_STILL = "c_logo_end"
 #: The debut on card 1 (app/ceremony_reveal.py; owner 23 Nov): its settings beside the ceremony file --
 #: the ids of its sound (the one sound of the index the screen may fetch) and its video, the countdown's
 #: times for a silent run. scripts/ceremony_reveal_sound.py puts the sound and the video in.

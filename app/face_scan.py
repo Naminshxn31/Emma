@@ -140,7 +140,12 @@ _clock = time.monotonic
 
 
 class ScanError(Exception):
-    """A refusal: the sentence the screen shows, and the HTTP status."""
+    """A refusal: the sentence the screen shows, and the HTTP status. A wrong PIN also
+    says how many tries are left before the lockout, a lockout how long it still runs
+    (the booth's staff page shows both: app/booth_admin.py)."""
+
+    tries_left: int | None = None
+    wait_s: int | None = None
 
     def __init__(self, reason: str, status: int) -> None:
         super().__init__(reason)
@@ -177,6 +182,9 @@ _sessions: dict[str, _Scan] = {}
 
 #: client host -> [wrong PINs so far, locked until, last wrong PIN] (monotonic).
 _failures: dict[str, list[float]] = {}
+#: The scan booth asks from threads (scripts/booth_app.py's server: the withdrawal, the camera turn
+#: and the staff page all count here): one count at a time.
+_failures_lock = threading.Lock()
 
 #: Monotonic end of the grace after the latest save. Its own deadline, not
 #: a moment in the greeter's: closing some *other* scan inside those three
@@ -289,14 +297,17 @@ def _require_models() -> None:
                         "รัน python scripts/fetch_face_model.py ก่อน", 503)
 
 
-def _pin_ok(pin) -> bool:
-    if not isinstance(pin, str):
+def _pin_ok(pin, expected: str | None = None) -> bool:
+    """`pin` against `expected`, or FACE_SCAN_PIN when that is None. An empty
+    PIN to compare with matches nothing: "" == "" let anybody in once (the
+    withdrawal's review, 23 Nov) -- every caller refuses it first anyway."""
+    real = (settings.face_scan_pin if expected is None else expected) or ""
+    if not isinstance(pin, str) or not real.strip():
         return False
     # Encoded before `compare_digest`, which refuses non-ASCII str — the
     # same trap as the WS_TOKEN gate: a Thai-keyboard slip would otherwise
     # be a TypeError, and a 500 reads as "the gate is broken".
-    return secrets.compare_digest(pin.strip().encode("utf-8"),
-                                  (settings.face_scan_pin or "").strip().encode("utf-8"))
+    return secrets.compare_digest(pin.strip().encode("utf-8"), real.strip().encode("utf-8"))
 
 
 def _forget_old_failures(now: float) -> None:
@@ -312,35 +323,54 @@ def _forget_old_failures(now: float) -> None:
             del _failures[key]
 
 
-def _check_pin(pin, client: str) -> None:
-    now = _clock()
-    _forget_old_failures(now)
-    entry = _failures.get(client)
-    if entry is None and len(_failures) >= MAX_FAILURE_KEYS:
-        # Refused without comparing, like a lockout, and for everybody new
-        # until the table drains: this many clients guessing inside a
-        # minute is one client with many addresses.
-        raise ScanError("มีการใส่ PIN ผิดจากหลายเครื่องเกินไป — รอ %d วินาทีแล้วลองใหม่"
-                        % int(LOCKOUT_S), 429)
-    count, locked_until = (int(entry[0]), entry[1]) if entry else (0, 0.0)
-    if locked_until:
-        # Still running — a served one was forgotten above. Refused without
-        # comparing: a lockout that still checks the PIN is a lockout that
-        # still answers the guess.
-        raise ScanError("ใส่ PIN ผิดหลายครั้ง — รออีก %d วินาทีแล้วลองใหม่"
-                        % max(1, math.ceil(locked_until - now)), 429)
-    if _pin_ok(pin):
+def _pin_refusal(reason: str, status: int, *, tries_left: int | None = None,
+                 wait_s: int | None = None) -> ScanError:
+    err = ScanError(reason, status)
+    err.tries_left, err.wait_s = tries_left, wait_s
+    return err
+
+
+def _check_pin(pin, client: str, expected: str | None = None) -> None:
+    """None, or ScanError 403 (wrong: `tries_left`) / 429 (locked: `wait_s`). One
+    counter per `client`: the scan booth's PIN doors -- the withdrawal, the camera
+    turn and the staff page (app/booth_admin.py, which reads BOOTH_PIN itself and
+    passes it as `expected`) -- all count under "local", so wrong PINs at any of them
+    add up to one lockout (review 27 Nov: the staff page kept a count of its own)."""
+    with _failures_lock:
+        now = _clock()
+        _forget_old_failures(now)
+        entry = _failures.get(client)
+        if entry is None and len(_failures) >= MAX_FAILURE_KEYS:
+            # Refused without comparing, like a lockout, and for everybody new
+            # until the table drains: this many clients guessing inside a
+            # minute is one client with many addresses.
+            raise _pin_refusal("มีการใส่ PIN ผิดจากหลายเครื่องเกินไป — รอ %d วินาทีแล้วลองใหม่"
+                               % int(LOCKOUT_S), 429, wait_s=int(LOCKOUT_S))
+        count, locked_until = (int(entry[0]), entry[1]) if entry else (0, 0.0)
+        if locked_until:
+            # Still running — a served one was forgotten above. Refused without
+            # comparing: a lockout that still checks the PIN is a lockout that
+            # still answers the guess.
+            wait = max(1, math.ceil(locked_until - now))
+            raise _pin_refusal("ใส่ PIN ผิดหลายครั้ง — รออีก %d วินาทีแล้วลองใหม่" % wait, 429, wait_s=wait)
+        if _pin_ok(pin, expected):
+            _failures.pop(client, None)
+            return
+        count += 1
+        if count >= PIN_TRIES:
+            _failures[client] = [0, now + LOCKOUT_S, now]
+            logger.warning("face scan: %d wrong PINs from %s — locked for %.0fs",
+                           PIN_TRIES, client or "?", LOCKOUT_S)
+            raise _pin_refusal("ใส่ PIN ผิด %d ครั้ง — รอ %d วินาทีแล้วลองใหม่"
+                               % (PIN_TRIES, int(LOCKOUT_S)), 429, wait_s=int(LOCKOUT_S))
+        _failures[client] = [count, 0.0, now]
+        raise _pin_refusal("รหัส PIN ไม่ถูกต้อง", 403, tries_left=PIN_TRIES - count)
+
+
+def forget_pin_failures(client: str) -> None:
+    """One client's wrong PINs forgotten (the booth staff page's tests; a restart does the same)."""
+    with _failures_lock:
         _failures.pop(client, None)
-        return
-    count += 1
-    if count >= PIN_TRIES:
-        _failures[client] = [0, now + LOCKOUT_S, now]
-        logger.warning("face scan: %d wrong PINs from %s — locked for %.0fs",
-                       PIN_TRIES, client or "?", LOCKOUT_S)
-        raise ScanError("ใส่ PIN ผิด %d ครั้ง — รอ %d วินาทีแล้วลองใหม่"
-                        % (PIN_TRIES, int(LOCKOUT_S)), 429)
-    _failures[client] = [count, 0.0, now]
-    raise ScanError("รหัส PIN ไม่ถูกต้อง", 403)
 
 
 # -- sessions ------------------------------------------------------------------

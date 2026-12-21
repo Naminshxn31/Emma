@@ -7,6 +7,7 @@ voice in that window -> no follow-up for that answer; once per answer.
 """
 import asyncio
 import pathlib
+import time
 
 import pytest
 
@@ -137,6 +138,10 @@ def test_the_clock_starts_when_her_voice_has_played_out(world):
     ("Would you like to see the floor plan?", "where is it", "she_asked"),
     ("ยินดีค่ะ", "ขอบคุณมากครับ", "guest_closed"),
     ("No problem.", "that's all, thanks", "guest_closed"),
+    # robot 1 Dec: told to wait while the guest introduced themselves, her follow-up question went into it 9 s later
+    ("Okay, I understand. Please, go ahead.", "Wait, please. I would like to talk first", "guest_waiting"),
+    ("รับทราบค่ะ", "เงียบก่อนนะ", "guest_waiting"),
+    ("בסדר גמור.", "הבנתי, תהיי במצב שקט.", "guest_waiting"),
 ])
 def test_no_follow_up_when_she_already_asked_or_the_guest_closed(world, said_text, guest_text, why):
     sess, state, said, rows = world
@@ -252,3 +257,35 @@ def test_blind_without_a_local_vad_gate(world):
     _answer(sess)
     assert sess._follow_up_task is None
 
+
+
+def test_a_question_with_wait_like_words_is_not_a_request_to_wait():
+    for text in ("Is it a quiet area?", "How many pools?", "สระอยู่ชั้นไหน", "เดี๋ยวพาไปดูหน่อย", "ห้องเงียบไหม",
+                 "แถวนี้เงียบไหม", "这里安静吗", "Здесь тихо?", "האזור שקט?", "I can't wait to see it",
+                 "How long do I have to wait for the handover", "Wait, how much is the one bedroom?",
+                 "one second bedroom", "ราคาเท่าไหร่"):
+        assert not session_module._guest_asked_to_wait(text), text
+
+
+def test_the_ways_people_ask_her_to_wait():
+    for text in ("Hang on", "One second please", "Just a second", "Give me a minute", "Please keep quiet", "Quiet!",
+                 "Don't talk", "Can you wait a bit?", "รอเดี๋ยวนะ", "สักครู่นะ", "แป๊บหนึ่ง", "หยุดก่อน", "ฟังก่อน",
+                 "ขอคุยก่อน", "ขอผมพูดก่อน", "เงียบ", "เงียบหน่อยได้ไหม", "רגע", "минутку", "请稍等", "잠시만요",
+                 "Espera un momento", "Attendez", "Einen Moment bitte", "Várjon egy pillanat"):
+        assert session_module._guest_asked_to_wait(text), text
+
+
+def test_the_floor_stays_with_the_guest_through_their_introduction(monkeypatch):
+    """Review 4 Dec: the wait word was in one utterance and the introduction that followed had none."""
+    import types
+
+    s = types.SimpleNamespace(_guest_text="Wait, please. I would like to talk first", _floor_until=0.0)
+    note = session_module.VoiceSession._note_floor
+    note(s)
+    assert s._floor_until > time.monotonic() + 50
+    s._guest_text = "We are an agency and today we are at Embassy World"
+    note(s)
+    assert s._floor_until > time.monotonic() + 50
+    s._guest_text = "Emma, tell us about the pools"
+    note(s)
+    assert s._floor_until == 0.0

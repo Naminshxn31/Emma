@@ -359,6 +359,138 @@ def test_set_pose_on_a_moved_dock_says_so_and_points_at_the_relearn(event, monke
     assert asyncio.run(event_host.dock_pose())["error"] == "fit"
 
 
+RING = [[0.45 * math.cos(a), 0.32 * math.sin(a)] for a in [k * 2 * math.pi / 600 - math.pi for k in range(600)]]
+#: The box's dock as re-learnt 27 Nov (memory: (-6.967, -6.822) 169.3) -- 0.15 m from FILE_DOCK: the same dock.
+REMEMBERED = [-6.967, -6.822, math.radians(169.3)]
+
+
+def _shut_box(monkeypatch, now, *, q=66, action=None, remembered=REMEMBERED, fake_busy=True):
+    """The door shut (set_dock_pose's fit 0.35), the box remembered at `remembered` (app/box_view.py), the lidar seeing
+    `now` (her frame), the board's Q read back `q` and its own action `action` (None = none running). The PUTs made.
+    card1_ready's last good reading starts empty (box_view reads it: a newer one elsewhere = the box moved)."""
+    from app import box_view, card1_ready, robot_chassis
+
+    card1_ready.reset()
+    assert box_view.learn(RING, remembered)
+    puts = []
+
+    async def set_pose(dock):
+        return {"ok": False, "error": "fit", "error_th": event_walk.REASONS_TH["fit"], "fit": 0.35}
+
+    async def request(method, path, payload=None):
+        if method == "PUT":
+            puts.append((path, payload))
+            return {}
+        if path.endswith("/actions/:current"):
+            return action
+        return {"laser_points": [{"angle": math.atan2(y, x), "distance": math.hypot(x, y), "valid": True}
+                                 for x, y in now]}
+
+    async def quality():
+        return q
+
+    async def find(dock, *, set_it, hold=None):
+        return _found(FILE_DOCK, fit=0.3)
+
+    monkeypatch.setattr(event_walk, "set_dock_pose", set_pose)
+    monkeypatch.setattr(event_walk, "find_dock_pose", find)
+    if fake_busy:
+        monkeypatch.setattr(event_walk, "pose_busy", lambda: False)
+    monkeypatch.setattr(robot_chassis, "request", request)
+    monkeypatch.setattr(robot_chassis, "localization_quality", quality)
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda s, *a: real_sleep(0))      # (the write's 2 s settle, and the frames')
+    return puts
+
+
+@pytest.fixture
+def no_last_ok():
+    """card1_ready's last good reading put back to none after the test (a test here writes one dated ahead)."""
+    from app import card1_ready
+
+    yield
+    card1_ready.reset()
+
+
+@pytest.mark.parametrize("same_box", [True, False])
+def test_set_pose_in_the_shut_box_puts_back_the_remembered_pose(event, monkeypatch, same_box):
+    """Owner 27 Nov: "อาจจะต้องให้มันจำตำแหน่งในกล่องนะ ... จนกว่างานจะเริ่มมันจะอยู่ในกล่อง". The door shut, the room unseen
+    (fit 0.35 < 0.45): the shut box seen as remembered (app/box_view.py) = its pose put back on the board, door shut,
+    nothing moved. Another box = the look round the dock, as before."""
+    puts = _shut_box(monkeypatch, RING if same_box else [[x * 1.4, y * 1.4] for x, y in RING])
+    out = asyncio.run(event_host.dock_pose())
+    if same_box:
+        assert out["ok"] is True and out["by"] == "box_view" and out["q"] == 66, out
+        assert puts == [("/api/core/slam/v1/localization/pose",
+                         {"x": REMEMBERED[0], "y": REMEMBERED[1], "z": 0, "yaw": round(REMEMBERED[2], 4), "pitch": 0,
+                          "roll": 0})], puts
+    else:
+        assert out["ok"] is False and out["error"] == "fit" and puts == [], out
+
+
+def _turned(points, deg):
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return [[x * c - y * s, x * s + y * c] for x, y in points]
+
+
+@pytest.mark.parametrize("case", ["far_from_the_dock", "a_newer_reading_on_another_dock", "the_board_busy", "turned"])
+def test_set_pose_in_the_shut_box_writes_nothing_it_cannot_stand_behind(event, monkeypatch, no_last_ok, case):
+    """Review 27 Nov (probe boxmove_probe_r3: the box moved with her in it, and the OLD pose went back on the board):
+    * the remembered pose is not this dock's (the button says she is on it): not written;
+    * a good reading ON THE DOCK, newer than the view, elsewhere: the dock stood there since -- not written;
+    * the board runs an action of its own (board_walk --set-dock-pose's busy rule): not written;
+    * the box seen turned (5 deg matched 0.95 on the robot): not written."""
+    from app import card1_ready
+
+    now = _turned(RING, -5.0) if case == "turned" else RING
+    puts = _shut_box(monkeypatch, now, action={"action_id": 7} if case == "the_board_busy" else None,
+                     remembered=[-5.9, -6.1, math.radians(150.0)] if case == "far_from_the_dock" else REMEMBERED)
+    if case == "a_newer_reading_on_another_dock":
+        card1_ready._keep_last({"at": time.time() + 5, "pose": [-5.8, -6.0, 2.6], "docked": True, "q": 70, "fit": 0.9})
+    out = asyncio.run(event_host.dock_pose())
+    assert out["ok"] is False and puts == [], (out, puts)
+    assert out["error"] == "fit", out                    # the look round the dock answered, as before
+    want = {"far_from_the_dock": "not_at_dock", "a_newer_reading_on_another_dock": "stale_view",
+            "the_board_busy": "busy_board", "turned": "not_the_box"}[case]
+    from app import box_view
+
+    puts.clear()
+    dock = event_host.dock_doc(event_host.load())
+    if case == "a_newer_reading_on_another_dock":
+        card1_ready._keep_last({"at": time.time() + 5, "pose": [-5.8, -6.0, 2.6], "docked": True, "q": 70, "fit": 0.9})
+    assert asyncio.run(box_view.set_pose_if_seen(dock))["error"] == want
+
+
+def test_set_pose_in_the_shut_box_with_a_low_q_read_back_is_not_ok(event, monkeypatch):
+    """Review 27 Nov: whatever Q read back after the write, it said ok. Under the walk's own bar (Q 40): written, said so,
+    and the way out is the room seen (the door open) -- not the look round the dock, which cannot help with it shut."""
+    puts = _shut_box(monkeypatch, RING, q=31)
+    out = asyncio.run(event_host.dock_pose())
+    assert len(puts) == 1, puts
+    assert out["ok"] is False and out["error"] == "box_low_q" and out["q"] == 31, out
+    assert "Q 31" in out["error_th"] and "เปิดประตูกล่อง" in out["error_th"]
+
+
+def test_set_pose_in_the_shut_box_holds_the_pose_while_it_looks_and_writes(event, monkeypatch):
+    """No walk may start between its look and its write (event_walk.start refuses pose_busy), and card 1's reading does
+    not measure under it."""
+    from app import robot_chassis
+
+    puts = _shut_box(monkeypatch, RING, fake_busy=False)
+    held = []
+    real = robot_chassis.request
+
+    async def watching(method, path, payload=None):
+        if method == "PUT":
+            held.append(event_walk.pose_busy())
+        return await real(method, path, payload)
+
+    monkeypatch.setattr(robot_chassis, "request", watching)
+    out = asyncio.run(event_host.dock_pose())
+    assert out["ok"] is True and held == [True] and not event_walk.pose_busy(), (out, held)
+    assert len(puts) == 1
+
+
 def _relearn_mocks(monkeypatch, *, docking=("on_dock", "on_dock"), first=None, second=None, walk_state="arrived"):
     statuses = list(docking)
     calls = {"find": [], "start": [], "set_pose": []}

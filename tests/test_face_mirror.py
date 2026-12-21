@@ -51,7 +51,9 @@ def test_what_the_face_draws_passes():
 
 def test_a_screen_that_joins_mid_call_gets_the_call_and_its_story():
     face_mirror.reset()
-    assert json.loads(face_mirror.snapshot()[0]) == {"type": "mirror_hello", "in_call": False}
+    hello = json.loads(face_mirror.snapshot()[0])
+    assert isinstance(hello.pop("mono_ms"), int)            # (the socket's first stamp, test_hall_voice_catchup.py)
+    assert hello == {"type": "mirror_hello", "in_call": False}
     face_mirror.call_started()
     face_mirror.publish_json({"type": "ready", "output_rate": 24000, "profile": "condo"})
     face_mirror.publish_json({"type": "tool_result", "result": {"ok": True, "screen": "story", "topic": "t",
@@ -114,7 +116,8 @@ def test_the_room_screens_socket_is_read_only(mirror_client):
             ws.receive_text()
     mirror_client.get("/mirror?token=room-secret")
     with mirror_client.websocket_connect("/ws/mirror") as ws:
-        assert json.loads(ws.receive_text()) == {"type": "mirror_hello", "in_call": False}
+        hello = json.loads(ws.receive_text())
+        assert isinstance(hello.pop("mono_ms"), int) and hello == {"type": "mirror_hello", "in_call": False}
         ws.send_text(json.dumps({"type": "quick_ask", "id": "price"}))  # read and dropped
         face_mirror.call_started()
         assert json.loads(ws.receive_text()) == {"type": "mirror_start"}
@@ -217,7 +220,9 @@ def test_the_room_screens_page_never_dials_listens_or_sends():
     assert boot.index("if (mirror) {") < boot.index("fetch('/voices')")
     # the story frame is loaded at boot (live 28 Oct: the first story's opening beat was an empty frame)
     # (+ the keep-awake tone, 16 Nov: from the load too -- the amplifier sleeps between calls)
-    assert "if (mirror) { forwardStoryEngine(); mirrorStage(); mirrorIdle(); startMirror(); startMirrorKeep(); return; }" in boot
+    # (25 Nov: + the show parts when ?show=1 put the ceremony look on in <head> -- tests/test_room_screen_show_first.py)
+    assert ("if (mirror) { forwardStoryEngine(); mirrorStage(); mirrorIdle(); if (document.documentElement.classList"
+            ".contains('mirror-show')) mirrorShowParts(); startMirror(); startMirrorKeep(); return; }") in boot
 
 
 def test_the_story_frame_is_laid_out_for_the_tv():

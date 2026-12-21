@@ -63,6 +63,12 @@ _TOOL_MODULES = {
     # The launch ceremony's approved lines, named by the live model (app/tools/ceremony.py,
     # owner 6 Nov 2026). Opt-in below, with EVENT_SCRIPT_TOOL as the second key.
     "app.tools.ceremony": "ceremony",
+    # "รู้ไหมฉันเป็นใคร" on the Emma Event app (app/tools/guest_name.py, owner 29 Nov 2026). Opt-in below, with
+    # EVENT_GUEST_NAMES and the event profile as the second and third keys (app/tools/registry.py).
+    "app.tools.guest_name": "guest_name",
+    # The floor-1 lobby's lights by voice (app/tools/lights.py, owner 3 Dec 2026). Opt-in below, with LOBBY_LIGHTS
+    # and the robot face's own call of a sales app as the second and third keys (app/tools/registry.py).
+    "app.tools.lights": "lights",
 }
 
 #: Groups that load only when *named* in the enabled set. "Everything"
@@ -79,7 +85,11 @@ _OPT_IN = {"reminders", "memory", "mydocs", "websearch", "computer",
            # Puts the robot's face up on a PC in another room.
            "screens",
            # Plays the ceremony's lines. The sales room's tool list must not change on a pull.
-           "ceremony"}
+           "ceremony",
+           # Says who is in front by the camera's name. The sales room's tool list must not change on a pull.
+           "guest_name",
+           # Switches a real lobby's lights. Never on by omission: a pull must not hand guests the light switch.
+           "lights"}
 
 
 def unknown_groups(enabled: set[str] | None) -> set[str]:

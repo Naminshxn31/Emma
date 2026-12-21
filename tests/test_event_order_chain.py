@@ -502,7 +502,7 @@ def test_next_through_the_real_order_says_every_line_once_and_the_punchlines_by_
     asyncio.run(go())
     want = [st["cue"] for sc in event_script.order(doc) for st in sc["steps"]
             if st["do"] == "cue" and st["cue"] != "s05_l07"]
-    assert [c[1] for c in calls if c[0] == "cue"] == want and len(want) == 28
+    assert [c[1] for c in calls if c[0] == "cue"] == want and len(want) == 28     # (s07_l07 out of the order since 30 Nov (owner: "หุ่นจะไม่มีเป็นอันขาด"); s08_curtain_close in, 30 Nov evening)
     chained = [(r["n"], r["i"]) for r in rows if r["event"] == "event_order" and r["via"] == "chain"]
     assert chained == [(2, 1), (4, 3), (4, 4), (5, 2), (5, 4), (6, 2)]
     assert calls[-1] == ("handoff", "event")

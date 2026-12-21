@@ -1122,7 +1122,8 @@ def test_a_cue_with_a_clip_rolls_it_after_the_line(script, voice, rows, face, mo
     voice["s8_story"] = _pcm(0.5)
     calls = []
 
-    async def play_clip(clip_id, *, by="staff", lead_in=False):
+    async def play_clip(clip_id, *, by="staff", lead_in=False, open_screen=True):
+        assert open_screen is True                     # not the ceremony app: as before (it may open the big screen)
         calls.append((clip_id, by, lead_in, provider._recorded is None, events._lock.locked()))
         return {"ok": True}
 
@@ -1147,7 +1148,7 @@ def test_a_film_that_did_not_start_is_on_the_cues_answer_not_only_in_its_row(scr
     voice["s8_story"] = _pcm(0.3)
     outcome = {"ok": False, "error": "no_screen", "error_th": event_clips.ERRORS_TH["no_screen"]}
 
-    async def play_clip(clip_id, *, by="staff", lead_in=False):
+    async def play_clip(clip_id, *, by="staff", lead_in=False, open_screen=True):
         return dict(outcome)
 
     monkeypatch.setattr(event_host, "play_clip", play_clip)

@@ -278,23 +278,25 @@ def test_a_shut_window_with_the_robot_still_is_never_chased(monkeypatch, chase, 
     assert _stages(rows) == [] and provider._stall_wait is None
 
 
-def test_a_shut_window_with_the_robot_moving_gets_the_one_nudge(monkeypatch, chase, rows):  # noqa: F811
-    """A spoken "หยุด" may be owed (review 7 Nov): one empty "your turn", as before tonight."""
+def test_a_shut_window_with_the_robot_moving_is_never_chased_either(monkeypatch, chase, rows):  # noqa: F811
+    """Until 25 Nov a spoken "หยุด" was owed while she moved (review 7 Nov: one empty "your turn"). Since the owner's
+    "ไม่ฟังภาษาไทยกับคำว่าหยุด" the ceremony app's call honors no voice stop (app/robot_nav.py): the mic is deaf while
+    she moves too, and her silence is right -- nothing chased."""
     provider, rejoined = _provider(monkeypatch, [])
     ceremony_on(replies="cues")
     monkeypatch.setattr(event_host, "robot_moving", lambda: True)
-    assert event_host.cue_only_closed() and not event_host.mic_deaf()
+    assert event_host.cue_only_closed() and event_host.mic_deaf()
     seen = _spied(monkeypatch, provider)
     old = provider._session
     _guard(provider, "Emma, stop!")
-    assert _client_contents(old) == [{"turn_complete": True}]
-    assert seen == NOTHING_MORE and rejoined == [] and _stages(rows) == ["nudge"]
+    assert seen == NOTHING_MORE and old.calls == [] and rejoined == []
+    assert _stages(rows) == [] and provider._stall_wait is None
     assert provider.model == MODEL
 
 
 # ---- the belt behind step 1 ------------------------------------------------------------------------
 
-@pytest.mark.parametrize("window", ["open", "shut"])
+@pytest.mark.parametrize("window", ["open"])   # ("shut" was reached only with the robot moving -- not chased since 25 Nov)
 def test_a_later_step_reached_all_the_same_stops_whatever_the_window(monkeypatch, chase, rows, window):  # noqa: F811
     """`_stall_window_shut`, asked before every later step: step 1's probe said "no ceremony" (it
     failed, or the ceremony began while the chase slept) -- the rejoin must still not run, window

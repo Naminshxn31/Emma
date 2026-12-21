@@ -15,17 +15,33 @@
     "\\bindoor (?:swimming )?pools?\\b",
     "\\bpool\\b.{0,30}\\b(?:movies?|screen|cinema|indoors?|out of the sun|shade)\\b",
     "\\b(?:movies?|cinema)\\b.{0,20}\\bpool\\b",
-    "\\bcinema\\b"
+    "\\bcinema\\b",
+    "\\bswim\\w*\\b.{0,25}\\b(?:indoors?|inside|out of the sun|in the shade|when it rains|rain(?:s|y|ing)?|movies?|films?|cinema|screen)\\b",
+    "\\b(?:watch\\w*|see|seeing|enjoy\\w*) (?:a |the )?(?:movies?|films?)\\b.{0,25}\\bswim\\w*\\b",
+    "\\bpool\\b.{0,30}\\bfilms?\\b",
+    "\\b(?:is there|are there|do we have|do you have|have we got)\\b.{0,15}\\b(?:swimming )?pools?\\b.{0,35}\\b(?:movies?|films?|cinema|screens?|indoors?|inside|shade|out of the sun|sunlight)\\b",
+    "\\bpools?\\b.{0,20}\\b(?:under|below|beneath|underneath) (?:the )?(?:building|ground|lobby)\\b|\\b(?:basement|underground)\\b.{0,30}\\bpools?\\b|\\bpools?\\b.{0,30}\\b(?:basement|underground)\\b"
    ],
-   "not": []
+   "not": [
+    "\\bcinemas?\\b.{0,25}\\b(?:malls?|shopping|in town|downtown|in pattaya|nearby|near the project|close by|around here)\\b",
+    "\\b(?:malls?|shopping cent(?:er|re)s?)\\b.{0,25}\\bcinemas?\\b"
+   ]
   },
   "x_common_sphere_where": {
    "means": [
     "\\bcommon sphere\\b",
     "\\bmeeting rooms?\\b",
-    "\\bsound ?proof\\b"
+    "\\bsound ?proof\\b",
+    "\\bcommon (?:sphere|spheres|spear|spears|sfere|sphear)\\b",
+    "\\b(?:conference|board|function) ?(?:rooms?|halls?)\\b",
+    "\\b(?:where|place|room|space|somewhere|area|anywhere)\\b.{0,30}\\b(?:hold|have|host|organi[sz]e|arrange|run) (?:a |an |our |their |my |some )?(?:private |business |small |quiet |team |client )?meetings?\\b",
+    "\\b(?:rooms?|places?|spaces?|areas?|somewhere|halls?)\\b.{0,12}\\bfor (?:a |our |my |private |business |small |team |client )*meetings?\\b",
+    "\\bshared hall\\b",
+    "\\b(?:meet|meeting)\\w*\\b.{0,30}\\b(?:in private|privately|quietly|in quiet|without (?:noise|disturb\\w*))\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:after (?:this|the (?:ceremony|show|event|speech|presentation|launch))|right now|tonight|today)\\b"
+   ]
   },
   "x_coworking_where": {
    "means": [
@@ -33,10 +49,21 @@
     "\\b(?:work|working) (?:space|area|lounge|place)s?\\b",
     "\\bmeet (?:business |my |our )?clients?\\b",
     "\\b(?:place|somewhere|space) to work\\b",
-    "\\bwhere (?:can|do|could) (?:i|we|you|people|residents) work\\b(?! ?out)"
+    "\\bwhere (?:can|do|could) (?:i|we|you|people|residents) work\\b(?! ?out)",
+    "\\bwork(?:ing)? (?:remotely|from home|online|outside (?:my|the|our|your|their) (?:apartment|unit|room|home|condo))\\b",
+    "\\bremote (?:work\\w*|office)\\b|\\bdigital nomads?\\b|\\bfreelancers?\\b",
+    "\\bbusiness (?:cent(?:er|re)|lounge|corner|area)s?\\b",
+    "\\b(?:where|place|somewhere|space|lounge|area)\\b.{0,30}\\bmeet\\w*\\b.{0,20}\\b(?:business|clients?|partners?|contacts?)\\b",
+    "\\blounge\\b.{0,20}\\bwork\\b|\\bwork\\w* (?:from|in) (?:the|a) lounge\\b",
+    "\\b(?:space|place|area|room)s? for (?:working|work|remote work)\\b",
+    "\\bworkspaces?\\b|\\boffice (?:spaces?|areas?|lounges?)\\b",
+    "\\b(?:where|place|somewhere|space|lounge|area)\\b.{0,30}\\b(?:use|work on|open) (?:my |a |their |your |our )?laptops?\\b",
+    "\\b(?:where|somewhere|place|space|room|lounge)\\b.{0,30}\\b(?:take|bring|invite) (?:my |our |the )?(?:clients?|customers?|business partners?|business contacts?)\\b|\\b(?:take|bring|invite) (?:my |our |the )?(?:clients?|customers?|business partners?|business contacts?)\\b.{0,20}\\b(?:for (?:a )?(?:meeting|meetings|work|business)|to (?:meet|work|talk business|discuss))\\b",
+    "\\bco ?work (?:space|area|lounge|room|zone)s?\\b"
    ],
    "not": [
-    "\\bmeeting room\\b"
+    "\\bmeeting room\\b",
+    "\\b(?:in|inside) (?:my|the|our|your|their|a) (?:own )?(?:unit|room|apartment|condo|bedroom)\\b"
    ]
   },
   "x_developer": {
@@ -46,10 +73,21 @@
     "\\bempire group\\b",
     "\\bdeveloped by\\b",
     "\\bawards?\\b",
-    "\\bwho (?:built|develops?|developed|is building)\\b"
+    "\\bwho (?:built|develops?|developed|is building)\\b",
+    "\\bwho(?: is|'s| are)? (?:the )?(?:company |people |team )?behind (?:the |this |our )?(?:project|development|embassy|condo|building|it)\\b",
+    "\\bcompany (?:behind|that (?:built|builds|is building|developed|develops)|which (?:built|developed))\\b",
+    "\\b(?:what|which) company\\b.{0,30}\\b(?:build\\w*|built|develop\\w*|behind|construct\\w*|made)\\b",
+    "\\b(?:developer|empire group)\\b.{0,15}\\b(?:delivered|handed over)\\b|\\b(?:delivered|handed over)\\b.{0,25}\\b(?:developer|empire group)\\b",
+    "\\b(?:company|people|team|group)\\b.{0,10}\\bbehind (?:the |this |our )?(?:project|development|embassy|condo|building)\\b"
    ],
    "not": [
-    "\\b(?:projects|past|previous|before|executives?|ceo|runs)\\b"
+    "\\b(?:projects|past|previous|before|executives?|ceo|runs)\\b",
+    "\\b(?:stock (?:market|exchange)|listed|shares?|share price)\\b",
+    "\\b(?:software|web|app|game) developers?\\b",
+    "\\b(?:boss|bosses|president|chairman|owners? of|leaders?|leadership|in charge|management|manag(?:er|ers|ing|es)|running|top people|chief|founders?|directors?|haim)\\b",
+    "\\b(?:empire tower|hyde park|sunset boulevard|pattaya heights|park lane|paradise park|art on the hill|amazon residence|orient resort|embassy life|portfolio|track record)\\b|\\bwhat else\\b.{0,25}\\b(?:built|developed|done|build|develop|made)\\b",
+    "\\b(?:other|which) (?:\\w+ )?(?:buildings|condos|condominiums|developments)\\b",
+    "\\b(?:built|build|made|make|created|create|designed|programmed|developed|invented|manufactured) (?:you|emma|this robot|the robot|robots?)\\b|\\byour (?:makers?|creators?|manufacturers?|programmers?|designers?)\\b|\\byou or (?:the |your |our )?team\\b"
    ]
   },
   "x_developer_projects": {
@@ -58,10 +96,21 @@
     "\\b(?:built|developed|build|done)\\b.{0,30}\\b(?:before|already|in the past)\\b",
     "\\bwhich projects\\b.{0,30}\\b(?:built|developed|done)\\b",
     "\\b(?:16|sixteen) projects\\b",
-    "\\btrack record\\b"
+    "\\btrack record\\b",
+    "\\bhow many (?:\\w+ ){0,2}(?:projects|developments)\\b",
+    "\\b(?:other|which|what) (?:\\w+ )?(?:buildings|condos|condominiums|projects|developments|residences)\\b.{0,40}\\b(?:built|developed|build|develop|done|made|delivered)\\b",
+    "\\bprojects\\b.{0,30}\\b(?:delivered|built|developed|done)\\b",
+    "\\bportfolio\\b",
+    "\\b(?:empire tower|hyde park|sunset boulevard|pattaya heights|park lane|paradise park|art on the hill|amazon residence|city cent(?:er|re) residence|orient resort|embassy life)\\b",
+    "\\bwhat else\\b.{0,25}\\b(?:built|developed|done|build|develop|made)\\b",
+    "\\bprojects (?:by|from|of) (?:the )?(?:empire|developer|company)\\b",
+    "\\b(?:developer'?s?|company'?s?|empire(?: group)?'?s?|their|its) (?:\\w+ )?(?:projects|developments)\\b",
+    "\\bwhat (?:has|have|did) (?:empire(?: group)?|the developer|our developer|the company|they) (?:\\w+ )?(?:built|developed|done|build|develop|made|delivered)\\b"
    ],
    "not": [
-    "\\bdifferent\\b"
+    "\\bdifferent\\b",
+    "\\bworking on\\b|\\b(?:today|tonight|this (?:morning|afternoon|evening|week))\\b",
+    "\\bon (?:this|the) (?:land|site|plot)\\b|\\bbefore the project\\b"
    ]
   },
   "x_executives": {
@@ -69,46 +118,89 @@
     "\\bexecutives?\\b",
     "\\b(?:ceo|coo|cfo|chairman|founders?|directors?)\\b",
     "\\bwho (?:runs|leads|manages)\\b.{0,30}\\b(?:company|empire|group|it)\\b",
-    "\\bmanagement team of\\b"
+    "\\bmanagement team of\\b",
+    "\\b(?:boss|bosses|leadership|top management|senior management|board of directors|top people|leaders?|president)\\b.{0,25}\\b(?:company|empire|group|developer)\\b",
+    "\\b(?:the |our |empire group'?s |company'?s )?(?:top |senior |executive )?management team\\b",
+    "\\bgeneral manager\\b|\\bchief (?:executive|operating|financial)(?: officer)?\\b|\\bmanaging director\\b",
+    "\\bwho(?: is|'s| are| was)\\b.{0,20}\\b(?:haim|pudthachad|sucharitakul)\\b|\\b(?:haim|pudthachad|sucharitakul)\\b.{0,25}\\b(?:role|position|title|job|who)\\b|\\b(?:tell|know)\\b.{0,20}\\babout (?:khun |mr |mrs |ms )?(?:miki |mickey |micky |dor |moran )?(?:haim|pudthachad|sucharitakul)\\b",
+    "\\bin charge of\\b.{0,25}\\b(?:company|empire|group|developer)\\b",
+    "\\b(?:running|leading|managing|heading|runs|leads|manages|heads) (?:the )?(?:company|empire group|empire|group|developer)\\b",
+    "\\bwho (?:owns|runs|leads|manages|heads) (?:the )?(?:company|empire|group|developer)\\b",
+    "\\bmanagement (?:of|at) (?:the )?(?:company|empire(?: group)?|group|developer)\\b",
+    "\\bowners? of (?:the )?(?:company|empire(?: group)?|group|developer)\\b",
+    "\\b(?:role|position|title|job)\\b.{0,15}\\b(?:haim|pudthachad|sucharitakul)\\b"
    ],
    "not": [
-    "\\b(?:page|dashboard|screen)\\b"
+    "\\b(?:page|dashboard|screen)\\b",
+    "\\b(?:welcome|applause|big hand|hand for|round of)\\b",
+    "\\b(?:speak\\w*|speech|here today|here tonight|arriv\\w*|coming|on stage|talk to|meet)\\b",
+    "\\b(?:project management|property manag\\w*|juristic|sales manager|hotel)\\b",
+    "\\bsay hello\\b|\\bi'?m (?:khun |mr )?(?:miki|mickey|micky|dor|moran)\\b|\\bwho i am\\b",
+    "\\bwait(?:ing)? for\\b",
+    "\\bhelps? (?:the |our )?(?:project )?management team\\b",
+    "\\bmanagement team (?:use|uses|using|do with|does with) (?:this|it|that)\\b"
    ]
   },
   "x_facilities_basement": {
    "means": [
     "\\b(?:in|on|at|about) the (?:basement|underground)(?: (?:floor|level))?\\b",
     "\\b(?:basement|underground)\\b",
-    "\\b(?:the|a|any) spa\\b"
+    "\\b(?:the|a|any) spa\\b",
+    "\\b(?:lower|bottom|lowest) level\\b|\\bb1\\b",
+    "\\bbelow (?:ground|the ground|ground level|the lobby|the building)\\b",
+    "\\bwellness(?: (?:area|areas|zone|zones|centre|center|floor|level|facilit\\w+|spa))?\\b",
+    "\\bspa (?:facilit\\w+|area|areas|zone|treatments?|services?|rooms?)\\b",
+    "\\bdown below\\b"
    ],
    "not": [
-    "\\b(?:parking|park|car|aqua|mars|capsule)\\b"
+    "\\b(?:parking|park|car|aqua|mars|capsule)\\b",
+    "\\b(?:indoor (?:swimming )?pools?|cinema|ice (?:bath|plunge|room|pool)s?|cold plunge|saunas?|steam rooms?|hydro\\w*|journey|salt|swing|crystal|himalayan)\\b",
+    "\\b(?:trains?|metro|subway|mrt|bts|tube|stations?)\\b",
+    "\\b(?:flood\\w*|leak\\w*|storage)\\b",
+    "\\b(?:pools?|waterways?|tunnels?|galaxy)\\b"
    ]
   },
   "x_facilities_ground": {
    "means": [
     "\\b(?:on|at|about) the (?:ground|first|entrance|lobby) (?:floor|level)\\b",
     "\\b(?:ground|entrance) (?:floor|level)\\b",
-    "\\bfloor g\\b"
+    "\\bfloor g\\b",
+    "\\b(?:level|floor) g\\b|\\bg (?:floor|level)\\b|\\bstreet level\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:gym|gymnasium|fitness|biogenesis|bio genesis|spinning|cycling|pilates|bungee|yoga|junior world|kids'? (?:room|club|zone)|playground|play ?room)\\b",
+    "\\blobby\\b(?! (?:floor|level))",
+    "\\b(?:units?|apartments?|condos?|shops?|retail|commercial|stores?|parking)\\b|\\b(?:i|we|they|you) (?:live|lived|stay)\\b|\\blive on\\b",
+    "\\bhow (?:high|tall)\\b|\\bheight\\b|\\bceiling\\b"
+   ]
   },
   "x_facilities_level3": {
    "means": [
     "\\b(?:on|at|about) (?:the )?(?:third|3rd) floor\\b",
     "\\b(?:on |at |about )?(?:level|floor) (?:3|three)\\b",
-    "\\b(?:third|3rd) floor\\b"
+    "\\b(?:third|3rd) floor\\b",
+    "\\b(?:third|3rd) level\\b",
+    "\\b(?:is there|are there|do we have|do you have|any) (?:a |any )?lounges?\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:sky (?:swimming )?pool|glass (?:floor|bottom)|common sphere|meeting rooms?|co ?working|social (?:lounge|club)|bar|shared hall|conference)\\b",
+    "\\b(?:units?|apartments?|condos?|bedrooms?|studios?)\\b|\\b(?:i|we|they|you) (?:live|lived|stay)\\b|\\blive on\\b",
+    "\\bhow (?:high|tall)\\b|\\bheight\\b"
+   ]
   },
   "x_fitness_where": {
    "means": [
     "\\b(?:the |a |our |your )?(?:gym|gymnasium|fitness(?: (?:centre|center|room|area))?|biogenesis)\\b",
     "\\b(?:work ?out|working out|exercise|exercising|treadmills?|dumb ?bells?)\\b",
-    "\\bbio genesis\\b"
+    "\\bbio genesis\\b",
+    "\\bbody (?:analysis|analy[sz]er|composition|scan\\w*)\\b",
+    "\\bkeep(?:ing)? fit\\b",
+    "\\b(?:weight training|free weights|lift(?:ing)? weights|cardio|personal trainers?|fitness equipment|gym equipment|exercise (?:machines?|equipment|plans?|programmes?|programs?))\\b"
    ],
    "not": [
-    "\\b(?:pilates|spinning|cycling|yoga|bungee)\\b"
+    "\\b(?:pilates|spinning|cycling|yoga|bungee)\\b",
+    "\\bwork(?:s|ed)? out (?:the|how|what|if|whether|which|who|why|when)\\b",
+    "\\b(?:do|did) you (?:\\w+ )?(?:keep fit|work out|exercise|train)\\b|\\bhow do you keep(?:ing)? fit\\b"
    ]
   },
   "x_for_families": {
@@ -117,61 +209,118 @@
     "\\b(?:something|anything|places?|area|what|facilit\\w+|activit\\w+)\\b.{0,40}\\bfor (?:the )?(?:kids?|children|families|little ones)\\b",
     "\\bgood for (?:the )?(?:kids?|children|families)\\b",
     "\\b(?:family|kid|child) friendly\\b",
-    "\\bkids?'? pool\\b"
+    "\\bkids?'? pool\\b",
+    "\\bpools? for (?:the )?(?:kids?|children|little ones|toddlers)\\b",
+    "\\b(?:kids?|children|child|little ones)\\b.{0,40}\\bfor them\\b",
+    "\\b(?:suitable|great|ideal|perfect|nice|fun|safe|good|right) (?:place )?for (?:the )?(?:kids?|children|families|little ones)\\b(?: with (?:young )?(?:kids|children))?",
+    "^(?:(?:and|so|ok|okay|now|then|what about|how about) )*for (?:the )?(?:kids?|children|families|little ones)$",
+    "^(?:(?:and|so|ok|okay|now|then|thank you|thanks) )*(?:what|how) about (?:the |our )?(?:kids?|children|little ones|families)$",
+    "\\bareas?\\b.{0,40}\\bfor (?:the )?(?:kids?|children|families|little ones)\\b"
    ],
    "not": [
-    "\\b(?:looking for|recommend|suggest|room for my|schools?|junior world|playground|kids? room|kids? club|customer)\\b"
+    "\\b(?:looking for|recommend|suggest|room for my|schools?|junior world|playground|kids? room|kids? club|customer)\\b",
+    "\\b(?:space station|ball ?pits?|play ?rooms?|game rooms?)\\b",
+    "\\b(?:to wait|while (?:we|they|you) wait|right now|is this (?:a |the )?(?:good |safe |nice |right )?(?:place|area|spot|room))\\b|\\bthe lobby\\b"
    ]
   },
   "x_hydro_capsule_where": {
    "means": [
     "\\bhydro ?therapy(?: capsules?)?\\b",
     "\\b(?:spa|hydro\\w*|water) capsules?\\b",
-    "\\bcapsules?\\b"
+    "\\bcapsules?\\b",
+    "\\bskin (?:spa|care|treatments?)\\b",
+    "\\bcapsu(?:al|el|als|els)\\b",
+    "\\b(?:hydra|hidro) ?therap\\w*\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:time capsule|coffee|vitamins?|pills?|medicine|tablets?)\\b"
+   ]
   },
   "x_ice_bath_where": {
    "means": [
     "\\bice (?:bath|plunge|room|pool)s?\\b",
-    "\\b(?:cold|ice) (?:plunge|bath|water)\\b"
+    "\\b(?:cold|ice) (?:plunge|bath|water)\\b",
+    "\\bice bat\\b",
+    "\\b(?:cold|icy|ice) (?:soak|dip|tubs?|therapy|immersion)\\b",
+    "\\bcryo\\w*\\b",
+    "\\b(?:sore|aching|tired) muscles?\\b|\\bmuscle (?:recovery|pain|soreness)\\b|\\b(?:where|somewhere|place|residents?|owners?|people|we|i)\\b.{0,30}\\brecover\\w*\\b.{0,25}\\b(?:workout|exercise|training|gym)\\b",
+    "\\b(?:is there|are there|do we have|do you have|any)\\b.{0,12}\\bice (?:bath|plunge|room|pool)s?\\b",
+    "\\bice (?:bath|plunge|room|pool)s?\\b.{0,30}\\b(?:saunas?|steam)\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:drink\\w*|bottles?|glass of|tap|shower|fridge|cold water in)\\b|\\bin the (?:room|unit|apartment)\\b"
+   ]
   },
   "x_journey_future_where": {
    "means": [
     "\\bjourney to (?:the )?future\\b",
-    "\\bwalk ?way\\b"
+    "\\bwalk ?way\\b",
+    "\\b(?:corridor|hallway|passage(?:way)?|walk ?way|path(?:way)?)\\b.{0,25}\\blobby\\b",
+    "\\blobby\\b.{0,25}\\b(?:corridor|hallway|passage(?:way)?|walk ?way)\\b",
+    "\\bindoor gardens?\\b|\\b(?:futuristic|future|future world) gardens?\\b|\\bgardens? (?:of|from) the future\\b",
+    "\\b(?:starry|star) ceiling\\b|\\bceiling (?:of|with) (?:twinkling )?stars\\b|\\bstars? on the ceiling\\b",
+    "\\bjourney to (?:the )?(?:feature|features|futur|futures)\\b",
+    "\\bfrom the lobby to (?:the )?(?:facilit\\w+|residences?|amenit\\w+|units?|rooms?|pool|gym)\\b",
+    "\\bwalk ?ways?\\b.{0,25}\\b(?:facilit\\w+|residences?|amenit\\w+|lobby)\\b",
+    "\\b(?:corridor|hallway|passage\\w*|walk ?way)\\b.{0,25}\\b(?:glass wall|curved glass|garden|stars?)\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:beach|sea|road|street|mall|station|outside|covered|rain\\w*)\\b"
+   ]
   },
   "x_journey_mars_where": {
    "means": [
     "\\bjourney to mars\\b",
-    "\\bmars\\b"
+    "\\bmars\\b",
+    "\\b(?:galaxy|space|space themed|cosmic) (?:tunnels?|waterways?|river)\\b",
+    "\\b(?:galaxy|space themed)\\b.{0,15}\\b(?:tunnels?|waterways?)\\b",
+    "\\btunnels?\\b.{0,20}\\b(?:pool|water|swim\\w*)\\b|\\b(?:pool|water|swim\\w*)\\b.{0,20}\\btunnels?\\b",
+    "\\bjourney (?:to|two|too) (?:mars|mass|marz|maas|march)\\b",
+    "\\b(?:feel|feels|feeling) like (?:i'm|i am|you're|you are|we're|we are|being) in (?:outer )?space\\b|\\bdrift\\w* (?:into|in) space\\b"
    ],
    "not": []
   },
   "x_kids_room_where": {
    "means": [
     "\\bjunior world\\b",
-    "\\b(?:kids?|kid's|children'?s?)'? (?:room|club|zone)\\b"
+    "\\b(?:kids?|kid's|children'?s?)'? (?:room|club|zone)\\b",
+    "\\bball ?pits?\\b",
+    "\\bplay ?rooms?\\b",
+    "\\bspace station\\b",
+    "\\bspace station\\b.{0,25}\\b(?:kids?|children|little ones)\\b",
+    "\\bindoor play (?:areas?|rooms?|zones?|spaces?)(?: for (?:the )?(?:kids?|children|little ones))?\\b",
+    "\\bjunior (?:word|words|worlds|wold)\\b",
+    "\\bgame (?:rooms?|walls?|zones?)(?: for (?:the )?(?:kids?|children|little ones))?\\b",
+    "\\b(?:kids?|children|little ones)\\b.{0,15}\\bplay\\w*\\b.{0,10}\\b(?:indoors?|inside)\\b"
    ],
    "not": []
   },
   "x_lagoon_islands": {
    "means": [
-    "\\bislands?\\b"
+    "\\bislands?\\b",
+    "\\bjacuzzis?\\b|\\bhot tubs?\\b|\\bwhirlpools?\\b",
+    "\\bsunken (?:seating|seats?|lounge|sofas?|area)\\b",
+    "\\b(?:seats?|seating|sit|sitting)\\b.{0,25}\\b(?:in|on) (?:the )?(?:middle of the )?(?:water|lagoon)\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:koh|ko|larn|lan|sak|phi phi|phuket|samui|boats?|ferry|ferries|pier|speedboat|kitchen|beach|stage)\\b",
+    "\\b(?:from pattaya|near pattaya|in thailand|off the coast|in the sea|island hopping|day trip)\\b"
+   ]
   },
   "x_lobby_where": {
    "means": [
     "\\b(?:the|our|your|about) lobby\\b",
-    "\\blobby\\b.{0,20}\\b(?:like|big|size|ceiling|design\\w*|look)\\b"
+    "\\blobby\\b.{0,20}\\b(?:like|big|size|ceiling|design\\w*|look)\\b",
+    "\\breception (?:area|hall|counter|desk|lounge)s?\\b",
+    "\\bentrance (?:hall|lobby|area|way)\\b",
+    "\\b(?:the|our|your|about) lobb(?:ie|i|ies)\\b",
+    "\\bdrop ?off (?:area|point|court|zone|lane)s?\\b",
+    "\\bentrance\\b.{0,30}\\blooks? like\\b"
    ],
    "not": [
-    "\\b(?:lights?|curtains?|turn|switch|open|floor|level|lamps?|bright|dark|wi ?fi|internet|air con\\w*|cold|hot|music|noise|people|show you)\\b"
+    "\\b(?:lights?|curtains?|turn|switch|open|floor|level|lamps?|bright|dark|wi ?fi|internet|air con\\w*|cold|hot|music|noise|people|show you)\\b",
+    "\\b(?:corridor|hallway|passage\\w*|walk ?way)\\b",
+    "\\bbrighten\\w*\\b|\\b(?:good|safe|nice|right) place for\\b"
    ]
   },
   "x_nearby_7eleven": {
@@ -180,9 +329,19 @@
     "\\bconvenience stores?\\b",
     "\\b(?:petrol|gas) stations?\\b",
     "\\b(?:mini|family) ?marts?\\b",
-    "\\bbuy (?:groceries|water|snacks)\\b"
+    "\\bbuy (?:groceries|water|snacks)\\b",
+    "\\b(?:7|seven) ?(?:11|eleven)\\b|\\b711\\b",
+    "\\b(?:get|grab|pick up|find|buy)\\b.{0,12}\\b(?:groceries|snacks|daily (?:needs|necessities|essentials)|essentials)\\b(?!.{0,20}\\b(?:at the back|over there|on the tables?|in the lobby|here today|right now)\\b)",
+    "\\bdaily (?:needs|necessities|essentials|groceries)\\b",
+    "\\b(?:grocery|corner|convenience) (?:stores?|shops?)\\b",
+    "\\b(?:fuel|ptt|petrol|gas) (?:stations?|pumps?)\\b|\\bptt\\b",
+    "\\bfill (?:up (?:the |my |our |your )?(?:car|tank|petrol|gas|fuel)|up with (?:petrol|gas|fuel)|my car|the car|the tank)\\b|\\bwhere\\b.{0,25}\\bfill up\\b(?! (?:their|our|your|the|my) (?:glass|glasses|plates?|cups?))",
+    "\\b(?:nearest|closest) (?:shop|store)s?\\b"
    ],
-   "not": []
+   "not": [
+    "\\bi (?:bought|went|got|visited|was)\\b",
+    "\\b(?:glass|glasses|toast)\\b"
+   ]
   },
   "x_nearby_attractions": {
    "means": [
@@ -193,18 +352,40 @@
     "\\bsee around here\\b",
     "\\bplaces of interest\\b",
     "\\binteresting places\\b",
-    "\\bwhere can (?:tourists?|visitors?|guests?|we|i|people) (?:visit|travel)\\b"
+    "\\bwhere can (?:tourists?|visitors?|guests?|we|i|people) (?:visit|travel)\\b",
+    "\\bwhat (?:can|do|could|should|must) (?:tourists?|visitors?|we|i|people|guests|they) (?:do|see|visit)\\b.{0,30}\\b(?:around (?:here|the project|the area|the neighbou?rhood|pattaya|jomtien|embassy world|us)|nearby|near (?:here|the project|embassy world|us|by)|close (?:by|to (?:the project|here|us|embassy world))|in pattaya|in the area|in jomtien|in the neighbou?rhood)\\b",
+    "\\b(?:things|what|anything|something)(?: is there)? to do\\b.{0,25}\\b(?:around (?:here|the project|the area|the neighbou?rhood|pattaya|jomtien|embassy world|us)|nearby|near (?:here|the project|embassy world|us|by)|close (?:by|to (?:the project|here|us|embassy world))|in pattaya|in the area|in jomtien|in the neighbou?rhood)\\b",
+    "\\bplaces?\\b.{0,12}\\b(?:can|could|should|to) (?:we |i |you |tourists |visitors |they )?(?:visit|see|go)\\b",
+    "\\blandmarks?\\b",
+    "\\b(?:famous|popular|best|top|must see|well known|nice|beautiful) (?:places|spots|sights|destinations)\\b(?! (?:in|of|around) (?:the world|bangkok|thailand|asia|europe|japan|china))",
+    "\\b(?:anything|something|what)(?: is there)? to (?:see|visit|do)\\b.{0,20}\\b(?:around (?:here|the project|the area|the neighbou?rhood|pattaya|jomtien|embassy world|us)|nearby|near (?:here|the project|embassy world|us|by)|close (?:by|to (?:the project|here|us|embassy world))|in pattaya|in the area|in jomtien|in the neighbou?rhood)\\b"
    ],
-   "not": []
+   "not": [
+    "\\battractions? (?:of|in) (?:the|our|this) (?:project|building|condo|development|embassy)\\b|\\bmain attraction\\b",
+    "\\bi (?:visited|went|saw|was)\\b|\\byesterday\\b|\\blast (?:week|month|year)\\b",
+    "\\b(?:eat|eating|food|restaurants?|dine|dining|shopping|malls?)\\b",
+    "\\b(?:can|do|did) you see\\b",
+    "\\bbangkok\\b|\\bin the world\\b"
+   ]
   },
   "x_nearby_hospitals": {
    "means": [
     "\\bhospitals?\\b",
     "\\bclinics?\\b",
     "\\b(?:see|find) a doctor\\b",
-    "\\bmedical (?:care|centre|center|services?)\\b"
+    "\\bmedical (?:care|centre|center|services?)\\b",
+    "\\b(?:how far|how close|how near|how long|distance|far from|close to)\\b.{0,30}\\b(?:hospit(?:al|als|ol|ols)|clinics?)\\b",
+    "\\bbangkok hospital(?: pattaya)?\\b",
+    "\\b(?:if|when|in case|where)\\b.{0,25}\\b(?:get|gets|getting|am|is|are|feel|feels|fall|falls|become|becomes)\\b (?:sick|ill|unwell|injured|hurt)\\b",
+    "\\b(?:a|any|the nearest|the closest|the) doctors?\\b.{0,20}\\b(?:near|nearby|close|around)\\b|\\bdoctors? (?:near|nearby|close)\\b",
+    "\\bhealth ?care\\b|\\bmedical (?:facilit\\w+|help|emergenc\\w+)\\b",
+    "\\bemergency (?:care|room|services?|department|treatment)\\b",
+    "\\bhospit(?:ol|ols|el|els)\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:vet|vets|veterinary|animal|pets?|dogs?|cats?|beauty|aesthetic|cosmetic)\\b",
+    "\\b(?:do|can|could|will|would|did) (?:you|robots?)\\b.{0,10}\\b(?:get|feel|fall|become)\\b"
+   ]
   },
   "x_nearby_restaurants": {
    "means": [
@@ -213,131 +394,265 @@
     "\\bcoffee shops?\\b",
     "\\b(?:where|somewhere|place|places)\\b.{0,25}\\b(?:eat|eating|dine|dining|have dinner|have lunch)\\b",
     "\\bsea ?food\\b",
-    "\\bfood (?:around|near|nearby)\\b"
+    "\\bfood (?:around|near|nearby)\\b",
+    "\\b(?:where|somewhere|place)\\b.{0,25}\\b(?:get|grab|have) (?:a |some )?coffee\\b|\\b(?:get|grab|have) (?:a |some )?coffee\\b.{0,25}\\b(?:around (?:here|the project|the area|the neighbou?rhood|pattaya|jomtien|embassy world|us)|nearby|near (?:here|the project|embassy world|us|by)|close (?:by|to (?:the project|here|us|embassy world))|in pattaya|in the area|in jomtien|in the neighbou?rhood)\\b",
+    "\\b(?:anywhere|any place|good places?|somewhere nice)\\b.{0,25}\\b(?:eat|eating|dine|dining)\\b",
+    "\\bfood\\b.{0,20}\\b(?:around (?:here|the project|the area|the neighbou?rhood|pattaya|jomtien|embassy world|us)|nearby|near (?:here|the project|embassy world|us|by)|close (?:by|to (?:the project|here|us|embassy world))|in pattaya|in the area|in jomtien|in the neighbou?rhood)\\b",
+    "\\bbuffets?\\b.{0,30}\\b(?:near|nearby|around (?:here|the project)|close (?:by|to)|in pattaya|in jomtien|restaurants?)\\b|\\b(?:near|nearby|nearest|closest|seafood)\\b.{0,30}\\bbuffets?\\b",
+    "\\bwhere\\b.{0,30}\\b(?:go|out) for (?:lunch|dinner|breakfast|brunch|a meal|food)\\b",
+    "\\b(?:lunch|dinner|breakfast|brunch)\\b.{0,20}\\b(?:around (?:here|the project|the area|the neighbou?rhood|pattaya|jomtien|embassy world|us)|nearby|near (?:here|the project|embassy world|us|by)|close (?:by|to (?:the project|here|us|embassy world))|in pattaya|in the area|in jomtien|in the neighbou?rhood)\\b",
+    "\\brest[ao]u?r[ae]u?nts?\\b",
+    "\\bto eat\\b.{0,20}\\b(?:(?:around (?:here|the project|the area|the neighbou?rhood|pattaya|jomtien|embassy world|us)|nearby|near (?:here|the project|embassy world|us|by)|close (?:by|to (?:the project|here|us|embassy world))|in pattaya|in the area|in jomtien|in the neighbou?rhood)|here)\\b",
+    "\\b(?:closest|nearest) (?:place|spot) to eat\\b"
    ],
    "not": [
     "\\b(?:in|inside) the (?:building|project)\\b",
-    "\\b(?:bangkok|in town|downtown|chiang mai|phuket)\\b"
+    "\\b(?:bangkok|in town|downtown|chiang mai|phuket)\\b",
+    "\\b(?:around|by|at|near|beside|next to|in) the (?:pool|lobby|lounge|bar|gym|lagoon|garden)\\b",
+    "\\bright now\\b|\\b(?:get|grab|have) (?:a |some )?coffee\\b.{0,20}\\bafter (?:this|the (?:show|ceremony|event|speech|presentation|launch|opening|preview))\\b"
    ]
   },
   "x_nearby_schools": {
    "means": [
     "\\b(?:international )?schools?\\b",
-    "\\b(?:rugby|regents?)\\b"
+    "\\b(?:rugby|regents?)\\b",
+    "\\b(?:kindergartens?|nurser(?:y|ies) schools?|pre ?schools?)\\b",
+    "\\b(?:st|saint) andrews?\\b",
+    "\\btara (?:pattana|patana|pattna)\\b",
+    "\\bmool ?tri ?pak(?:dee|di|dy)\\b"
    ],
    "not": [
     "\\bwhich school did\\b",
     "\\bswimming school\\b",
-    "\\b(?:did|do) you\\b"
+    "\\b(?:did|do) you\\b",
+    "\\bbangkok\\b",
+    "\\bschool (?:holidays?|terms?|year|uniforms?|fees?|bus(?:es)?|run|days?)\\b"
    ]
   },
   "x_park_green": {
    "means": [
     "\\b(?:the|a|any|next to a|near a|public) park\\b",
     "\\bgreen (?:spaces?|areas?)\\b",
-    "\\b(?:trees?|gardens?|landscap\\w+)\\b"
+    "\\b(?:trees?|gardens?|landscap\\w+)\\b",
+    "\\bparks\\b",
+    "\\bnong ?(?:phrong|prong|phong|pong|prang)\\b",
+    "\\b(?:jogging|go jogging|go for a jog|for a (?:run|jog)|(?:running|jogging|walking) (?:paths?|tracks?|trails?))\\b",
+    "\\blakes?\\b",
+    "\\bgreenery\\b",
+    "\\b(?:close|near|next) to nature\\b|\\bnature (?:around|nearby|near)\\b",
+    "\\blawns?\\b",
+    "\\b(?:plants|shrubs|planting)\\b",
+    "\\bparks? (?:nearby|near here|close by|around here)\\b",
+    "\\bsun ?loungers?\\b",
+    "\\b(?:anywhere|somewhere|something|places?) green\\b",
+    "\\bwhere (?:can|could|do|should) (?:i|we|you|people|residents|guests) (?:go )?(?:jog|jogging|go for a (?:run|jog|walk))\\b"
    ],
    "not": [
-    "\\b(?:car|cars|parking|water park|theme park|where can (?:i|we) park)\\b"
+    "\\b(?:car|cars|parking|water park|theme park|where can (?:i|we) park)\\b",
+    "\\b(?:theme|water|amusement|car|safari|national|dog|skate|industrial|business) parks?\\b",
+    "\\bpower plants?\\b",
+    "\\b(?:can|could|do|should|to|may) (?:i |we |you |guests |they |people )?park\\b"
    ]
   },
   "x_pilates_where": {
    "means": [
     "\\bpilates(?: (?:studio|room|class))?\\b",
-    "\\breformers?\\b"
+    "\\breformers?\\b",
+    "\\bpi ?lates?(?: (?:studio|room|class(?:es)?|machines?))?\\b",
+    "\\bpi ?lates?(?: (?:studio|room|class))?\\b.{0,30}\\b(?:ground|first|entrance|lobby) (?:floor|level)\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:you|she) (?:do|practi[sc]e|teach|like|love|enjoy|doing|teaching)\\b.{0,10}\\bpi ?lates?\\b",
+    "\\bpi ?lates? (?:is|are|was|were) (?:so |very |really )?(?:good|great|healthy|fun|amazing|popular|wonderful|nice|hard|easy)\\b",
+    "\\b(?:i|we|he|she|they|my \\w+) (?:did|tried|went to|had|have done|attended|took|used to do)\\b.{0,15}\\bpi ?lates?\\b",
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b"
+   ]
   },
   "x_playground_where": {
    "means": [
-    "\\b(?:outdoor )?play ?grounds?\\b"
+    "\\b(?:outdoor )?play ?grounds?\\b",
+    "\\b(?:outdoor )?play (?:area|zone|space)s?\\b",
+    "\\bslides? (?:and|or) (?:a )?swings?\\b|\\bswings? (?:and|or) (?:a )?slides?\\b",
+    "\\btrampolines?\\b",
+    "\\bswings\\b",
+    "\\bsplash (?:pond|pad|park|zone|area|pool)s?\\b",
+    "\\bjungle gyms?\\b|\\bclimbing (?:frames?|structures?)\\b",
+    "\\b(?:kids?|children|little ones) (?:can |could |to |do )?play (?:outside|outdoors)\\b",
+    "\\bplay ?grounds?\\b.{0,40}\\b(?:junior world|kid'?s? pool)\\b",
+    "\\bslides? for (?:the )?(?:kids?|children|little ones)\\b"
    ],
-   "not": []
+   "not": [
+    "\\bindoor play\\b|\\bplay\\w* indoors\\b",
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b"
+   ]
   },
   "x_pools_all": {
    "means": [
     "\\b(?:how many|what|which|all|all the|all of the|tell us about the|about the|about our|any other) (?:\\w+ )?pools\\b",
-    "\\b(?:swimming )?pools\\b"
+    "\\b(?:swimming )?pools\\b",
+    "\\bwhere (?:can|could|do|should) (?:our |the )?(?:i|we|you|people|residents|guests|they|kids|children|families) (?:go )?swim(?:ming)?\\b",
+    "\\b(?:can|could) (?:i|we|residents|guests|people) (?:go )?swim(?:ming)?\\b",
+    "\\bwater lagoon\\b|\\blagoon pool\\b",
+    "\\bmain (?:swimming )?pool\\b"
    ],
    "not": [
-    "\\b(?:deep|depth|indoor|sky|private)\\b"
+    "\\b(?:deep|depth|indoor|sky|private)\\b",
+    "\\bislands?\\b",
+    "\\bpool (?:tables?|cues?|games?|party|parties|halls?)\\b|\\bcar ?pool\\w*\\b",
+    "\\b(?:does|do) (?:pattaya|thailand|bangkok)\\b|\\bin (?:pattaya|thailand|bangkok)\\b",
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b",
+    "\\bindoors\\b",
+    "\\bswim\\w*\\b.{0,40}\\b(?:today|tonight|tomorrow|later|right now|after the \\w+|this (?:evening|afternoon|weekend))\\b",
+    "\\bswim\\w*\\b.{0,25}\\b(?:sea|beach|ocean)\\b|\\b(?:sea|beach|ocean)\\b.{0,25}\\bswim\\w*\\b"
    ]
   },
   "x_salt_sauna_where": {
    "means": [
     "\\b(?:himalayan|salt) (?:salt )?(?:sauna|room)\\b",
-    "\\bhimalayan\\b"
+    "\\bhimalayan\\b",
+    "\\bhimalayan? salt\\b|\\bhimalayas?\\b",
+    "\\bsalt (?:stone |wall |brick |block )?(?:saunas?|rooms?|caves?|therapy|walls?)\\b",
+    "\\bsaunas?\\b.{0,25}\\bsalt\\b|\\bsalt\\b.{0,25}\\bsaunas?\\b",
+    "\\b(?:himalayan |salt )(?:salt )?(?:saunas?|rooms?)\\b.{0,30}\\b(?:basement|underground|lift)\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b"
+   ]
   },
   "x_saunas_where": {
    "means": [
     "\\b(?:the |a |any |what |which )?(?:saunas?|steam rooms?)\\b",
-    "\\b(?:sonars?|sonas?|sannas?|sawnas?)\\b"
+    "\\b(?:sonars?|sonas?|sannas?|sawnas?)\\b",
+    "\\b(?:is there|are there|do we have|do you have|have we got) (?:a |an |any )?(?:saunas?|steam rooms?)\\b",
+    "\\bsaunas?\\b(?: (?:room|rooms|area))?.{0,30}\\b(?:basement|underground|building a)\\b",
+    "\\bsaunas?\\b.{0,25}\\bice bath\\b|\\bice bath\\b.{0,25}\\bsaunas?\\b",
+    "\\b(?:use|try|take|have|enjoy) (?:a |the )?(?:saunas?|steam rooms?)\\b"
    ],
    "not": [
-    "\\b(?:salt|swing|floating|himalayan|crystal)\\b"
+    "\\b(?:salt|swing|floating|himalayan|crystal)\\b",
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b",
+    "\\b(?:how hot|temperature|degrees)\\b",
+    "\\b(?:pay|paid|paying|charged?)\\b|\\b(?:is|are) (?:it|they|the \\w+(?: \\w+)?) free\\b|\\bfor free\\b|\\bfree (?:of charge|for residents|to use)\\b",
+    "\\bsonar ?(?:sensors?|technolog\\w*|systems?|waves?)\\b|\\b(?:use|uses|using) sonars?\\b"
    ]
   },
   "x_site_area": {
    "means": [
     "\\b(?:how (?:big|large)|size|area)\\b.{0,30}\\b(?:land|plot|site)\\b",
     "\\b(?:land|plot|site)\\b.{0,20}\\b(?:size|area|big|large)\\b",
-    "\\b(?:how many )?rai\\b"
+    "\\b(?:how many )?rai\\b",
+    "\\bhow (?:big|large) is (?:the |our |this )?(?:whole |entire |overall )?(?:project|development|embassy world|property|compound)\\b",
+    "\\bsquare (?:metres|meters|metre|meter)\\b.{0,25}\\b(?:land|plot|site|project|development|property)\\b",
+    "\\bhow much land\\b",
+    "\\bhow much (?:space|ground|area) (?:does|do|is) (?:the |our |this )?(?:project|development|site|property)\\b",
+    "\\b(?:project|development|site|property) (?:cover|covers|occupy|occupies|sit on|sits on|take up|takes up|span|spans)\\b",
+    "\\b(?:largest|biggest) (?:plot|piece of land|site|land)\\b|\\b(?:plot|land|site)\\b.{0,20}\\b(?:largest|biggest)\\b",
+    "\\b(?:acres?|acreage|hectares?)\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:units?|apartments?)\\b"
+   ]
   },
   "x_sky_pool_where": {
    "means": [
     "\\bsky (?:swimming )?pool\\b",
     "\\bpool\\b.{0,25}\\bglass\\b",
     "\\bglass (?:floor|bottom)\\w*\\b.{0,15}\\bpool\\b",
-    "\\bglass (?:swimming )?pool\\b"
+    "\\bglass (?:swimming )?pool\\b",
+    "\\bsky(?:pe)? ?pool\\b",
+    "\\bsky(?:pe)? ?(?:swimming )?pool\\b.{0,30}\\b(?:(?:level|floor) (?:3|three)|(?:third|3rd) (?:floor|level))\\b",
+    "\\b(?:is there |do we have |have we got )?(?:a |an )?(?:swimming )?pool\\b.{0,15}\\b(?:upstairs|up high|in the sky|high up)\\b",
+    "\\bpool\\b.{0,40}\\bglass[ -]?(?:floor|bottom)\\w*\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:deep|depth)\\b",
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b"
+   ]
   },
   "x_social_lounge_where": {
    "means": [
     "\\bsocial (?:lounge|club)\\b",
     "\\brobots?\\b.{0,25}\\b(?:drinks?|serve|serves|serving|bar)\\b",
-    "\\b(?:the|a|any) bar\\b"
+    "\\b(?:the|a|any) bar\\b",
+    "\\bsocial (?:lounge|club)\\b.{0,30}\\b(?:(?:level|floor) (?:3|three)|(?:third|3rd) (?:floor|level))\\b",
+    "\\bwhere\\b.{0,40}\\b(?:drinks?|cocktails?|mocktails?)\\b(?=.{0,40}\\b(?:project|residents?|owners?|building|embassy|condo|lounge|here)\\b)|\\bwhere (?:can|do|could|will) (?:residents?|owners?|people living here)\\b.{0,30}\\b(?:drinks?|cocktails?|mocktails?)\\b",
+    "\\b(?:place|somewhere|room|space|area)\\b.{0,25}\\b(?:hang out|sociali[sz]e|get together|meet (?:friends|neighbou?rs|people|other residents))\\b",
+    "\\b(?:where|somewhere|place|space|room|lounge)\\b.{0,30}\\bmeet (?:their |my |our |your |other )?(?:friends|neighbou?rs)\\b",
+    "\\bwhere\\b.{0,25}\\b(?:get together|hang out|sociali[sz]e)\\b",
+    "\\blounges?\\b.{0,20}\\brobots?\\b|\\brobots?\\b.{0,20}\\blounges?\\b",
+    "\\bhumanoid robots?\\b.{0,30}\\b(?:drinks?|serve\\w*|bar|lounge|cocktails?|bartend\\w*)\\b|\\brobot (?:bartenders?|baristas?|waiters?|bar)\\b|\\b(?:bartender|barista) robots?\\b",
+    "\\brobots?\\b.{0,25}\\b(?:cocktails?|coffee|mocktails?|beverages?|bartend\\w*|make drinks)\\b",
+    "\\b(?:cafe|cafes|coffee shops?)\\b.{0,25}\\b(?:in|inside|within) (?:the |our )?(?:project|building|development|condo)\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:co ?working|work|working|meeting|meetings)\\b",
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b",
+    "\\b(?:after (?:this|the (?:ceremony|show|event|speech|presentation|launch))|right now|for a toast|the press|the media|next door)\\b"
+   ]
   },
   "x_spinning_class_where": {
    "means": [
     "\\bgames? on the bikes\\b",
     "\\bspinning(?: (?:class|room|studio))?\\b",
     "\\b(?:cycling|bike|bikes|bicycle) (?:studio|room|class)\\b",
-    "\\bhow many bikes\\b"
+    "\\bhow many bikes\\b",
+    "\\b(?:exercise|stationary|indoor|spin|spinning|fitness) (?:bikes?|bicycles?|cycles|cycling)\\b",
+    "\\bspin (?:class|classes|studio|room|bikes?|cycling)\\b",
+    "\\b(?:ride|riding|cycle|cycling)\\b.{0,20}\\b(?:indoors?|inside)\\b",
+    "\\bbikes?\\b.{0,30}\\b(?:screens?|led|games?|scenery)\\b|\\b(?:screens?|games?)\\b.{0,20}\\b(?:bikes?|cycling)\\b",
+    "\\bgames?\\b.{0,20}\\bcycling\\b|\\bcycling\\b.{0,20}\\bgames?\\b",
+    "\\bpeloton\\b",
+    "\\b(?:room|studio|class|place)\\b.{0,20}\\b(?:bicycles?|bikes)\\b",
+    "\\bspinning(?: (?:class|room|studio))?\\b.{0,30}\\b(?:ground|first|entrance|lobby) (?:floor|level)\\b"
    ],
-   "not": []
+   "not": [
+    "\\bpark\\w*\\b|\\bmotor ?bikes?\\b|\\bbike (?:lanes?|paths?|rental|hire)\\b",
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b"
+   ]
   },
   "x_swing_sauna_where": {
    "means": [
     "\\b(?:floating )?swing saunas?\\b",
-    "\\bfloating (?:swing )?sauna\\b"
+    "\\bfloating (?:swing )?sauna\\b",
+    "\\b(?:is there |do we have |have we got )?(?:a |an |any )?saunas?\\b.{0,25}\\b(?:swings?|hammocks?|hanging|hang|float|floating|suspended|ceiling)\\b",
+    "\\b(?:float|floating|hanging|swinging|suspended)\\b.{0,25}\\bsaunas?\\b",
+    "\\b(?:floating |hanging )?swing saunas?\\b.{0,30}\\b(?:basement|underground|ice bath)\\b",
+    "\\bswing (?:sonas?|sonars?|sannas?|sawnas?)\\b",
+    "\\bzero ?gravity saunas?\\b|\\bsaunas?\\b.{0,20}\\bgravity\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b"
+   ]
   },
   "x_travel_airports": {
    "means": [
     "\\b(?:the )?airports?\\b",
-    "\\b(?:suvarnabhumi|u ?tapao)\\b"
+    "\\b(?:suvarnabhumi|u ?tapao)\\b",
+    "\\b(?:suvarna|suvana|suwanna|suwana|suvanna|suvarn)\\w*\\b",
+    "\\b(?:u|you) ?ta ?ph?a(?:o|w|u|ow)\\b"
    ],
    "not": [
-    "\\bbangkok\\b(?!.{0,12}airport)"
+    "\\bbangkok\\b(?!.{0,12}airport)",
+    "\\b(?:shuttles?|transfers?|pick ?ups?|limo\\w*|bus|buses|trains?|vans?|flights?)\\b",
+    "\\bdon ?m(?:ue|u|ua|eu)a?ng\\b"
    ]
   },
   "x_travel_bangkok": {
    "means": [
     "\\b(?:to|from|how far is|reach) bangkok\\b",
     "\\bbangkok\\b",
-    "\\b(?:motorway|highway|express ?way)\\b"
+    "\\b(?:motorway|highway|express ?way)\\b",
+    "\\bdon ?m(?:ue|u|ua|eu)a?ng\\b",
+    "\\b(?:to|from) the capital\\b"
    ],
    "not": [
     "\\bairports?\\b",
-    "\\b(?:restaurants?|eat|eating|dinner|lunch|food|caf(?:e|es|é)|coffee|shopping|hotels?|weather)\\b"
+    "\\b(?:restaurants?|eat|eating|dinner|lunch|food|caf(?:e|es|é)|coffee|shopping|hotels?|weather)\\b",
+    "\\b(?:trains?|railway|rail|bus|buses|vans?|ferry|ferries|flights?|fly)\\b",
+    "\\bschools?\\b",
+    "\\b(?:office|offices|branch|branches|headquarters?|head office|showroom|sales office|projects)\\b",
+    "\\b(?:traffic|weather|nightlife|life|food) (?:is|are|was|were)\\b|\\bbangkok (?:is|was) (?:so |very |really )?(?:busy|hot|big|crowded|terrible|nice|great|amazing|beautiful|fun|expensive)\\b",
+    "\\b(?:meet|welcome|greet|hello to|say hi to|introduce|thank)\\b.{0,30}\\bfrom bangkok\\b"
    ]
   },
   "x_travel_malls": {
@@ -346,43 +661,79 @@
     "\\b(?:central pattaya|central festival|terminal (?:21|twenty one))\\b",
     "\\bshopping (?:centre|center)s?\\b",
     "\\bdepartment stores?\\b",
-    "\\bgo shopping\\b"
+    "\\bgo shopping\\b",
+    "\\b(?:what about|how about|is there|are there|any|for|good|nearby|near) shopping\\b",
+    "\\bshopping\\b.{0,20}\\b(?:near|nearby|around|close|area|places?)\\b",
+    "\\bwhere (?:can|could|do|should) (?:i|we|you|people|residents|guests|they) (?:go )?shop\\b",
+    "\\b(?:get|go|drive|travel) to central\\b|\\bcentral (?:mall|plaza|marina)\\b",
+    "\\bis central (?:close|near|far|nearby)\\b|\\bhow far is central\\b|\\bcentral (?:close|nearby)\\b"
    ],
-   "not": []
+   "not": [
+    "\\bshopping (?:lists?|carts?|bags?|baskets?)\\b",
+    "\\b(?:is|are) (?:it|they|the [\\w ]{1,25}) (?:open|closed)\\b|\\bopen (?:now|today|tonight|yet|24|all day|every day)\\b|\\bstill open\\b|\\bopen late\\b|\\bclose[sd]? late\\b",
+    "\\b(?:sales office|office|offices|showroom)\\b"
+   ]
   },
   "x_unit_compare_1br_2br": {
    "means": [
     "\\b(?:difference|compare|compared|different|versus|or)\\b.{0,50}\\b(?:one|two|1|2) (?:bed ?rooms?|br)\\b.{0,40}\\b(?:one|two|1|2)(?: (?:bed ?rooms?|br))?\\b",
     "\\b(?:difference|different|compare|compared)\\b.{0,60}\\b(?:bed ?rooms?|br)\\b",
-    "\\b(?:one|1)(?: (?:bed ?rooms?|br))? (?:and|or|versus) (?:the )?(?:two|2) (?:bed ?rooms?|br)\\b"
+    "\\b(?:one|1)(?: (?:bed ?rooms?|br))? (?:and|or|versus) (?:the )?(?:two|2) (?:bed ?rooms?|br)\\b",
+    "\\b(?:one|1|single)[ -]?(?:bed ?rooms?|bed|br)\\b.{0,50}\\b(?:two|2)[ -]?(?:bed ?rooms?|bed|br)\\b",
+    "\\b(?:two|2)[ -]?(?:bed ?rooms?|bed|br)\\b.{0,50}\\b(?:one|1|single)[ -]?(?:bed ?rooms?|bed|br)\\b"
    ],
-   "not": []
+   "not": [
+    "\\bhow many\\b",
+    "\\bstudios?\\b",
+    "\\bhow much\\b(?! (?:space|room|bigger|larger|smaller|more|of the))",
+    "\\b(?:left|remaining|remain|unsold|available|availability|vacant|reserved)\\b",
+    "\\b(?:cheaper|cheapest|affordable|afford|budget|worth)\\b"
+   ]
   },
   "x_unit_one_bedroom": {
    "means": [
-    "\\b(?:the |a |our )?(?:one|1|single) (?:bed ?rooms?|br)(?: (?:unit|room|type))?\\b"
+    "\\b(?:the |a |our )?(?:one|1|single) (?:bed ?rooms?|br)(?: (?:unit|room|type))?\\b",
+    "\\b(?:the |a |our )?(?:one|1) ?br\\b",
+    "\\b(?:the |a )(?:one|1) bed(?: (?:unit|room|apartment|condo|type))?\\b"
    ],
    "not": [
     "\\b(?:two|2|compare|difference)\\b",
-    "\\bhow many\\b"
+    "\\bhow many\\b",
+    "\\bhow much\\b(?! (?:space|room|bigger|larger|smaller|more|of the))",
+    "\\b(?:left|remaining|remain|unsold|available|availability|vacant|reserved)\\b",
+    "\\b(?:cheaper|cheapest|affordable|afford|budget|worth)\\b"
    ]
   },
   "x_unit_studio": {
    "means": [
     "\\b(?:the |a |our )?studios?(?: (?:unit|room|type))?\\b",
-    "\\bsmallest (?:unit|room)\\b"
+    "\\bsmallest (?:unit|room)\\b",
+    "\\bcompact (?:units?|rooms?|apartments?|condos?)\\b"
    ],
    "not": [
-    "\\b(?:pilates|cycling|yoga|spinning|how many)\\b"
+    "\\b(?:pilates|cycling|yoga|spinning|how many)\\b",
+    "\\b(?:recording|music|dance|art|photo|photography|tv|film|design|fitness|gym|bike|spin|reformer|pilate) studios?\\b",
+    "\\bwhere(?: is|'s| are| can i find)? (?:the |our |a )?studios?\\b",
+    "\\bhow much\\b(?! (?:space|room|bigger|larger|smaller|more|of the))",
+    "\\b(?:left|remaining|remain|unsold|available|availability|vacant|reserved)\\b",
+    "\\b(?:cheaper|cheapest|affordable|afford|budget|worth)\\b"
    ]
   },
   "x_unit_two_bedroom": {
    "means": [
     "\\b(?:the |a |our )?(?:two|2) (?:bed ?rooms?|br)(?: (?:unit|room|type))?\\b",
-    "\\b(?:biggest|largest) (?:unit|room)\\b"
+    "\\b(?:biggest|largest) (?:unit|room)\\b",
+    "\\b(?:the |a |our )?(?:two|2) ?br\\b",
+    "\\b(?:the |a )(?:two|2) bed(?: (?:unit|room|apartment|condo|type))?\\b|^(?:the |a )?(?:two|2) bed\\b",
+    "\\b(?:larger|bigger) (?:units?|apartments?|condos?|residences?)\\b",
+    "\\b(?:the |a |our )?(?:two|2) (?:bed ?rooms?|br)(?: (?:unit|room|type|apartment))?\\b.{0,30}\\bfamil(?:y|ies)\\b"
    ],
    "not": [
-    "\\b(?:one|1|compare|difference|how many)\\b"
+    "\\b(?:one|1|compare|difference|how many)\\b",
+    "\\bhow much\\b(?! (?:space|room|bigger|larger|smaller|more|of the))",
+    "\\b(?:left|remaining|remain|unsold|available|availability|vacant|reserved)\\b",
+    "\\b(?:cheaper|cheapest|affordable|afford|budget|worth)\\b",
+    "\\bmeetings?\\b"
    ]
   },
   "x_units_by_building": {
@@ -394,9 +745,20 @@
     "\\bbuildings? [a-f]\\b.{0,30}\\bhow many\\b",
     "\\b(?:units?|rooms?|apartments?|residences?)\\b.{0,20}\\b(?:in|per|for) (?:each|every)(?: of the)? buildings?\\b",
     "\\bhow many (?:\\w+ ){0,2}buildings?\\b",
-    "\\b(?:rooms?|units?) does building [a-f]\\b"
+    "\\b(?:rooms?|units?) does building [a-f]\\b",
+    "\\b(?:split|divided|spread|distributed|broken down|break ?down|shared)\\b.{0,30}\\bbuildings\\b",
+    "\\bwhich (?:building|block|tower) (?:is|has) (?:the )?(?:biggest|largest|most|smallest|fewest)\\b",
+    "\\b(?:six|6) (?:buildings|blocks|towers)\\b",
+    "\\bhow many (?:\\w+ ){0,2}(?:blocks|towers)\\b",
+    "\\b(?:units?|rooms?|apartments?|residences?)\\b.{0,25}\\b(?:in|per|for) (?:each|every)(?: of the)? (?:blocks?|towers?)\\b",
+    "\\bhow many (?:\\w+ ){0,3}(?:units?|rooms?|apartments?|residences?)\\b.{0,30}\\b(?:towers?|blocks?) [a-f]\\b",
+    "\\bbuildings\\b.{0,30}\\b(?:units|rooms|apartments)\\b.{0,6}\\beach\\b"
    ],
-   "not": []
+   "not": [
+    "\\b(?:left|remaining|remain|unsold|available|availability|vacant|reserved)\\b|\\bfree\\b",
+    "\\b(?:one|two|1|2)[ -]?bed(?:room)?s?\\b|\\bstudios?\\b",
+    "\\b(?:lifts?|elevators?|floors?|storeys?|stories|levels?|parking|cars?|stairs|staircases?|entrances?|people|residents|security|guards?)\\b"
+   ]
   },
   "x_smart_environment": {
    "means": [
@@ -411,14 +773,23 @@
     "\\b(?:monitor\\w*|looks? after|looking after|take care of|takes care of|care for|protect\\w*)\\b.{0,30}\\b(?:environment|air|nature|greenery)\\b",
     "\\benvironment(?:al)?\\b.{0,30}\\b(?:technolog\\w*|system|systems|monitor\\w*|smart)\\b",
     "\\b(?:technolog\\w*|smart)\\b.{0,30}\\b(?:environment|nature|garden|gardens|landscape)\\b",
-    "\\beco ?system\\b"
+    "\\beco ?system\\b",
+    "\\beco[ -]?friendly\\b|\\becological\\b|\\bsustainab\\w+\\b|\\benvironment(?:al(?:ly)?)? friendly\\b|\\bgreen (?:technolog\\w*|tech|systems?|buildings?)\\b",
+    "\\bis the air (?:clean|fresh|good|healthy|polluted)\\b|\\b(?:how|is|does|do|what|keep|keeps|keeping)\\b.{0,25}\\b(?:clean|fresh) air\\b",
+    "\\b(?:systems?|sensors?)\\b.{0,25}\\bweather\\b",
+    "\\b(?:look after|looks after|looking after|take care of|takes care of|care for|maintain|maintains|maintaining)\\b.{0,20}\\b(?:the |our )?(?:gardens?|plants|trees|planting|landscap\\w*|lawns?|greenery)\\b",
+    "\\bgreen all (?:year|the year)\\b",
+    "\\b(?:gardens?|plants|trees|planting|landscap\\w*|lawns?|greenery)\\b.{0,15}\\b(?:looked after|taken care of|maintained|cared for|watered|managed)\\b",
+    "\\b(?:do|does|doing)\\b.{0,20}\\bfor (?:the )?environment\\b",
+    "\\bkeep\\w* (?:the )?air (?:clean|fresh)\\b"
    ],
    "not": [
     "\\b(?:video|videos|film|movie|clip|page|screen)\\b",
     "\\bsmart home\\b",
     "\\b(?:lights?|lighting|curtains?|door ?lock)\\b",
     "\\b(?:app|application|ev|charg\\w*|parking)\\b",
-    "\\bwater quality\\b"
+    "\\bwater quality\\b",
+    "\\bwhat sensors do you\\b|\\b(?:your|her) (?:own )?sensors?\\b|\\bsensors? (?:do you|does she) (?:have|use)\\b"
    ]
   }
  }

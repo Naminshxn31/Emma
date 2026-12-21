@@ -90,18 +90,30 @@ final class Pageant {
     /** The raise's first frame: the arm out to the side from its rest (the longest travel of the
      *  raise -- ch5 from far below 1300). 3000 ms until 23 Nov only because the head centred in it;
      *  owner that night at the ceremony's opening on the robot: "ยกมือช้าไปหน่อย อยากให้ไวกว่านี้ได้ไหม"
-     *  (the raise was 6.9 s). Half of it, still the slowest frame of the raise; an end inside it is
-     *  group 99 (BodyController.pageantLower). */
-    static final int RAISE_MS = 1500;
+     *  (the raise was 6.9 s): 1500 from then, played on the robot from 26 Nov. Owner 28 Nov, every arm
+     *  gesture "เร็วขึ้น ยกเว้นเอามือลงหลังจับมือ": 1200 = 1500 / 1.25 -- ch5's travel from its rest was
+     *  never measured (group 99 puts it there), so this frame is held to the 28 Nov rule by its own
+     *  played time: no joint more than 1.25x as fast as it has already run on this robot. The elbow in it
+     *  (rest -> 1660) is slower than raise_right_arm's rest -> 1700 in 1000 ms (her talking arm since
+     *  15 Oct). Still the slowest frame of the raise; an end inside it is group 99
+     *  (BodyController.pageantLower). */
+    static final int RAISE_MS = 1200;
     /** A turn of the head to one side, the hand held up in the L pose (from the other side, 200 us:
-     *  HEAD_MS_PER_US exactly). The first side's turn is HEAD_FIRST_MS. */
+     *  HEAD_MS_PER_US exactly). The first side's turn is HEAD_FIRST_MS. Neither got faster on 28 Nov
+     *  (the arm did): no head motion speeds up (ch8 smoked on 12 Sep). */
     static final int TURN_MS = 2000;
-    /** One stroke of the wave. BodyGestures.MIN_FRAME_MS is 800. */
-    static final int WAVE_MS = 1200;
-    /** Strokes after each turn: in, out, in (the turn itself is the first "out" -- owner 10 Nov 15:10
-     *  "ยังไม่เห็นโบกอะไรเลย เห็นแค่ยกขึ้น": the side used to start with an "in" stroke to where the arm
-     *  already was, so a side had one sway in 5 s). */
-    static final int STROKES = 3;
+    /** One stroke of the wave: BodyGestures.MIN_FRAME_MS (the design's floor for any frame, 800). 1200
+     *  until 28 Nov (owner: every arm gesture "เร็วขึ้น ยกเว้นเอามือลงหลังจับมือ"): a stroke turns the wrist
+     *  200 us (0.25 us/ms here -- 1.25x raise_right_arm's 1500 -> 1300 in 1000 ms, the fastest the wrist
+     *  has run on this robot) and the upper arm 120 us (0.15 -- that pose's 160 in 1000 is 0.16). */
+    static final int WAVE_MS = 800;
+    /** Strokes after each turn: in, out, in, out, in (the turn itself is the first "out" -- owner 10 Nov
+     *  15:10 "ยังไม่เห็นโบกอะไรเลย เห็นแค่ยกขึ้น": the side used to start with an "in" stroke to where the arm
+     *  already was, so a side had one sway in 5 s). Odd, so a side ends "in" and the next turn moves the
+     *  arm out again. 5 since 28 Nov, 3 before: the faster stroke with 3 would make a side 2 + 3 x 0.8 =
+     *  4.4 s, the head turning every 4.4 s instead of 5.6 ("อย่าหันหัวไวเกินและถี่เกิน", owner 4 Nov: the
+     *  head never more often) -- with 5 a side is 2 + 5 x 0.8 = 6.0 s, the head a little less often. */
+    static final int STROKES = 5;
     /** The way down before group 99: one frame, slower than a recorded pose's
      *  (BodyGestures.ARM_LOWER_MIN_MS), at the length it was played on the robot (10 Nov 19:44, the
      *  hand down on line_done) -- the elbow's 1940 -> 1300 in it is the longest travel of the whole
@@ -111,7 +123,9 @@ final class Pageant {
      *  freezes the arm where it is: stopArm) and never inside the first raise frame (group 99,
      *  BodyController.pageantLower). An end in the raise's later frames finds a head this run never
      *  sent: centring it from either end of HeadLook's clamp is 200 us, and at HEAD_BLIND_MS_PER_US
-     *  that is these 3000 ms exactly -- check() holds the lowering to it at every play. */
+     *  that is these 3000 ms exactly -- check() holds the lowering to it at every play. Not faster on
+     *  28 Nov (owner: every arm gesture faster "ยกเว้นเอามือลงหลังจับมือ"): it is the slow way down of
+     *  6 Nov's rule, and the head's blind centring in it is at its floor. */
     static final int LOWER_MS = 3000;
     /** The longest the hand stays up: the app ends it by itself (a server that died, a walk that
      *  never ended). Holding the arm out is new for these servos: the handshake held ~5 s, her
@@ -127,12 +141,13 @@ final class Pageant {
      *  first cut played it in 900 ms -- review 23 Nov: ch6 is the joint the 10 Nov camera found very
      *  sensitive (docs/robot-arm-command-map-2026-09-16.md: ~80 us ~ 45 deg), and 200 us in 900 ms
      *  (0.22 us/ms) was faster than anything ever played on it (10 Nov's raise: 1500 ms, 0.13). 1200 ms
-     *  here (0.17 us/ms, still faster than 10 Nov -- not yet seen on the robot). The raise is
-     *  1.5 + 1.2 + 0.8 + 0.8 = 4.3 s (was 6.9), the last two at BodyGestures.MIN_FRAME_MS -- the speech
-     *  gestures' arm frames already run at 800-1500 ms (BodyGestures.STUDIO_FRAME_MS). These three move
-     *  a joint 200 us at most (ch6 in the second; 120 and 80 in the last two); the long travel from
-     *  rest is the first frame's. */
-    static final int RAISE_UP_MS = 1200;
+     *  from then (0.17 us/ms), played on the robot from 26 Nov. Owner 28 Nov: "เร็วขึ้น" -- 1000 ms
+     *  (0.2 us/ms = 1.2x the 0.17 it has run at; 1.25x would be 960, and ch6 is the sensitive joint, so
+     *  the round 1000 and not tonight's first cut 900). The raise is 1.2 + 1.0 + 0.8 + 0.8 = 3.8 s (4.3
+     *  until 28 Nov, 6.9 until 23 Nov), the last two at BodyGestures.MIN_FRAME_MS already (the design's
+     *  floor for any frame: no faster there). These three move a joint 200 us at most (ch6 in the
+     *  second; 120 and 80 in the last two); the long travel from rest is the first frame's. */
+    static final int RAISE_UP_MS = 1000;
     static final int RAISE_TOP_MS = 800;
     static final int RAISE_HIGH_MS = 800;
 
@@ -191,8 +206,8 @@ final class Pageant {
      *  from the app at 15:54 and touched nothing (ch4 is still 1380 there, the forearm leaning out,
      *  away from the face). No head in it since 23 Nov: the head's first move is the first turn
      *  (HEAD_FIRST_MS), so the hand is up 2.6 s sooner (4.3 s, was 6.9) and the head no faster per
-     *  microsecond than it ran blind before. These timings have not been played on the robot yet (the
-     *  poses are 10 Nov's). */
+     *  microsecond than it ran blind before. 3.8 s since 28 Nov (RAISE_MS, RAISE_UP_MS; the poses are
+     *  10 Nov's, the 4.3 s timing was played on the robot from 26 Nov, the 3.8 s one not yet). */
     static List<BodyGestures.Frame> raise() {
         ArrayList<BodyGestures.Frame> out = new ArrayList<>();
         out.add(BodyGestures.frame(RAISE_MS, WRIST, WRIST_PALM, ELBOW, ELBOW_HALF, UPPER_ARM, UPPER_RAISE,

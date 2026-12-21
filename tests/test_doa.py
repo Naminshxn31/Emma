@@ -844,7 +844,10 @@ def test_the_capture_never_fights_the_conversation_mic():
 def test_the_capture_runs_only_with_the_face_in_front_and_the_server_asking():
     main = code_only(read(MAIN))
     assert "if (array != null) array.pause();" in method(main, "protected void onPause()")
-    assert "if (array != null && !operatorVisible) array.resume();" in method(main, "protected void onResume()")
+    # (7 Dec: and not behind the staff-code keypad -- AppLock; the code resumes it in unlockApp)
+    assert ("if (array != null && !operatorVisible && !appLocked()) array.resume();"
+            in method(main, "protected void onResume()"))
+    assert "if (array != null && !operatorVisible) array.resume();" in method(main, "private void unlockApp()")
     assert "if (array != null) array.pause();" in method(main, "private void showOperator()")
     assert "if (array != null) array.resume();" in method(main, "private void showEmma()")
     assert "if (array != null) array.shutdown();" in method(main, "protected void onDestroy()")

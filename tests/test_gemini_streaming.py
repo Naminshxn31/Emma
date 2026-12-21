@@ -430,8 +430,12 @@ def test_the_transcript_budget_lets_real_speech_through():
     budget.add_audio(48000 * 10)                       # 10 s of audio
     thai = "โครงการของเราเป็นคอนโดมิเนียม Low-rise 8 ชั้น 6 อาคาร ย่านจอมเทียน เมืองพัทยาค่ะ " * 2
     assert budget.allow(thai) == thai and budget.dropped == 0     # ~170 chars in 10 s
-    assert budget.allow("x" * 1000) == "x" * (120 + 400 - len(thai))
-    assert budget.dropped == 1000 - (120 + 400 - len(thai))
+    assert budget.allow("x" * 800) == "x" * (120 + 400 - len(thai))
+    # held, not dropped (28 Nov): only the turn's end drops what no audio came for
+    # (800: what is held stays under MAX_HELD_CHARS -- past it the turn cuts at once)
+    assert budget.dropped == 0
+    budget.close()
+    assert budget.dropped == 800 - (120 + 400 - len(thai))
     budget.reset()
     assert budget.allow("สวัสดีค่ะ") == "สวัสดีค่ะ"          # opening words before any audio
     # Markdown is not speech: the rest of the turn is cut.
@@ -456,4 +460,114 @@ def test_a_silent_verse_block_still_reaches_the_session_through_the_budget():
     budget = TranscriptBudget(48000)                 # no audio at all this turn
     shown = budget.allow(ThaiSpacing(enabled=True).feed(TranscriptFilter().feed(block)))   # as gemini.py
     assert shown.count(chr(10)) >= 2 and len(shown) >= 40, repr(shown)
+    assert budget.dropped == 0
+
+
+#: The pools_all story's Thai lines (stories.json) -- the answer the robot cut on 28 Nov.
+_POOLS_ALL = ("ที่นี่มีสระทั้งกลางแจ้ง บนชั้น 3 และใต้ดินค่ะ สระหลักคือ Water Lagoon สระลากูนกลางโครงการ "
+              "ลึกประมาณ 1.3 เมตร ข้างปีกอาคารมี Private Pool อีก 3 สระ ข้างลานเด็กเล่นมี Kid Pool "
+              "สระเด็กสำหรับน้องๆ ชั้น 3 อาคาร A มี Sky Pool พื้นสระบางส่วนเป็นกระจก และชั้นใต้ดินมีสระในร่ม "
+              "Aqua Cinema ต่อไปถึง Journey to Mars สระหลักกับ Private Pool รวมกันราว 2,157 ตารางเมตรค่ะ")
+
+
+def _story_turn(monkeypatch, pieces, seconds_after):
+    """One answer: `pieces` of transcript with 1 s of audio in the first message, then
+    `seconds_after` messages of 1 s of audio each, then turn_complete. Returns the
+    events and the turn-log rows."""
+    from app import turnlog
+
+    rows = []
+    monkeypatch.setattr(turnlog, "record", lambda event, **f: rows.append((event, f)))
+
+    async def scenario():
+        provider = GeminiProvider("voice", "test")
+        provider._session = session = LiveSession()
+        second = b"\x00\x08" * provider.output_sample_rate          # 1 s of 16-bit audio
+        session.incoming.put_nowait(content(model_turn=N(parts=[N(inline_data=N(data=second))]),
+                                            output_transcription=N(text=pieces[0])))
+        for piece in pieces[1:]:
+            session.incoming.put_nowait(content(output_transcription=N(text=piece)))
+        for _ in range(seconds_after):
+            session.incoming.put_nowait(content(model_turn=N(parts=[N(inline_data=N(data=second))])))
+        session.incoming.put_nowait(content(turn_complete=True))
+        stream = provider.events()
+        try:
+            return await take_until(stream, "turn_complete")
+        finally:
+            await stream.aclose()
+
+    return asyncio.run(scenario()), rows
+
+
+def test_a_story_transcript_that_comes_ahead_of_her_voice_is_held_not_cut(monkeypatch):
+    """Robot 28 Nov, Emma Event: pools_all's whole transcript came in the first
+    second of a 26.6 s answer. The budget cut its last 92 characters for good:
+    the caption lost its end, and with no piece after the last kept one the
+    page's beat clock waited for turn_complete -- beats 3-7 fired together at
+    the end, up to 15.4 s behind her (story_report lag_ms). Held text goes out
+    as her audio comes, before that audio; nothing she said is dropped."""
+    half = len(_POOLS_ALL) // 2
+    events, rows = _story_turn(monkeypatch, [_POOLS_ALL[:half], _POOLS_ALL[half:]], 25)
+    texts = [e.text for e in events if e.kind == "assistant_transcript"]
+    assert "".join("".join(texts).split()) == "".join(_POOLS_ALL.split()), texts
+    assert not [r for r in rows if r[0] == "transcript_overrun"], rows
+    # ...and it goes out WITH her audio, not in one block at turn_complete: by her
+    # 10th second all of it that 120 + 40/s allows is out (the page's clock needs
+    # the pieces while she speaks -- a block at the end is the bug again)
+    shown, seconds = 0, 0
+    for event in events:
+        if event.kind == "audio":
+            seconds += 1
+            if seconds == 10:
+                break
+        elif event.kind == "assistant_transcript":
+            shown += len(event.text)
+    allowed = min(len(_POOLS_ALL), 120 + 40 * 9)
+    assert shown >= allowed - 20, (shown, allowed)
+
+
+def test_the_planning_leak_is_still_cut_and_logged_at_the_turns_end(monkeypatch):
+    """2,241 characters on 7.5 s of audio (the 11 Oct leak, no markdown in this one):
+    held, never released past 120 + 40/s, dropped and logged when the turn ends."""
+    leak = "The user is asking about specific amenities and I should call the search tool now. " * 27
+    events, rows = _story_turn(monkeypatch, ["ทางเดินน้ำตื้นอยู่โซนภายนอกค่ะ ", leak], 6)
+    shown = "".join(e.text for e in events if e.kind == "assistant_transcript")
+    assert len(shown) <= 120 + 40 * 7 + 1, len(shown)
+    overrun = [f for e, f in rows if e == "transcript_overrun"]
+    assert overrun and overrun[0]["dropped"] >= len(leak) - 40 * 7 - 120, overrun
+
+
+def test_a_plain_leak_does_not_push_her_answer_out():
+    """Review 28 Nov: held text goes out first in, first out, so a planning leak
+    with no markdown came out at 40 characters a second AHEAD of her real answer
+    (2,000 plain characters, an 81-character answer: 420 leak shown, none of the
+    answer). Past MAX_HELD_CHARS the turn is cut the old way and the answer shows
+    once her audio makes room -- whether the leak comes in one piece or many."""
+    from app.providers.transcript_filter import TranscriptBudget
+
+    leak = "The user is asking about the pools so I should call the search tool. " * 30   # ~2,000
+    answer = "สระหลักคือ Water Lagoon สระลากูนกลางโครงการ ลึกประมาณ 1.3 เมตร ข้างปีกอาคารมีสระส่วนตัวค่ะ"
+    for pieces in ([leak], [leak[i:i + 100] for i in range(0, len(leak), 100)]):
+        budget = TranscriptBudget(48000)                 # 1 s = 48,000 bytes
+        shown = "".join(budget.allow(p) for p in pieces)
+        assert shown == leak[:120], len(shown)
+        budget.add_audio(48000 * 7)                      # 280 more characters of room
+        assert budget.allow(answer) == answer
+        assert budget.release() == ""
+        budget.close()
+        assert budget.dropped == len(leak) - 120
+
+
+def test_the_budget_releases_in_pieces_not_per_word():
+    from app.providers.transcript_filter import TranscriptBudget
+
+    budget = TranscriptBudget(48000)                    # 1 s = 48,000 bytes
+    assert budget.allow("ก" * 400) == "ก" * 120         # the slack only, before any audio
+    budget.add_audio(4800)                             # 0.1 s = 4 more characters
+    assert budget.release() == "", "four characters are not worth a message"
+    budget.add_audio(48000)                            # +1.1 s in all = 44 characters
+    assert budget.release() == "ก" * 44
+    budget.add_audio(48000 * 30)
+    assert budget.release() == "ก" * 236 and budget.release() == ""
+    budget.close()
     assert budget.dropped == 0

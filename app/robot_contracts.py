@@ -420,6 +420,46 @@ def _without_hand_sides(words: list[str]) -> list[str]:
     return out
 
 
+#: All a second breath may say to finish a command said in two (heard.joined_caption, robot_body
+#: .heard_ok; robot 7 Dec: "ยก แขน" ... "ซ้าย"): which side, which part, politeness, her name. Never
+#: a word that could take the command back or ask instead -- review 8 Dec: with any second breath
+#: allowed, "ยกแขนซ้าย" + "ไม่ต้องแล้ว", "ส่ายหน้า" + "ไม่ต้องค่ะ", "พยักหน้าหน่อย" + "หยุดก่อน" all
+#: moved (heard_matches looks for a negator only BEFORE the verb).
+BODY_COMPLETION_WORDS = frozenset(
+    ("ซ้าย", "ขวา", "ข้าง", "ทาง", "ด้าน", "อัน", "มือซ้าย", "มือขวา", "ซ้ายมือ", "ขวามือ", "ทางซ้าย", "ทางขวา",
+     "แขนซ้าย", "แขนขวา", "เอา",
+     "หน่อย", "ด้วย", "เลย", "ละกัน", "แล้วกัน", "นะคะ", "นะครับ", "คร้าบ", "เอ็ม", "ม่า", "เอ็มม่า",
+     "left", "right", "side", "the", "one", "please", "emma")
+    + _HEAD_NOUNS + _ARM_NOUNS + PARTICLES)
+#: The sides a completion may name, by the action's own side words (BODY_HEARD).
+_SIDES = {"left": ("ซ้าย", "left"), "right": ("ขวา", "right")}
+
+
+def _sides_in(words: list[str]) -> set:
+    return {side for side, (th, en) in _SIDES.items() for w in words if th in w or w == en}
+
+
+def completes_a_command(words: list[str], action: str | None = None, before: list[str] | None = None) -> bool:
+    """Is every word of this (second) breath only a side, a body part or politeness -- and, given
+    `action`, is a side it names that action's own, and only that one -- and not the other side
+    of the first breath (`before`)? Second review 8 Dec: "ยกแขนซ้าย" + "ขวา" (correcting to the
+    right) passed for raise_left_arm, "raise your left arm" + "right?" (= correct?) for the right."""
+    core = [w.lower().replace(_MAI_YAMOK, "").strip() for w in words or [] if isinstance(w, str)]
+    core = [w for w in core if w]
+    if not core or not all(w in BODY_COMPLETION_WORDS for w in core):
+        return False
+    if action is None:
+        return True
+    # inside the list above a side is a whole word or a word that only carries it (ทางซ้าย, มือขวา)
+    named = _sides_in(core)
+    if not named:
+        return True
+    sides = (BODY_HEARD.get(action) or ((), None))[1] or ()
+    own = {side for side, (th, en) in _SIDES.items() if th in sides or en in sides}
+    first = _sides_in([w.lower() for w in before or [] if isinstance(w, str)])
+    return named == own and len(own) == 1 and first <= own
+
+
 def heard_matches(action: str, words: list[str]) -> bool:
     """Does a caption, already split by `retrieval.tokenize`, ask for `action`?
 

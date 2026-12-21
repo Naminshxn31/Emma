@@ -628,6 +628,47 @@ async function follows() {
     assert.ok(!base.querySelector('.es-label').classList.contains('on'), 'spotlight: no label inside the inset');
     S.teardown();
   }
+  // `shots` (25 Nov, the Event app: the robot and the room TV drew a place's first picture only): the photo first,
+  // then its other pictures over her lines -- one at a time, never sooner than CLOCK.shotMs after the last, each
+  // over the one before it, which goes once covered; a metric's picture the same from its first line
+  {
+    const S = load(false).EmmaStory, C = S._clock.CLOCK, keep = C.shotMs, mount = new El('div');
+    C.shotMs = 400;
+    const shot = n => ({ src: '/story-asset/' + n, w: 400, h: 300 });
+    const srcs = box => box.children.filter(c => c.tagName === 'IMG').map(c => c.src.split('/').pop());
+    S.play({ id: 'p3', template: 'spotlight', beats: beats(4), taps: [],
+             params: { base_asset: pic(800, 300), spot: { x: 50, y: 60, label_en: 'GYM' }, spot_line: 0,
+                       photo: { asset: shot('a'), title_en: 'Gym', chips_en: ['Glass wall'], line: 1 },
+                       shots: [{ asset: shot('b') }, { asset: shot('c') }] } },
+           { mount, clock: () => null });
+    const photo = mount.children[0].querySelector('.es-photo');
+    S._fireTo(0); await sleep(80);
+    S._fireTo(2); await sleep(80);                      // her second line before the photo is even up
+    same(srcs(photo), ['a'], 'shots: nothing is cut before the photo has been seen');
+    await sleep(1290);                                  // the photo (ring + 1 s, ~1.3 s), not yet shotMs on screen
+    assert.ok(photo.classList.contains('on'), 'shots: the photo came');
+    same(srcs(photo), ['a'], 'shots: the photo stays shotMs before the next picture');
+    await sleep(1600);
+    same(srcs(photo), ['b'], 'shots: the second picture over the first, the first gone once covered');
+    assert.ok(photo.querySelector('.es-cut').classList.contains('on'), 'shots: faded in (opacity)');
+    S._fireTo(3); await sleep(1500);
+    same(srcs(photo), ['c'], 'shots: the last picture on the last line');
+    S.teardown();
+    const M = load(false).EmmaStory, mm = new El('div');
+    M._clock.CLOCK.shotMs = 200;
+    M.play({ id: 'm3', template: 'metric', beats: beats(3), taps: [],
+             params: { bg_asset: shot('a'), shots: [{ asset: shot('b') }, { asset: shot('broken') }],
+                       value: { to: 1066, unit_en: 'UNITS' }, label_en: 'Residences', line: 0 } },
+           { mount: mm, clock: () => null });
+    const box = mm.children[0].querySelector('.es-fade');
+    M._fireTo(0); await sleep(80);
+    M._fireTo(1); await sleep(1600);
+    same(srcs(box), ['b'], 'shots: a metric cuts its picture on the line that falls to it');
+    M._fireTo(2); await sleep(1300);
+    same(srcs(box), ['b'], 'shots: a picture that will not load leaves the frame as it was');
+    M.teardown();
+    C.shotMs = keep;
+  }
 }
 
 // ------------------------------------------- the safety exits of a story

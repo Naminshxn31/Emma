@@ -128,18 +128,20 @@ async def main():
             ok(p.url == BOOTH, "the booth opened (%s)" % p.url)
             notice = await p.inner_text("#noticeText")
             ok(notice.startswith("Let Emma remember you") and "ลงทะเบียน" not in notice, "the notice is in English first")
-            ok(await p.text_content("#yes") == "I agree" and await p.get_attribute("#langs [data-lang='en']", "aria-pressed") == "true",
-               "buttons in English, EN marked")
+            ok(await p.text_content("#yes .l1") == "I agree" and await p.get_attribute("#langs [data-lang='en']", "aria-pressed") == "true",
+               "buttons in English first (Thai beneath, 27 Nov), EN marked")
             await p.screenshot(path=str(OUT / "2_booth_notice_en.png"))
             await p.click("#langs [data-lang='th']")
             await expect(p.locator("#noticeText")).to_contain_text("ให้ Emma จำคุณได้", timeout=5000)
-            ok(await p.text_content("#yes") == "ยินยอม" and "Let Emma" not in await p.inner_text("#noticeText"),
+            ok(await p.text_content("#yes .l1") == "ยินยอม" and "Let Emma" not in await p.inner_text("#noticeText"),
                "ไทย: the notice and the buttons in Thai")
             await p.click("#langs [data-lang='en']")
             await expect(p.locator("#noticeText")).to_contain_text("Let Emma remember you", timeout=5000)
             await p.click("#yes")
+            await expect(p.locator("#sTips")).to_be_visible(timeout=10000)      # the tips before the camera (27 Nov)
+            await p.click("#scanGo")
             await expect(p.locator("#sName")).to_be_visible(timeout=10000)
-            ok(await p.input_value("#name") == "Anan Wongsa" and await p.text_content("#save") == "Save",
+            ok(await p.input_value("#name") == "Anan Wongsa" and await p.text_content("#save .l1") == "Save",
                "the name screen in English, the registered name in the box")
             await p.click("#dropName")
             await expect(p.locator("#s-welcome")).to_be_visible(timeout=10000)

@@ -230,7 +230,9 @@ def test_the_catalogue_and_its_risk_labels_stay_honest():
     assert {n for n, c in room_agent.CAPABILITIES.items() if c.risk == "input"} == {"type_text", "mouse_click"}
     # The read-only ones must not be able to change anything by definition.
     assert {n for n, c in room_agent.CAPABILITIES.items() if c.risk == "read"} == {
-        "list_windows", "screenshot", "screen"}
+        "list_windows", "screenshot", "screen", "globe_status",           # (the globe's, 26 Nov)
+        "hall_films",                                                     # (the hall laptop's films, 27 Nov)
+        "hall_clips"}                                                     # (its clips at rest: labels and ids, 1 Dec)
 
 
 def test_reboot_and_shutdown_are_act_and_honest():
@@ -375,7 +377,9 @@ def test_the_agent_is_not_wired_into_emma_yet():
 
     root = Path(__file__).resolve().parent.parent
     for path in sorted((root / "app").rglob("*.py")):
-        if path.name == "room_agent.py":
+        # globe_clip.py: the owner's own request (26 Nov ~13:20, "เปิดคลิปลูกโลก ... ให้คนกด แล้วคลิปมันก็จะรันพร้อมเสียงเลย"):
+        # the globe laptop's five globe_* actions only -- tests/test_room_screens.py holds that surface
+        if path.name in ("room_agent.py", "globe_clip.py"):
             continue
         assert "room_agent" not in path.read_text(encoding="utf-8"), path
 

@@ -118,7 +118,8 @@ def test_off_by_default_the_order_and_the_page_are_as_they_were(monkeypatch):
 
 def test_card_2_changes_no_cue_digest():
     doc = json.loads(REAL_SCRIPT.read_text(encoding="utf-8"))
-    assert [st["do"] for st in doc["order"][0]["steps"]] == ["manual", "opening", "follow"]
+    # (30 Nov: the globe's clip first -- owner "มีการปรับซีนให้เอาลูกโลกเริ่มกัน")
+    assert [st["do"] for st in doc["order"][0]["steps"]] == ["manual", "globe", "opening", "follow"]
     assert "follow" in event_script.ORDER_KINDS
     # the order is not part of an approval (event_script.digest reads the words, the live brief, numbers, the clip)
     import inspect
@@ -152,7 +153,10 @@ def real_lines(monkeypatch):
 
 def test_the_host_file_covers_the_order_and_says_who_is_manual(real_lines):
     cov = follow.coverage()
-    assert cov["cues"] == 28 and len(cov["host"]) == 18
+    # (30 Nov: s07_l07, the dashboard, out of the order -- owner "บทนั้นบอกให้เอาออกแล้ว หุ่นจะไม่มีเป็นอันขาด"; 30 Nov
+    # evening: + s08_curtain_close, his "close the curtains" after the open pair -- owner "เพิ่มปิดม่านมาด้วย")
+    assert cov["cues"] == 28 and len(cov["host"]) == 18 and "s07_l07" not in cov["host"]
+    assert cov["host"][-3:-1] == ["s08_l14", "s08_curtain_close"]
     assert cov["continues"] == ["s02_l05", "s05_l08", "s05_l13"]
     assert cov["chain_follow"] == ["s04_l11", "s04_l13", "s06_l07"]
     assert cov["manual"] == ["s08_l08", "s08_l12", "s08_l16", "s10_l05"]
@@ -183,7 +187,7 @@ def test_the_eval_run_fires_the_script_and_never_an_off_script_line(real_lines):
     out = evalrun.run(seed=1)
     assert out["wrong"] == 0 and out["wrong_off"] == []
     host_rows = [r for r in out["rows"] if r["kind"] == "host"]
-    assert len(host_rows) == 18
+    assert len(host_rows) == 18                                         # (s07_l07 out, s08_curtain_close in: 30 Nov)
     for name in ("verbatim", "noisy", "chatter", "two_pieces", "off_script_first"):
         assert {r[name] for r in host_rows} == {"fired"}, name
     for seed in (2, 3, 4):
@@ -196,12 +200,19 @@ def test_his_line_may_be_shorter_longer_reordered_or_misheard_per_cue(real_lines
     before and after), his phrases reordered, and the 70% misheard: every cue fires. At ~40% (key words only) every cue
     fires but the generic ones -- those are listed, and shown as "กดเอง" on the page."""
     generic = set(follow.generic_cues())
-    assert generic == {"s04_l09", "s04_l15", "s05_l06", "s06_l05", "s07_l07", "s08_l10", "s08_l14"}
+    # (+ s08_curtain_close, 30 Nov evening: "Emma, please close the lobby curtains." is a short line -- a command, as the
+    # lights and the open curtains are; his shorter orders reach it through host.json `means`)
+    assert generic == {"s04_l09", "s04_l15", "s05_l06", "s06_l05", "s07_l07", "s08_l10", "s08_l14", "s08_curtain_close"}
     for seed in (1, 2, 3):
         out = evalrun.run(seed=seed)
         rows = [r for r in out["rows"] if r["kind"] == "host"]
-        for name in ("p70", "p150", "reorder", "p70_noisy"):
+        for name in ("p70", "p150", "reorder"):
             assert {r["cue"] for r in rows if r[name] != "fired"} == set(), (seed, name)
+        # 70% AND misheard: measured over seeds 1-40 (30 Nov, chat aa) it misses now and then -- 45 misses with s07_l07 in
+        # the order, 44 without, never a wrong cue; s08_l10 ~1 draw in 4 either way. Seeds 1-3 all firing was the draws'
+        # luck (taking s07_l07 out moved seed 1's draw for s08_l10 onto a miss). At most one a draw, never a wrong one.
+        noisy_missed = [r["cue"] for r in rows if r["p70_noisy"] != "fired"]
+        assert len(noisy_missed) <= 1 and all(r["p70_noisy"] in ("fired", "missed") for r in rows), (seed, noisy_missed)
         missed40 = {r["cue"] for r in rows if r["p40"] != "fired"}
         assert missed40 <= generic, (seed, missed40 - generic)
         assert len(missed40) <= 7 and all(r["p40"] in ("fired", "missed") for r in rows)         # never a wrong cue
@@ -799,14 +810,15 @@ def test_english_paraphrases_asr_errors_and_banter_fire_the_right_cue_and_off_sc
         out = evalrun.run(seed=seed, lang="en")
         assert out["wrong"] == 0 and out["wrong_off"] == [], (seed, out["wrong_off"][:3])
         rows = [r for r in out["rows"] if r["kind"] == "host"]
-        assert len(rows) == 18
+        assert len(rows) == 18                                          # (s07_l07 out, s08_curtain_close in: 30 Nov)
         generic = set(follow.generic_cues("en"))              # a short line with much banter around it is "กดเอง"
         for name in ("verbatim", "chatter", "two_pieces", "off_script_first", "p150", "reorder", "asr"):
             assert {r["cue"] for r in rows if r[name] != "fired"} <= (generic if name in ("p150", "asr") else set()), (seed, name)
         assert out["fired"] >= 200, out["fired"]
     # the Thai run is as it was
     thai = evalrun.run(seed=1)
-    assert thai["wrong"] == 0 and thai["wrong_off"] == [] and thai["fired"] >= 170
+    # (30 Nov: s07_l07 out of the order took its ~11 fired variants with it -- 174 -> 163 at seed 1; the margin kept)
+    assert thai["wrong"] == 0 and thai["wrong_off"] == [] and thai["fired"] >= 160
 
 
 def test_a_short_english_line_is_every_word_of_it_and_an_ad_lib_about_it_is_not(real_lines):
@@ -825,7 +837,7 @@ def test_the_transcribers_english_habits_are_one_word(real_lines):
 
 
 def test_generic_lines_are_listed_per_language_and_the_page_marks_either(real_lines):
-    assert set(follow.generic_cues("en")) == {"s04_l09", "s05_l06", "s06_l05", "s08_l10", "s08_l14"}
+    assert set(follow.generic_cues("en")) == {"s04_l09", "s05_l06", "s06_l05", "s08_l10", "s08_l14", "s08_curtain_close"}
     assert set(follow.generic_cues("th")) <= set(follow.generic_cues("any"))
     assert set(follow.generic_cues("en")) <= set(follow.generic_cues("any"))
 

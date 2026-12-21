@@ -68,9 +68,34 @@ STAFF_ATTESTED = "staff-attested"
 
 #: Stamped by the launch event's scan booth (app/booth.py). Its own version
 #: because its own words: the notice a guest reads there, in
-#: data/policies/event-guest-v1.txt. Change those words = a new version here
+#: data/policies/<EVENT_GUEST>.txt. Change those words = a new version here
 #: and a new file: a record must say which words the person agreed to.
-EVENT_GUEST = "event-guest-v1"
+#: v2 since 28 Nov 2026 (the owner approved it in chat: "อนุมัติ v2 แล้ว"): v1's
+#: words plus the souvenir photo and the staff phone. event-guest-v1.txt stays:
+#: the guests scanned under it name those words.
+#: v3 since 29 Nov 2026 (the owner approved it in chat: "อนุมัติ v3 แล้ว"): v2's words plus the project computer's
+#: copy -- face data, name and the scan pictures (ARCHIVE_VERSIONS, app/guest_archive.py). v2's file stays: the
+#: guests scanned under it name those words, and they are never copied to that computer.
+#: v4 since 30 Nov 2026 (the owner approved it in chat: "อนุมัติ v4 แล้ว"): v3's words, the staff phone's clause changed --
+#: the phone shows the registered name (to check the person and set the name Emma calls them) and, once saved, the
+#: guest's own pass QR; it keeps neither (app/booth_queue.py, BOOTH_PHONE_QUEUE). v3's file stays.
+EVENT_GUEST = "event-guest-v4"
+
+#: Every guest notice a record may name: the one the booth shows now (EVENT_GUEST) and the others a guest may have
+#: agreed to. The robot keeps and purges guests by this set, not by EVENT_GUEST alone (booth_photos.py's step 4):
+#: a booth switched to the next notice while the robot still knew one version had every new guest refused
+#: ("bad_consent", queued) and, at the next purge, every older guest's rows dropped as orphans with their records
+#: kept past the date on their notice. The robot is deployed with this set FIRST, then the booth gets v2.
+#: v3 (29 Nov, approved the same night) went in here first for the same reason: the robot must know it before the
+#: first guest agrees to it.
+GUEST_VERSIONS = frozenset({"event-guest-v1", "event-guest-v2", "event-guest-v3", "event-guest-v4"})   # v4: 30 Nov
+
+#: The notices whose words say a copy is kept on the project's computer (app/guest_archive.py): the face data, the
+#: name and the scan pictures. Owner, 29 Nov 2026: "ให้ส่งมาที่เครื่องนี้ด้วย จะได้เก็บไว้ด้วย" -- "ค่าใบหน้า+ชื่อ+รูปสแกน".
+#: v1 and v2 say the opposite ("อยู่ในเครื่องของเราเท่านั้น (ตู้นี้และตัวหุ่น)", the pictures "ถูกลบทันทีเมื่อส่งข้อมูลถึง
+#: หุ่น"): a guest who agreed to those words is never copied there -- the booth checks the record, and so does the
+#: computer that receives it.
+ARCHIVE_VERSIONS = frozenset({"event-guest-v3", "event-guest-v4"})   # v4 keeps v3's project-computer clause word for word
 
 #: The longest a witnessed guest record may run, days. Was 30 ("ends with the
 #: event"); owner, 23 Nov 2026: "เราจะเก็บข้อมูลนี้ไว้ เพราะจะให้หุ่นจำได้เวลาวันอื่น
@@ -255,6 +280,23 @@ def _when(value) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def check_witnessed(name: str, entry) -> tuple[datetime, datetime]:
+    """(consent_at, expires_at) of a well-formed guest record the booth wrote for `name`; ValueError otherwise.
+    Writes nothing: `record_witnessed` keeps it, app/guests.py's held list keeps a copy (28 Nov)."""
+    if not isinstance(entry, dict):
+        raise ValueError("no consent record")
+    at, until = _when(entry.get("consent_at")), _when(entry.get("expires_at"))
+    if at is None or until is None:
+        raise ValueError("consent times missing or without a zone")
+    if entry.get("consent_by") != name or entry.get("consent_version") not in GUEST_VERSIONS:
+        raise ValueError("not this guest's own consent")
+    if entry.get("revoked_at"):
+        raise ValueError("a withdrawn record")
+    if until <= at or (until - at) > timedelta(days=MAX_GUEST_DAYS):
+        raise ValueError("expiry out of range")
+    return at, until
+
+
 def record_witnessed(name: str, entry: dict, station: str = "") -> str:
     """Keep a record the scan booth wrote, at the moment the guest pressed
     "ยินยอม" there, on a machine that was not in the room (the robot).
@@ -269,32 +311,25 @@ def record_witnessed(name: str, entry: dict, station: str = "") -> str:
     well-formed guest record. Nothing is invented here: the times, the version
     and who consented are the booth's, copied; `witnessed_by` says which booth.
     """
-    if not isinstance(entry, dict):
-        raise ValueError("no consent record")
-    at, until = _when(entry.get("consent_at")), _when(entry.get("expires_at"))
-    if at is None or until is None:
-        raise ValueError("consent times missing or without a zone")
-    if entry.get("consent_by") != name or entry.get("consent_version") != EVENT_GUEST:
-        raise ValueError("not this guest's own consent")
-    if entry.get("revoked_at"):
-        raise ValueError("a withdrawn record")
-    if until <= at or (until - at) > timedelta(days=MAX_GUEST_DAYS):
-        raise ValueError("expiry out of range")
+    at, _until = check_witnessed(name, entry)
     with _write_lock, _locked():
         people = load()
         old = people.get(name) or {}
         withdrawn = _when(old.get("revoked_at"))
         if withdrawn is not None and withdrawn >= at:
             return "revoked"
-        if old.get("consent_at") == entry["consent_at"] and not old.get("revoked_at"):
-            return "already"
-        if old and old.get("consent_version") != EVENT_GUEST:
+        if old and old.get("consent_version") not in GUEST_VERSIONS:
             # A colleague's record, or a bare revocation from revoke_face.py: never
             # a guest's to rewrite (it would also erase that revocation). Another
             # guest under the same name is app/guests.py's call: it has the faces.
+            # Before "already" (28 Nov): a colleague's record made in the same second as a guest's consent read as
+            # "this exact consent is here", and the guest's face went in under the colleague's record.
             return "taken"
+        if old.get("consent_at") == entry["consent_at"] and not old.get("revoked_at"):
+            return "already"
+        # The version is the booth's, copied (the words THIS guest agreed to), not the robot's own EVENT_GUEST.
         people[name] = {"consent_at": entry["consent_at"], "consent_by": name,
-                        "consent_version": EVENT_GUEST, "expires_at": entry["expires_at"],
+                        "consent_version": entry["consent_version"], "expires_at": entry["expires_at"],
                         "revoked_at": None, "witnessed_by": str(station)[:40]}
         save(people)
     logger.info("witnessed guest consent kept (until %s)", entry["expires_at"])

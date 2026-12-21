@@ -115,7 +115,7 @@
   ],
   "params": {
    "frames": [
-    "prj_dev_logo"
+    "n_prj_dev_logo"
    ],
    "frame_ms": 160,
    "final_asset": "n_prj_dev_awards",
@@ -193,9 +193,10 @@
    "report:02_developer.md#2.9 (คำตอบแนะนำข้อ 1–3)",
    "report:02_developer.md#2.10.2 (ไทม์ไลน์ผลงาน: The Vision, The Orient Resort & Spa, The Empire Tower)",
    "slides:intro-002 (Empire Group: 20+ years, 6,000+ homes delivered, 16 Successful Developments)",
-   "slides:intro-003 (Awards: ten plaques, 2011–2025)"
+   "slides:intro-003 (Awards: ten plaques, 2011–2025)",
+   "assets:marketing_1125/logo/empire_logo_black.png (the Empire Group logo, white on transparent, marketing 25 Nov review p0)"
   ],
-  "notes_th": "แม่แบบ assembly ใช้เป็น 'โลโก้ → ตัวเลข → ผนังรางวัล' ไม่มีโฮโลแกรม: เฟรมเดียวคือโลโก้หัวสิงโต แล้ว final_mode fade + rise_line 5 ให้ภาพรางวัลรอบรรทัดรางวัล (ไม่มี ground_y/roof_y = ไม่มีขีดชั้นหรือเส้นวัด) · ลำดับบนจอ: (0) โลโก้ Empire Group ขึ้นในกรอบ (ครอปจากสไลด์อนุมัติ intro-002 เฉพาะโลโก้ ตัวเลขบนสไลด์ไม่เอา เพราะจอนับเลขเอง) · (1) 20+ Years of experience นับขึ้นใต้ภาพ · (2) 6,000+ Homes delivered · (3) 16 Successful developments · (4) ชิปชื่อผลงานเดิมสามโครงการ (ทั้งสามมีป้ายรางวัลของตัวเองบนภาพถัดไป) · (5) ผนังรางวัลสิบใบจาก intro-003 ค่อยๆ ซ้อนแทนโลโก้ + ชิป Awards 2011–2025 · ตัวเลขใช้ตาม facts/เด็ค: 16 (ไม่ใช่ 14 ของคลิปเสียงหรือ 15 ของ CFO), 6,000+ 'ที่อยู่อาศัย/homes' (รายงาน 2.2 ห้ามเปลี่ยนเป็น '6,000 ห้องคอนโด' และไม่ใช้ 5,400 ยูนิตของ Sales Kit Embassy Life) · รางวัล: Emma พูดว่า 'ผลงานของเรา(กลุ่ม)ได้รับรางวัล' ไม่ใช่ 'Embassy World ได้รับรางวัล' (รายงาน 2.5 ข้อ 1–2) ป้าย 'Embassy' ปี 2025 บนภาพไม่ใช่โครงการนี้ เธอไม่อ่านป้ายทีละใบ (Highly Commended ปี 2015 ไม่ใช่ผู้ชนะ — จึงไม่ไล่ชื่อรางวัล) · ไม่ใช้: รูปผู้บริหาร (2.10 มีรูป CEO/COO/GM/CFO — ห้ามคนเป็นตัวหลัก), เส้นขอบฟ้าอาคารใต้สไลด์ intro-002 (รายงาน 2.1: ไม่ได้ติดชื่อ ห้ามบอกว่าเป็น 16 โครงการของกลุ่ม), ภาพจาก web/2.about us (มีคน) · ไม่พูด: กำหนดเสร็จของทุกโครงการ (Embassy One/Life/World มีวันที่ในระบบขาย — ห้าม), 'ขายหมดทุกโครงการ/ส่งมอบก่อนกำหนด' (คำเซลส์ ไม่มีหลักฐาน รายงาน 2.8 ข้อ 9), ชื่อผู้บริหาร, นิติบุคคลผู้ขาย/ที่อยู่บริษัท (ที่อยู่ไม่ใช่ที่ตั้งโครงการ), ความสัมพันธ์ทางกฎหมายของนิติบุคคล · ข้อให้เจ้าของตัดสิน: ภาพผนังรางวัลมีชื่อ 'Embassy' บนป้ายปี 2025 (รายงาน 2.8 ข้อ 6 ไม่รู้ว่าเป็นโครงการใด) ถ้ากลัวลูกค้าเข้าใจผิดให้ครอปเหลือแถวล่าง หรือเปลี่ยนเป็นภาพอื่น"
+  "notes_th": "แม่แบบ assembly ใช้เป็น 'โลโก้ → ตัวเลข → ผนังรางวัล' ไม่มีโฮโลแกรม: เฟรมเดียวคือโลโก้หัวสิงโต แล้ว final_mode fade + rise_line 5 ให้ภาพรางวัลรอบรรทัดรางวัล (ไม่มี ground_y/roof_y = ไม่มีขีดชั้นหรือเส้นวัด) · ลำดับบนจอ: (0) โลโก้ Empire Group ขึ้นในกรอบ (ครอปจากสไลด์อนุมัติ intro-002 เฉพาะโลโก้ ตัวเลขบนสไลด์ไม่เอา เพราะจอนับเลขเอง) · (1) 20+ Years of experience นับขึ้นใต้ภาพ · (2) 6,000+ Homes delivered · (3) 16 Successful developments · (4) ชิปชื่อผลงานเดิมสามโครงการ (ทั้งสามมีป้ายรางวัลของตัวเองบนภาพถัดไป) · (5) ผนังรางวัลสิบใบจาก intro-003 ค่อยๆ ซ้อนแทนโลโก้ + ชิป Awards 2011–2025 · ตัวเลขใช้ตาม facts/เด็ค: 16 (ไม่ใช่ 14 ของคลิปเสียงหรือ 15 ของ CFO), 6,000+ 'ที่อยู่อาศัย/homes' (รายงาน 2.2 ห้ามเปลี่ยนเป็น '6,000 ห้องคอนโด' และไม่ใช้ 5,400 ยูนิตของ Sales Kit Embassy Life) · รางวัล: Emma พูดว่า 'ผลงานของเรา(กลุ่ม)ได้รับรางวัล' ไม่ใช่ 'Embassy World ได้รับรางวัล' (รายงาน 2.5 ข้อ 1–2) ป้าย 'Embassy' ปี 2025 บนภาพไม่ใช่โครงการนี้ เธอไม่อ่านป้ายทีละใบ (Highly Commended ปี 2015 ไม่ใช่ผู้ชนะ — จึงไม่ไล่ชื่อรางวัล) · ไม่ใช้: รูปผู้บริหาร (2.10 มีรูป CEO/COO/GM/CFO — ห้ามคนเป็นตัวหลัก), เส้นขอบฟ้าอาคารใต้สไลด์ intro-002 (รายงาน 2.1: ไม่ได้ติดชื่อ ห้ามบอกว่าเป็น 16 โครงการของกลุ่ม), ภาพจาก web/2.about us (มีคน) · ไม่พูด: กำหนดเสร็จของทุกโครงการ (Embassy One/Life/World มีวันที่ในระบบขาย — ห้าม), 'ขายหมดทุกโครงการ/ส่งมอบก่อนกำหนด' (คำเซลส์ ไม่มีหลักฐาน รายงาน 2.8 ข้อ 9), ชื่อผู้บริหาร, นิติบุคคลผู้ขาย/ที่อยู่บริษัท (ที่อยู่ไม่ใช่ที่ตั้งโครงการ), ความสัมพันธ์ทางกฎหมายของนิติบุคคล · ข้อให้เจ้าของตัดสิน: ภาพผนังรางวัลมีชื่อ 'Embassy' บนป้ายปี 2025 (รายงาน 2.8 ข้อ 6 ไม่รู้ว่าเป็นโครงการใด) ถ้ากลัวลูกค้าเข้าใจผิดให้ครอปเหลือแถวล่าง หรือเปลี่ยนเป็นภาพอื่น · 25 พ.ย. (รีวิวการตลาด p0/p1): โลโก้เป็นไฟล์ของการตลาดเอง ขาวบนพื้นใส (n_prj_dev_logo) แทนครอปจาก intro-002 ที่เป็นกล่องขาวบนจอมืด — pad ให้เป็นสัดส่วนเดียวกับภาพรางวัล หน้าหุ่นจะได้ไม่ตัดหัวสิงโตตอนเฟรมแรก · ภาพรางวัลตัดใหม่ทั้งความกว้างสไลด์ (n_prj_dev_awards) ป้ายครบสิบใบพร้อมปี จอห้องแสดงทั้งภาพเต็มความกว้าง ไม่ซูม ไม่ครอป ('ไม่เต็มจอ ปรับเป็นแบบเต็มจอ อย่าครอปภาพ')"
  },
  {
   "id": "project_concept",
@@ -809,24 +810,28 @@
     {
      "label_en": "Miki Haim",
      "asset": "n_exec_ceo",
+     "wide_asset": "n_exec_ceo_seated",
      "note_en": "Chief Executive Officer",
      "line": 0
     },
     {
      "label_en": "Pudthachad Sucharitakul",
      "asset": "n_exec_coo",
+     "wide_asset": "n_exec_coo_seated",
      "note_en": "Chief Operating Officer",
      "line": 1
     },
     {
      "label_en": "Dor Haim",
      "asset": "n_exec_cfo",
+     "wide_asset": "n_exec_cfo_seated",
      "note_en": "Chief Financial Officer",
      "line": 2
     },
     {
      "label_en": "Moran S. Haim",
      "asset": "n_exec_gm",
+     "wide_asset": "n_exec_gm_seated",
      "note_en": "General Manager",
      "line": 3
     }
@@ -851,7 +856,8 @@
   ],
   "sources": [
    "report:02_developer.md#2.10.1 ทีมผู้บริหาร (CEO Miki Haim · COO Pudthachad Sucharitakul (พุทธชาด สุจริตกุล) · GM Moran S. Haim · CFO Dor Haim)",
-   "assets:saleskit/embassy_life_sales_kit_2.0.pdf p.1–2"
+   "assets:saleskit/embassy_life_sales_kit_2.0.pdf p.1–2",
+   "assets:marketing_1125/exec/exec_page.png (the seated portraits marketing sent 25 Nov, review p3: robot face head-and-shoulders n_exec_*, event screen seated n_exec_*_seated)"
   ],
   "notes_th": "เจ้าของ 15 ต.ค.: \"เปิดเผยชื่อได้\" และ \"ขอ motion\" ให้คำถามภาพผู้บริหาร — สั่งทับ FAQ 19 ของรายงาน (\"แชทบอทไม่เปิดเผยชื่อ ... ผู้บริหาร\") และข้อห้ามภาพคนเฉพาะภาพผู้บริหารชุดนี้ · ข้อมูลระดับกลุ่มจาก Sales Kit Embassy Life 2.0 (รายงาน 2.10) · ชื่อพนักงานขาย/ลูกค้ายังไม่เปิดเผยเหมือนเดิม · ลำดับ CEO → COO → CFO → GM (เจ้าของ 16 ต.ค. ถามว่าให้ CFO มาก่อน GM ไหม — ตำแหน่ง C-level ก่อนผู้จัดการทั่วไปตามธรรมเนียม ลำดับเดิมมาจากหน้า Sales Kit ไม่ใช่ลำดับตำแหน่ง)"
  },
@@ -980,7 +986,311 @@
      "tap": false
     }
    ],
-   "end_hint_en": "16 projects since 2006 · Embassy World is next"
+   "end_hint_en": "16 projects since 2006 · Embassy World is next",
+   "skyline": {
+    "title_en": "16 projects",
+    "sub_en": "Since 2006 · Pattaya",
+    "line": 0,
+    "next": {
+     "label_en": "Embassy World",
+     "sub_en": "Next",
+     "line": 4,
+     "cue_en": [
+      "Embassy World"
+     ],
+     "x": 1252.0,
+     "y": 340.0,
+     "x1": 1222.0,
+     "y1": 340.0,
+     "x2": 1282.0,
+     "y2": 462.0,
+     "at": 0.642
+    },
+    "x1": 80.0,
+    "x2": 1300.0,
+    "y2": 462.0,
+    "at": [
+     0.098,
+     0.162,
+     0.41,
+     0.054,
+     0.104
+    ],
+    "order_bottom_up": [0, 3, 1, 4, 2, 5, 6, 7, 8, 9, 10, 12, 11, 14, 13, 15],
+   "projects": [
+     {
+      "label_en": "Hyde Park I",
+      "sub_en": "2006 – 2008",
+      "asset": "n_dev_sky_hyde_park_1",
+      "line": 1,
+      "cue_en": [
+       "Hyde Park I"
+      ],
+      "side": "below",
+      "x": 123.8,
+      "y": 462.0,
+      "x1": 87.8,
+      "y1": 414.4,
+      "x2": 167.3,
+      "y2": 462.0,
+      "at": 0.162
+     },
+     {
+      "label_en": "Hyde Park II",
+      "sub_en": "2006 – 2008",
+      "asset": "n_dev_sky_hyde_park_2",
+      "line": 1,
+      "cue_en": [
+       "and II",
+       "Hyde Park II"
+      ],
+      "side": "below",
+      "x": 222.6,
+      "y": 462.0,
+      "x1": 190.1,
+      "y1": 419.8,
+      "x2": 266.5,
+      "y2": 462.0,
+      "at": 0.284
+     },
+     {
+      "label_en": "Sunset Boulevard I",
+      "sub_en": "2006 – 2008",
+      "asset": "n_dev_sky_sunset_boulevard_1",
+      "line": 1,
+      "cue_en": [
+       "Sunset Boulevard I"
+      ],
+      "side": "below",
+      "x": 357.9,
+      "y": 462.0,
+      "x1": 324.1,
+      "y1": 410.8,
+      "x2": 387.1,
+      "y2": 462.0,
+      "at": 0.351
+     },
+     {
+      "label_en": "Pattaya Heights",
+      "sub_en": "2007 – 2008",
+      "asset": "n_dev_sky_pattaya_heights",
+      "line": 1,
+      "cue_en": [
+       "Pattaya Heights"
+      ],
+      "side": "above",
+      "x": 171.2,
+      "y": 405.6,
+      "x1": 136.0,
+      "y1": 405.1,
+      "x2": 208.6,
+      "y2": 462.0,
+      "at": 0.568
+     },
+     {
+      "label_en": "Park Lane Jomtien",
+      "sub_en": "2009 – 2010",
+      "asset": "n_dev_sky_park_lane_jomtien",
+      "line": 1,
+      "cue_en": [
+       "Park Lane"
+      ],
+      "side": "above",
+      "x": 290.3,
+      "y": 441.1,
+      "x1": 241.4,
+      "y1": 416.8,
+      "x2": 347.9,
+      "y2": 462.0,
+      "at": 0.797
+     },
+     {
+      "label_en": "Sunset Boulevard II",
+      "sub_en": "2010 – 2013",
+      "asset": "n_dev_sky_sunset_boulevard_2",
+      "line": 2,
+      "cue_en": [
+       "Sunset Boulevard II"
+      ],
+      "side": "above",
+      "x": 413.3,
+      "y": 413.1,
+      "x1": 387.1,
+      "y1": 410.8,
+      "x2": 440.0,
+      "y2": 462.0,
+      "at": 0.066
+     },
+     {
+      "label_en": "View",
+      "sub_en": "2010 – 2014",
+      "asset": "n_dev_sky_view",
+      "line": 2,
+      "cue_en": [
+       "View"
+      ],
+      "side": "below",
+      "x": 460.5,
+      "y": 462.0,
+      "x1": 417.3,
+      "y1": 344.9,
+      "x2": 507.6,
+      "y2": 462.0,
+      "at": 0.344
+     },
+     {
+      "label_en": "Paradise Park",
+      "sub_en": "2010 – 2013",
+      "asset": "n_dev_sky_paradise_park",
+      "line": 2,
+      "cue_en": [
+       "Paradise Park"
+      ],
+      "side": "above",
+      "x": 519.2,
+      "y": 404.1,
+      "x1": 469.9,
+      "y1": 402.7,
+      "x2": 577.0,
+      "y2": 462.0,
+      "at": 0.41
+     },
+     {
+      "label_en": "Art on the Hill",
+      "sub_en": "2011 – 2014",
+      "asset": "n_dev_sky_art_on_the_hill",
+      "line": 2,
+      "cue_en": [
+       "Art on the Hill"
+      ],
+      "side": "below",
+      "x": 576.8,
+      "y": 462.0,
+      "x1": 535.1,
+      "y1": 390.5,
+      "x2": 631.2,
+      "y2": 462.0,
+      "at": 0.607
+     },
+     {
+      "label_en": "The Vision",
+      "sub_en": "2012 – 2015",
+      "asset": "n_dev_sky_the_vision",
+      "line": 2,
+      "cue_en": [
+       "Vision"
+      ],
+      "side": "above",
+      "x": 630.8,
+      "y": 331.7,
+      "x1": 607.2,
+      "y1": 326.6,
+      "x2": 773.1,
+      "y2": 462.0,
+      "at": 0.902
+     },
+     {
+      "label_en": "Amazon Residence",
+      "sub_en": "2013 – 2017",
+      "asset": "n_dev_sky_amazon_residence",
+      "line": 3,
+      "cue_en": [
+       "Amazon"
+      ],
+      "side": "below",
+      "x": 687.1,
+      "y": 462.0,
+      "x1": 653.9,
+      "y1": 396.7,
+      "x2": 734.5,
+      "y2": 462.0,
+      "at": 0.054
+     },
+     {
+      "label_en": "City Center Residence",
+      "sub_en": "2013 – 2017",
+      "asset": "n_dev_sky_city_center",
+      "line": 3,
+      "cue_en": [
+       "City Center"
+      ],
+      "side": "above",
+      "x": 779.1,
+      "y": 412.0,
+      "x1": 701.0,
+      "y1": 374.7,
+      "x2": 851.6,
+      "y2": 462.0,
+      "at": 0.257
+     },
+     {
+      "label_en": "The Orient Resort & Spa",
+      "sub_en": "2015 – 2018",
+      "asset": "n_dev_sky_the_orient",
+      "line": 3,
+      "cue_en": [
+       "Orient"
+      ],
+      "side": "below",
+      "x": 880.6,
+      "y": 462.0,
+      "x1": 851.3,
+      "y1": 401.6,
+      "x2": 946.5,
+      "y2": 462.0,
+      "at": 0.554
+     },
+     {
+      "label_en": "The Empire Tower",
+      "sub_en": "2019 – 2023",
+      "asset": "n_dev_sky_the_empire_tower",
+      "line": 3,
+      "cue_en": [
+       "Empire Tower"
+      ],
+      "side": "above",
+      "x": 951.0,
+      "y": 340.9,
+      "x1": 906.7,
+      "y1": 328.4,
+      "x2": 1013.7,
+      "y2": 462.0,
+      "at": 0.851
+     },
+     {
+      "label_en": "Embassy",
+      "asset": "n_dev_sky_embassy",
+      "line": 4,
+      "cue_en": [
+       "Embassy"
+      ],
+      "side": "below",
+      "x": 1035.7,
+      "y": 462.0,
+      "x1": 980.8,
+      "y1": 386.3,
+      "x2": 1114.4,
+      "y2": 462.0,
+      "at": 0.224
+     },
+     {
+      "label_en": "Embassy Life",
+      "asset": "n_dev_sky_embassy_life",
+      "line": 4,
+      "cue_en": [
+       "Embassy Life"
+      ],
+      "side": "above",
+      "x": 1137.0,
+      "y": 360.7,
+      "x1": 1064.1,
+      "y1": 356.7,
+      "x2": 1197.5,
+      "y2": 462.0,
+      "at": 0.373
+     }
+    ]
+   }
   },
   "taps": [
    {
@@ -1002,8 +1312,9 @@
    "report:02_developer.md#2.10.2 ผลงานและไทม์ไลน์โครงการ (16 โครงการ 2006–2027 จาก Embassy Life Sales Kit)",
    "report:19_faq.md (ขอดูรายชื่อโครงการเดิม ... — รายชื่อ 16 โครงการ)",
    "report:02_developer.md#2.10.2 (Embassy World เป็นโครงการถัดไปของกลุ่ม)",
-   "assets:saleskit/embassy_life_sales_kit_2.0.pdf p.3–4"
+   "assets:saleskit/embassy_life_sales_kit_2.0.pdf p.3–4",
+   "assets:marketing_1125/timeline/sales_kit.svg (marketing's Sales Kit timeline, 25 Nov review p2: the 16 buildings cut out one by one, scripts/cut_saleskit_skyline.py)"
   ],
-  "notes_th": "เจ้าของ 15 ต.ค. \"เช็คข้อมูลกับคำถามทั้งหมด อย่าให้หลุด\" — log หุ่น 12 ต.ค. \"ขอชื่อโครงการทั้ง 16 โครงการ\" ถูกส่งทีมขาย ทั้งที่รายงานมีรายชื่อ (ไม่มีคำค้นแบบไหนดึงขึ้นมาได้) · ภาพครอปใต้กล่องตัวเลขของ Sales Kit (5,400 ยูนิตขัดกับเด็ค 6,000+) · \"Embassy\" (2023–2027) พูดตามชื่อในไทม์ไลน์ · ทุกโครงการอยู่พัทยาตามคำตอบแนะนำของรายงาน"
+  "notes_th": "เจ้าของ 15 ต.ค. \"เช็คข้อมูลกับคำถามทั้งหมด อย่าให้หลุด\" — log หุ่น 12 ต.ค. \"ขอชื่อโครงการทั้ง 16 โครงการ\" ถูกส่งทีมขาย ทั้งที่รายงานมีรายชื่อ (ไม่มีคำค้นแบบไหนดึงขึ้นมาได้) · ภาพครอปใต้กล่องตัวเลขของ Sales Kit (5,400 ยูนิตขัดกับเด็ค 6,000+) · \"Embassy\" (2023–2027) พูดตามชื่อในไทม์ไลน์ · ทุกโครงการอยู่พัทยาตามคำตอบแนะนำของรายงาน · 25 พ.ย. (รีวิวการตลาด p2 \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"): จองานใช้ params.skyline — ตึก 16 หลังตัดจาก Sales Kit svg ทีละหลัง (n_dev_sky_*) วางตามตำแหน่งในไทม์ไลน์ของ kit ขึ้นทีละหลังตอนเธอเอ่ยชื่อ ชื่อ+ปีขึ้นบนเส้นนำ (ปีจากตารางรายงาน 2.10.2; Embassy กับ Embassy Life ไม่มีปีบนจอ: 2027 คือกำหนดเสร็จที่ระบบขายไม่ได้ใช้) จบที่เส้นขอบฟ้าทั้งเส้นกับแสงตรงที่ Embassy World 'Next' · กล่องตัวเลขของ kit ไม่เอา (5,400 ยูนิตขัด 6,000+, 430,000 ตร.ม. ไม่มีในข้อมูลอนุมัติ) · คนในภาพ: ตัดฐานตึก/inpaint ตามที่บอกใน recipe แต่ละตัว · หน้าหุ่นยังใช้ items สองภาพเดิม"
  }
 ]

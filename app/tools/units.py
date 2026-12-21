@@ -31,10 +31,11 @@ import hashlib
 
 import json
 import logging
+import threading
 from pathlib import Path
 from datetime import datetime, timezone
 
-from app import turnlog
+from app import plan_copies, turnlog
 from app.config import settings
 from app.runtime_policy import (
     INVENTORY_SOURCE_ID, RuntimeResult, prepare_inventory_card,
@@ -119,6 +120,8 @@ def reset() -> None:
     _cache = _cache_path = _cache_stamp = _cache_project = None
     _live_cache.clear()
     _PLAN_VERIFIED.clear()
+    _PLAN_CHANGED.clear()
+    _PLAN_RECHECKED.clear()
     from app import unit_plans
 
     unit_plans.reset()
@@ -212,7 +215,12 @@ _live_cache: dict[tuple[str, str], tuple[float, dict]] = {}
 
 
 def live_configured() -> bool:
-    return bool(settings.inventory_url and settings.inventory_key)
+    # The program account (app/inventory_auth.py, 28 Nov) or the service key:
+    # either one is a link. The account wins when both are set (_live_get).
+    from app import inventory_auth
+
+    return bool(settings.inventory_url
+                and (settings.inventory_key or inventory_auth.configured()))
 
 
 def _normalize_room(room: str) -> str | None:
@@ -232,16 +240,52 @@ def _normalize_room(room: str) -> str | None:
     return f"{m.group(1)}-{m.group(2)}"
 
 
-def _live_get(params: dict, table: str = "units") -> list[dict]:
-    """One PostgREST read. Its own function so tests can stand it in."""
+def _live_get(params: dict, table: str = "units", *, count: bool = False) -> list[dict]:
+    """One PostgREST read. Its own function so tests can stand it in.
+
+    As the program account when its three settings are set (28 Nov: the
+    service-role key bypasses RLS and could write anything); a 401 there
+    signs in again once (app/inventory_auth.get). Otherwise the service key,
+    the code below the branch untouched. Either way a failure raises, and
+    every caller says the system cannot be checked -- never the sample.
+
+    `count=True` (find_units' view answer, review 29 Nov) asks PostgREST for
+    the exact number of matching rows (`Prefer: count=exact` -> Content-Range):
+    the server's max-rows decides how many come back, and "is this every room"
+    must not assume it is 1000. Read back with `_server_total` (None = the
+    server did not say)."""
     import httpx
 
+    from app import inventory_auth
+
+    extra = {"Prefer": "count=exact"} if count else None
+    if inventory_auth.configured():
+        r = inventory_auth.get(f"{settings.inventory_url}/rest/v1/{table}", params,
+                               **({"extra_headers": extra} if extra else {}))
+        r.raise_for_status()
+        rows = _without_excluded(r.json())
+        return _with_server_total(rows, r) if count else rows
     headers = {"apikey": settings.inventory_key,
-               "Authorization": f"Bearer {settings.inventory_key}"}
+               "Authorization": f"Bearer {settings.inventory_key}", **(extra or {})}
     r = httpx.get(f"{settings.inventory_url}/rest/v1/{table}", params=params,
                   headers=headers, timeout=8)
     r.raise_for_status()
-    return _without_excluded(r.json())
+    rows = _without_excluded(r.json())
+    return _with_server_total(rows, r) if count else rows
+
+
+def _with_server_total(rows, response) -> "_Page":
+    """Attach Content-Range's total ("0-999/1082" -> 1082; "*/0" -> 0; absent or
+    "*" -> None) to a page of rows."""
+    if not isinstance(rows, _Page):
+        rows = _Page(rows if isinstance(rows, list) else [], raw_len=len(rows) if isinstance(rows, list) else 0)
+    tail = str(response.headers.get("content-range") or "").rpartition("/")[2].strip()
+    rows.server_total = int(tail) if tail.isdigit() else None
+    return rows
+
+
+def _server_total(rows) -> int | None:
+    return getattr(rows, "server_total", None)
 
 
 def _excluded_units() -> frozenset[str]:
@@ -285,6 +329,7 @@ class _Page(list):
     def __init__(self, rows, raw_len: int):
         super().__init__(rows)
         self.raw_len = raw_len
+        self.server_total: int | None = None    # Content-Range, when asked (_live_get count=True)
 
 
 def _page_len(rows) -> int:
@@ -569,20 +614,80 @@ def _attach_unit_plan(card: dict) -> None:
         card["floorplan"] = url
 
 
+#: find_units' view filter: a closed vocabulary -> the sales system's own `view` labels.
+#: Read live 29 Nov 2026 (our project, read-only account): POOLABC in A/B/C, POOLDEF in
+#: D/E/F, "POOL ACCESS" (ground floor) in B-F, PARK in C/D/E -- the labels whose meaning
+#: the served report gives (15.5.1, owner's 23.4.2: POOLABC/DEF = the inner rooms facing
+#: the central pool). The free-text `view_contains` it replaces matched nothing for its
+#: own example "LAGOON" (a collection, not a view) nor for "sea"/"สระ", and the boss's
+#: "swimming pool view ตึกไหน ห้องไหนได้บ้าง" (29 Nov) was answered with the eight
+#: cheapest rooms of one building. Left out on purpose: EMB, ORT, ORTFar, City East,
+#: URBAN, VILLAS, Green (no approved meaning -- "ห้ามแปลให้ลูกค้า", report 15.5.1) and
+#: Garden (the owner's garden view is also every inner room, which carry the POOL labels:
+#: a Garden-only filter would answer a different question). No sea view label exists.
+_VIEWS = {"pool": ("POOLABC", "POOLDEF"),
+          "pool_access": ("POOL ACCESS",),
+          "park": ("PARK",)}
+#: ...how she names each in the result (an instruction, no sentence of hers quoted).
+_VIEW_TH = {"pool": "วิวสระ (ห้องฝั่งด้านในที่หันเข้าสระกลางโครงการ)",
+            "pool_access": "ห้อง Pool Access ชั้น G ฝั่งสระ",
+            "park": "วิวสวนสาธารณะ (ห้องที่หันออกสวนสาธารณะข้างโครงการ)"}
+#: Examples the view answer shows: spread over the buildings, one each first.
+_VIEW_EXAMPLES = 8
+#: The words a view arrives in -> the enum: the enum itself, and what the old
+#: free-text `view_contains` was fed (its own description said "POOL"). A DB
+#: label of one side only (POOLABC, POOLDEF) is not here: mapped to `pool` it
+#: would widen the guest's narrower ask. Anything else = "unknown view".
+_VIEW_WORDS = {"pool": "pool", "park": "park", "poolaccess": "pool_access"}
+
+
+def _view_key(value) -> str | None:
+    """None for no view; an enum key; or the given text (refused by the caller)."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    word = re.sub(r"[\s_\-]+", "", text.lower())
+    return _VIEW_WORDS.get(word, text.lower())
+
+
+def _spread_by_building(rows: list[dict], limit: int = _VIEW_EXAMPLES) -> list[dict]:
+    """Up to `limit` rows, one per building in turn (A, B, ... then a second each):
+    "ตึกไหนได้บ้าง" is answered by the buildings, not by the cheapest end of one."""
+    by_building: dict[str, list[dict]] = {}
+    for r in sorted(rows, key=lambda r: str(r.get("unit_no") or "")):
+        code = ((r.get("floors") or {}).get("buildings") or {}).get("code") or ""
+        by_building.setdefault(code, []).append(r)
+    picked: list[dict] = []
+    depth = 0
+    while len(picked) < limit and any(len(v) > depth for v in by_building.values()):
+        for code in sorted(by_building):
+            if len(picked) >= limit:
+                break
+            if len(by_building[code]) > depth:
+                picked.append(by_building[code][depth])
+        depth += 1
+    return picked
+
+
 @tool(
     name="find_units",
     description=(
         "ค้นห้องว่างจากระบบผังขายตามเงื่อนไข เช่น ขอห้อง 2 ห้องนอน ราคาไม่เกินสี่ล้าน "
         "ขอห้องวิวสระ หรือตึก A มีอะไรว่าง ใส่เฉพาะเงื่อนไขที่ลูกค้าพูดเองเท่านั้น "
         "ห้ามอนุมานหรือเติม building/view เอง ถ้าลูกค้าบอกเพียงจำนวนห้องนอนให้ใส่ bedrooms อย่างเดียว "
+        "ลูกค้าพูดถึงวิวสระหรือวิวสวนสาธารณะ (เช่น ตึกไหน ห้องไหนได้บ้าง) ให้ใส่ view "
+        "คู่กับเงื่อนไขอื่นที่ลูกค้าพูดเองด้วย เช่น จำนวนห้องนอน ตึก หรืองบ "
         "ผลลัพธ์คือรายการจริงจากระบบ ให้อ่านจากรายการเท่านั้น "
         "ห้ามแต่งห้องหรือราคาเพิ่ม ถ้ารายการว่างให้บอกตรงๆ ว่าไม่พบตามเงื่อนไข"
     ),
     parameters={
         "type": "object",
         "properties": {
-            "max_price_thb": {"type": "number", "description": "ราคาไม่เกิน (บาท)"},
-            "min_price_thb": {"type": "number", "description": "ราคาตั้งแต่ (บาท)"},
+            # Robot 1 Dec: "7 milliót" in a Hungarian call was searched as baht and spoken back as forint.
+            "max_price_thb": {"type": "number", "description": ("ราคาไม่เกิน (บาท) ลูกค้าบอกตัวเลขโดยไม่บอกสกุลเงิน "
+                                                                "= บาท; บอกสกุลอื่น ให้ถามงบเป็นบาทก่อน")},
+            "min_price_thb": {"type": "number", "description": ("ราคาตั้งแต่ (บาท) ลูกค้าบอกตัวเลขโดยไม่บอกสกุลเงิน "
+                                                                "= บาท; บอกสกุลอื่น ให้ถามงบเป็นบาทก่อน")},
             "bedrooms": {
                 "type": "integer",
                 "minimum": 0,
@@ -593,28 +698,60 @@ def _attach_unit_plan(card: dict) -> None:
                 "type": "string",
                 "description": "รหัสตึก เช่น A; ใส่เมื่อคำพูดลูกค้าระบุตึกเท่านั้น ห้ามเดาหรือใส่ค่าเริ่มต้น",
             },
-            "view_contains": {"type": "string",
-                              "description": "คำในชื่อวิว เช่น POOL, LAGOON; ใส่เมื่อคำพูดลูกค้าระบุวิวเท่านั้น ห้ามเดา"},
+            "view": {"type": "string", "enum": list(_VIEWS),
+                     "description": ("วิวที่ลูกค้าพูดเอง: pool = วิวสระ/ลากูน (swimming pool view), "
+                                     "park = วิวสวนสาธารณะ, pool_access = ห้อง Pool Access ชั้น G "
+                                     # Robot 1 Dec: "วิวทะเล ไม่มีในตัวกรองนี้" was read as "the project has none" --
+                                     # a buyer asking for a partial sea view was told twice there is no such room.
+                                     # (and named the tool: "ข้อมูลโครงการ" is the prompt's facts block, which has no
+                                     # floors for it -- review 4 Dec.)
+                                     "วิวทะเลไม่ได้อยู่ในตัวกรองนี้ แต่โครงการมีห้องที่เห็นทะเลบางชั้นบางอาคาร: ลูกค้าถามวิวทะเล "
+                                     "ให้เรียก search_condo_info หรือเรื่องวิวบนจอก่อนตอบ ห้ามตอบจากความจำ ห้ามบอกว่าทั้งโครงการไม่มี "
+                                     "วิวอื่นห้ามเดาหรือใส่แทน")},
         },
     },
     tags=["units"],
     blocking=True,
+    # Numbers of rooms reach the screen only, never the model (review 29 Nov).
+    screen_only=("count", "total"),
 )
 def find_units(max_price_thb: float | None = None,
                min_price_thb: float | None = None,
                bedrooms: int | None = None,
                building: str | None = None,
+               view: str | None = None,
                view_contains: str | None = None) -> dict:
     """Item 11 on the sales list, running against the real inventory.
 
     Availability is the default filter, not an option: the question this
     answers is "what can I buy", and a sold unit in that list is an
     embarrassment at the desk. The model may narrow further, never widen.
+
+    `view_contains` is the old free-text filter, deprecated (29 Nov) and no
+    longer declared to the model -- but kept in the signature: the registry
+    drops an argument the handler does not take with only a warning, so a call
+    copied from history or invented (`view_contains="POOL"`) would have come
+    back ok with the cheapest rooms of the whole project, read as pool view.
+    It maps onto the enum or is refused (review 29 Nov); never unfiltered.
     """
     if not live_configured():
         return {"ok": False, "error": "no live inventory",
                 "instruction": ("เครื่องนี้ยังไม่ได้ต่อระบบผังขาย ให้บอกลูกค้าว่า "
                                 "ขอเช็ครายการห้องว่างกับฝ่ายขาย ห้ามแต่งรายการเอง")}
+    view_key = _view_key(view)
+    if view_contains is not None and str(view_contains).strip():
+        legacy = _view_key(view_contains)
+        if legacy not in _VIEWS or (view_key is not None and view_key != legacy):
+            view_key = "?"                       # unmapped, or two views that disagree
+        else:
+            view_key = legacy
+    if view_key is not None and view_key not in _VIEWS:
+        return {"ok": False, "error": "unknown view",
+                "instruction": ("ตัวกรองวิวมีแค่วิวสระ วิวสวนสาธารณะ และห้อง Pool Access "
+                                "วิวทะเล: โครงการมีห้องที่เห็นทะเลบางชั้นบางอาคาร ค้น search_condo_info ก่อน แล้วตอบตามชั้นและอาคารที่ผลบอก "
+                                "ห้ามบอกว่าทั้งโครงการไม่มี ห้ามบอกว่าห้อง ชั้น หรืออาคารที่ผลไม่ได้เอ่ยถึงเห็นทะเล "
+                                "วิวอื่นให้ตอบจาก search_condo_info หรือส่งต่อทีมขายเช็กเป็นรายห้อง "
+                                "ห้ามพูดว่าไม่มีข้อมูล ห้ามเดาห้อง")}
     # A budget question reads best-first: promo_price.asc answered "มีเงิน
     # 10 ล้าน ซื้อห้องไหนได้บ้าง" with the eight cheapest studios in the
     # building — measured 2026-08-27: the budget actually reached 59 LAGOON
@@ -628,10 +765,16 @@ def find_units(max_price_thb: float | None = None,
                 "instruction": "จำนวนห้องนอนต้องเป็นศูนย์ถึงสี่ ให้ถามลูกค้าใหม่ ห้ามเดา"}
     select = (_LIVE_SELECT.replace("unit_types(name)", "unit_types!inner(name)")
               if bedrooms is not None else _LIVE_SELECT)
+    # A view asked without a budget: "ตึกไหน ห้องไหนได้บ้าง" -- every matching
+    # available room is read (PostgREST serves at most 1000 a page; the pool
+    # labels had ~380 rooms in all on 29 Nov) so the answer names the
+    # buildings and shows examples from each, never the cheap end of one.
+    by_view = view_key is not None and not budget_filtered
     params: dict = _scoped({"select": select, "status": "eq.available",
-                            "order": ("promo_price.desc" if descending
+                            "order": ("unit_no.asc" if by_view else
+                                      "promo_price.desc" if descending
                                       else "promo_price.asc"),
-                            "limit": "48" if descending else "8"})
+                            "limit": "1000" if by_view else "48" if descending else "8"})
     price_parts = []
     if min_price_thb:
         price_parts.append(f"promo_price.gte.{int(min_price_thb)}")
@@ -642,8 +785,9 @@ def find_units(max_price_thb: float | None = None,
     elif price_parts:
         # PostgREST takes one filter per key; ranges combine under `and=`.
         params["and"] = "(%s)" % ",".join(price_parts)
-    if view_contains:
-        params["view"] = f"ilike.*{view_contains.strip()}*"
+    if view_key is not None:
+        # quoted: "POOL ACCESS" has a space, and the label is the DB's own text
+        params["view"] = "in.(%s)" % ",".join('"%s"' % v for v in _VIEWS[view_key])
     if building:
         params["unit_no"] = f"like.{building.strip().upper()}-*"
     if bedrooms is not None:
@@ -651,7 +795,7 @@ def find_units(max_price_thb: float | None = None,
             "eq.Studio" if bedrooms == 0 else f"eq.{bedrooms} Bedroom"
         )
     try:
-        rows = _live_get(params)
+        rows = _live_get(params, count=True) if by_view else _live_get(params)
     except Exception:
         logger.exception("live inventory unreachable")
         return {"ok": False, "error": "inventory unreachable",
@@ -659,6 +803,28 @@ def find_units(max_price_thb: float | None = None,
                                 "ว่าขอตรวจสอบกับฝ่ายขาย ห้ามแต่งรายการเอง")}
     total = None
     page = _page_len(rows)                    # what the server sent, before exclusions
+    view_buildings: list[str] = []
+    view_complete = view_all = False
+    if by_view:
+        # Every row the building list is built from passes the checks the shown
+        # cards pass (review 29 Nov: the list was read off raw rows): the
+        # exclusions (again, whatever _live_get did), available only, and each
+        # row's own scope/freshness through the inventory policy.
+        server_total = _server_total(rows)
+        gone = _excluded_units()
+        rows = [r for r in rows if str(r.get("unit_no") or "").strip().upper() not in gone]
+        if any(row.get("status") != "available" for row in rows):
+            return _blocked_inventory_state("unexpected_inventory_status")
+        checked = [_prepared_live_card(_card_from_live(r), allow_price=False) for r in rows]
+        blocked = next((item for item in checked if not item.allowed), None)
+        if blocked:
+            return _blocked_inventory(blocked)
+        view_buildings = sorted({item.payload.get("building") for item in checked} - {None, ""})
+        # Every matching room came back only when the server SAID how many match
+        # and sent that many (its max-rows, not a number assumed here).
+        view_complete = server_total is not None and page >= server_total
+        rows = _spread_by_building(rows)
+        view_all = view_complete and len(rows) == len(checked)
     if descending:
         # Variety beats eight twins: one unit per size first (the guest is
         # choosing a room type, not a room number), then fill from the top.
@@ -668,7 +834,15 @@ def find_units(max_price_thb: float | None = None,
         pool = list(rows)
         if not total_known:
             have = {r.get("unit_no") for r in pool}
-            cheap = _live_get({**params, "order": "promo_price.asc"})
+            try:
+                cheap = _live_get({**params, "order": "promo_price.asc"})
+            except Exception:
+                # Review 28 Nov: this read sat outside the try above, so its
+                # failure (or the call's deadline) reached the registry as a bare
+                # "tool unavailable". The full first page is live and in budget:
+                # answer from it alone (the count already hedges: capped).
+                logger.exception("find_units: the cheap-end read failed -- the first page alone")
+                cheap = []
             pool += [r for r in cheap if r.get("unit_no") not in have]
         else:
             total = len(rows)
@@ -698,51 +872,88 @@ def find_units(max_price_thb: float | None = None,
     trace = (prepared_cards[0] if prepared_cards else RuntimeResult(
         True, settings.project_id, INVENTORY_SOURCE_ID,
         "fresh_scoped_inventory_empty", {})).trace()
-    # The query is capped, and "ทั้งหมด 8 ห้อง" was once said on screen
-    # about a budget that actually fits 105 — the cap spoken as the total.
-    # A full count costs a second request; honesty costs a word.
-    if descending:
+    # No number of rooms in anything the model is told, on any path (owner 12 Oct
+    # "ยังว่าง 586 ห้อง" nobody asked for; review 29 Nov: the budget path still
+    # said "ทั้งหมด N ห้องในงบ" / "พบ N ห้อง"). What stays is whether the list is
+    # every room or a sample -- in words: the cap once got spoken as the total
+    # ("ทั้งหมด 8 ห้อง" for a budget that fit 105), and a known-complete list
+    # hedged as "maybe more" is the same dishonesty mirrored. `total`/`count` go
+    # to the screen only (screen_only); the desk screen shows no count either.
+    if by_view:
+        capped = not view_all
+        scope_phrase = ""                  # the view sentence below says it
+    elif descending:
         capped = total is None
-        count_phrase = (f"ทั้งหมด {total} ห้องในงบ (แสดง {len(units_found)} "
-                        "ห้องคละขนาด เรียงจากราคาสูงในงบลงมา)"
+        everything = total is not None and total <= len(units_found)
+        scope_phrase = ("รายการนี้คือห้องว่างทุกห้องในงบตอนนี้" if everything else
+                        "รายการนี้เป็นตัวอย่างห้องในงบคละขนาด เรียงจากราคาสูงในงบลงมา ยังมีห้องอื่นในงบอีก"
                         if total is not None else
-                        f"หลายสิบห้องในงบ (แสดงตัวอย่าง {len(units_found)} "
-                        "ห้องคละขนาด เรียงจากราคาสูงในงบลงมา อาจมีมากกว่านี้)")
+                        "รายการนี้เป็นตัวอย่างห้องในงบคละขนาด เรียงจากราคาสูงในงบลงมา อาจมีมากกว่านี้")
     else:
         capped = page >= 8
-        count_phrase = (f"อย่างน้อย {len(units_found)} ห้อง (แสดงตัวอย่าง "
-                        f"{len(units_found)} รายการ อาจมีมากกว่านี้)"
-                        if capped else f"{len(units_found)} ห้อง")
+        scope_phrase = ("รายการนี้เป็นตัวอย่างห้องว่าง อาจมีมากกว่านี้" if capped else
+                        "รายการนี้คือห้องว่างทุกห้องตามเงื่อนไขตอนนี้")
     turnlog.record("find_units", count=len(units_found), capped=capped,
-                   max_price=max_price_thb, bedrooms=bedrooms, building=building)
-    if settings.units_show_price:
+                   max_price=max_price_thb, bedrooms=bedrooms, building=building,
+                   **({"view": view_key} if view_key else {}))
+    if by_view:
+        # The buildings and a few rooms answer "ตึกไหน ห้องไหน". Rooms and floors
+        # are listed as data, no sentence of hers quoted.
+        label = _VIEW_TH[view_key]
+        if not units_found:
+            instruction = (f"ตอนนี้ไม่พบห้อง{label}ที่ยังว่างตามเงื่อนไขนี้ในระบบผังขาย "
+                           "บอกลูกค้าตรงๆ อย่างเป็นธรรมชาติ แล้วชวนดูวิวหรือแบบห้องอื่น "
+                           "หรือให้ทีมขายช่วยเช็กเพิ่ม ห้ามพูดว่าไม่มีข้อมูล")
+        else:
+            examples = ", ".join("%s (อาคาร %s ชั้น %s)" % (c.get("room"), c.get("building"), c.get("floor"))
+                                 for c in units_found)
+            instruction = (f"ห้อง{label}ที่ยังว่างตอนนี้มีที่อาคาร {', '.join(view_buildings)}"
+                           + ("" if view_complete else " และอาจมีอาคารอื่นอีก")
+                           + (f" ห้องว่างตามเงื่อนไขตอนนี้มีเท่าที่อยู่ในรายการ: {examples} "
+                              if view_all else
+                              f" ตัวอย่างห้องว่างจริงจากระบบผังขาย ณ ตอนนี้: {examples} "
+                              "รายการนี้เป็นตัวอย่าง ยังมีห้องอื่นอีก ")
+                           + "ตอบโดยบอกชื่ออาคารที่มี แล้วยกตัวอย่างเลขห้องสองถึงสามห้องจากรายการ "
+                           "ห้ามอ่านรหัสวิวในระบบออกเสียง ห้ามแต่งห้องเพิ่ม")
+        if not settings.units_show_price:
+            instruction += " ห้ามพูดหรือเดาราคา ราคาให้คุยกับฝ่ายขายโดยตรง"
+    elif settings.units_show_price:
         instruction = (
-            f"พบ{count_phrase} อ่านจากรายการเท่านั้น ไล่สองถึงสามห้องแรกสั้นๆ "
-            "เลขห้อง ขนาด ราคา ห้ามแต่งห้องเพิ่ม "
-            "รายการนี้เป็นห้องว่างจริง ณ ตอนนี้จากระบบผังขาย"
+            f"ห้องว่างจริง ณ ตอนนี้จากระบบผังขาย {scope_phrase} อ่านจากรายการเท่านั้น "
+            "ไล่สองถึงสามห้องแรกสั้นๆ เลขห้อง ขนาด ราคา ห้ามแต่งห้องเพิ่ม"
         )
     else:
         instruction = (
-            f"พบ{count_phrase} อ่านจากรายการเท่านั้น ไล่เลขห้องกับขนาด "
-            "สองถึงสามห้องแรกสั้นๆ ห้ามแต่งห้องเพิ่ม "
-            "รายการนี้เป็นห้องว่างจริง ณ ตอนนี้จากระบบผังขาย"
+            f"ห้องว่างจริง ณ ตอนนี้จากระบบผังขาย {scope_phrase} อ่านจากรายการเท่านั้น "
+            "ไล่เลขห้องกับขนาดสองถึงสามห้องแรกสั้นๆ ห้ามแต่งห้องเพิ่ม"
         )
         if budget_filtered:
             instruction += (
                 " ทุกห้องในรายการอยู่ในงบที่ถาม แต่นโยบายคือไม่เปิดเผยตัวเลขราคา "
                 "ห้ามพูดหรือเดาราคา ให้บอกว่าราคาแน่นอนคุยกับฝ่ายขายโดยตรง"
             )
+    instruction += " ห้ามพูดจำนวนห้องที่เหลือหรือจำนวนห้องว่าง"
+    if budget_filtered:
+        instruction += " งบที่ค้นเป็นเงินบาทไทย พูดถึงงบให้พูดว่าบาททุกภาษา ห้ามเปลี่ยนเป็นสกุลเงินอื่น"
     # Owner 12 Oct on the robot: she named a room and the screen kept the
     # last slide -- "อันนี้ต้องโชว์เป็นห้อง". The list screen is not drawn on the
     # robot face; the room card is.
     instruction += (" ถ้าแนะนำห้องเจาะจงหรือลูกค้าสนใจห้องใด ให้เรียก show_unit ห้องแรกที่พูดถึงทันที "
                     "เพื่อขึ้นการ์ดห้องบนจอ")
-    return {"ok": True, "screen": "unitlist", "units": units_found,
-            "count": len(units_found),
-            "total": total,          # known exact total, or None when capped
-            "capped": capped,
-            "policy_trace": trace,
-            "instruction": instruction}
+    # The POOL ACCESS label's approved meaning wherever it reaches her (show_unit,
+    # compare_unit_types and show_room_type carried it; this list did not, and
+    # a pool-view list holds ground-floor POOL ACCESS rooms).
+    instruction += _pool_access_note(*(v for c in units_found
+                                       for v in (c.get("aspect"), c.get("collection"))))
+    out = {"ok": True, "screen": "unitlist", "units": units_found,
+           "count": len(units_found),
+           "total": total,          # known exact total, or None when capped
+           "capped": capped,
+           "policy_trace": trace,
+           "instruction": instruction}
+    if by_view:
+        out["buildings"] = view_buildings
+    return out
 
 # ==================== the live floor plan ====================
 #
@@ -753,6 +964,12 @@ def find_units(max_price_thb: float | None = None,
 # actually sold *right now*, with no prices anywhere on it (policy).
 
 _PLAN_VERIFIED: dict[tuple[str, str, str], tuple[float, str, str, bytes]] = {}
+#: Pictures the sales app no longer serves as the manifest pins them, found by
+#: the background check behind a copy (plan_copies): downloaded, and so
+#: blocked, as if there were no copy -- until a download matches again.
+_PLAN_CHANGED: set[tuple[str, str, str]] = set()
+_PLAN_RECHECKED: dict[tuple[str, str, str], float] = {}
+_PLAN_RECHECK_S = 300.0
 
 
 def _still_allowed_plan(url: str, digest: str, media_type: str) -> bool:
@@ -812,11 +1029,84 @@ def _plan_paths() -> dict[int, str]:
         return {}
 
 
-def _verified_plan_asset(floor: int) -> RuntimeResult:
-    """Verify a deployed derivative against the project manifest before use."""
+def _download_plan(url: str) -> tuple[str, str, bytes]:
+    """(sha256, content type, bytes) of one plan picture, from the sales app."""
     import hashlib
     import httpx
 
+    digest_state = hashlib.sha256()
+    count = 0
+    chunks = []
+    with httpx.stream("GET", url, timeout=8, follow_redirects=False) as response:
+        response.raise_for_status()
+        media_type = response.headers.get("content-type", "")
+        for chunk in response.iter_bytes():
+            count += len(chunk)
+            if count > 20 * 1024 * 1024:
+                raise ValueError("plan asset exceeds size limit")
+            digest_state.update(chunk)
+            chunks.append(chunk)
+    return digest_state.hexdigest(), media_type, b"".join(chunks)
+
+
+def _recheck_plan(key: tuple[str, str, str]) -> None:
+    """Behind a copy: is the sales app still serving these bytes? The answer is
+    for the next call; nobody waits for it, and no answer changes nothing."""
+    now = _time.monotonic()
+    last = _PLAN_RECHECKED.get(key)
+    if last is not None and now - last < _PLAN_RECHECK_S:
+        return
+    _PLAN_RECHECKED[key] = now
+
+    def go() -> None:
+        try:
+            if _download_plan(key[1])[0] == key[2]:
+                return
+        except Exception as exc:
+            # "Not here" is an answer (review 11 Dec: a 404 read as "could not
+            # ask" kept a withdrawn plan on screen for good); a timeout, a
+            # busy server or no network is not one.
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if not (isinstance(status, int) and 400 <= status < 500 and status not in (408, 425, 429)):
+                logger.info("floor plan copy: could not ask the sales app (%s)", type(exc).__name__)
+                return
+        logger.warning("floor plan %s changed or gone in the sales app -- its copy is dropped",
+                       key[1].rsplit("/", 1)[-1])
+        _PLAN_CHANGED.add(key)
+        _PLAN_VERIFIED.pop(key, None)
+        plan_copies.drop(key[2])
+
+    threading.Thread(target=go, name="plan-recheck", daemon=True).start()
+
+
+def warm_plan_pictures(pause_s: float = 2.0) -> int:
+    """Fetch every floor's picture this machine has no copy of (a background
+    task at boot, main._warm_plan_pictures); how many copies there now are."""
+    if not settings.plan_picture_cache or not live_configured():
+        return 0
+    kept = 0
+    for floor in sorted(_plan_paths()):
+        expected = _plan_pin(floor)
+        if plan_copies.read(expected) is None:
+            _verified_plan_asset(floor)
+            _time.sleep(pause_s)
+        kept += plan_copies.read(expected) is not None
+    return kept
+
+
+def _plan_pin(floor: int) -> str | None:
+    from app.data_sources import source_path
+
+    try:
+        source = json.loads(source_path("floor_plan_assets", settings.project_id).read_text(encoding="utf-8"))
+        return next((item.get("display_derivative_sha256") for item in source.get("floors", [])
+                     if isinstance(item, dict) and item.get("floor") == floor), None)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def _verified_plan_asset(floor: int) -> RuntimeResult:
+    """Verify a deployed derivative against the project manifest before use."""
     from app.data_sources import source_path
 
     try:
@@ -839,28 +1129,29 @@ def _verified_plan_asset(floor: int) -> RuntimeResult:
         key = (settings.project_id, url, expected)
         now = _time.monotonic()
         cached = _PLAN_VERIFIED.get(key)
+        copy = None
         if cached and now - cached[0] < 300:
             digest, media_type = cached[1], cached[2]
         else:
-            digest_state = hashlib.sha256()
-            count = 0
-            chunks = []
-            with httpx.stream("GET", url, timeout=8, follow_redirects=False) as response:
-                response.raise_for_status()
-                media_type = response.headers.get("content-type", "")
-                for chunk in response.iter_bytes():
-                    count += len(chunk)
-                    if count > 20 * 1024 * 1024:
-                        raise ValueError("plan asset exceeds size limit")
-                    digest_state.update(chunk)
-                    chunks.append(chunk)
-            digest = digest_state.hexdigest()
+            if settings.plan_picture_cache and key not in _PLAN_CHANGED:
+                copy = plan_copies.read(expected)
+            if copy is not None:
+                # read() hashed the bytes against `expected`, the same check
+                # a download gets below; only webp is ever kept.
+                digest, media_type, body = expected, "image/webp", copy
+            else:
+                digest, media_type, body = _download_plan(url)
         result = prepare_plan_asset(
             source, entry, expected_project_id=settings.project_id,
             observed_sha256=digest, content_type=media_type)
         if result.allowed:
             if not cached or now - cached[0] >= 300:
-                _PLAN_VERIFIED[key] = (now, digest, media_type, b"".join(chunks))
+                _PLAN_VERIFIED[key] = (now, digest, media_type, body)
+                if copy is not None:
+                    _recheck_plan(key)
+                elif settings.plan_picture_cache:
+                    _PLAN_CHANGED.discard(key)
+                    plan_copies.save(digest, body)
                 # A floor plan is at most 20 MiB. Keep only a small recent set.
                 while len(_PLAN_VERIFIED) > 8:
                     _PLAN_VERIFIED.pop(next(iter(_PLAN_VERIFIED)))
@@ -1003,8 +1294,35 @@ def live_probe() -> tuple[bool, str]:
     the newest member: a paste-damaged key already produced a session where
     the robot apologised for the sales system being down while it was fine.
     """
+    from app import inventory_auth
+
     if not live_configured():
         return True, "unit inventory: OFF (no INVENTORY_SUPABASE_URL/KEY) — show_unit uses the file/sample chain"
+    if inventory_auth.configured():
+        # The program account: this probe is also its first sign-in, so the
+        # first guest's question does not pay for it.
+        try:
+            r = inventory_auth.get(
+                f"{settings.inventory_url}/rest/v1/units",
+                _scoped({"select": "id," + _SCOPE_EMBED, "limit": "1"}),
+                extra_headers={"Prefer": "count=exact"}, timeout=4)
+            r.raise_for_status()
+            total = (r.headers.get("content-range") or "?/?").split("/")[-1]
+            return True, (f"unit inventory: LIVE ({total} units of {settings.inventory_project} "
+                          f"at {settings.inventory_url.split('//')[-1]}, program account)")
+        except inventory_auth.InventoryAuthError as exc:
+            # Its message is built to carry no secret: grant, HTTP status, error code.
+            return False, ("unit inventory: CONFIGURED BUT SIGN-IN FAILED (%s) — show_unit will "
+                           "refuse honestly; check INVENTORY_SUPABASE_EMAIL/PASSWORD/"
+                           "PUBLISHABLE_KEY in .env" % exc)
+        except Exception as exc:
+            return False, ("unit inventory: CONFIGURED BUT UNREACHABLE (%s) — "
+                           "show_unit will refuse honestly; check the URL/account in .env"
+                           % type(exc).__name__)
+    partial = inventory_auth.missing()
+    if len(partial) < 3:
+        logger.warning("inventory program account half set (missing %s) -- using the service key",
+                       ", ".join(partial))
     try:
         import httpx
 
@@ -1038,13 +1356,24 @@ def live_probe() -> tuple[bool, str]:
 # team wrote into condo_facts.json — or "no map yet".
 
 
+#: No promotion on offer (the approved fact "โปรโมชั่น": "ตอนนี้ยังไม่มี"). Robot 7 Dec: "Can you give me a
+#: discount?" -> "There are currently no promotions or discounts available in the system." -- this text's own
+#: "ในระบบผังขาย ... ยังไม่ลงระบบ" became her "in the system" (a no-information sentence, CLAUDE.md), and the
+#: sales team it asked her to name never came up. What to say, not which word the database used. The declaration
+#: below said "ยังไม่มีโปรโมชั่นในระบบ" too (review 7 Dec; the sales-room snapshot updated with it). Not "the latest
+#: offers": the approved fact is that there are none.
+_NO_PROMOTIONS = ("ตอนนี้ยังไม่มีโปรโมชั่น ตอบหนึ่งประโยคว่าตอนนี้ยังไม่มีโปรโมชั่น "
+                  "แล้วบอกในประโยคเดียวกันว่าเงื่อนไขการซื้อสอบถามทีมขายได้ "
+                  "ห้ามพูดถึงระบบหรือข้อมูล ห้ามแต่งโปรหรือส่วนลดเอง")
+
+
 @tool(
     name="list_promotions",
     description=(
         "รายการโปรโมชั่นที่ฝ่ายขายเปิดอยู่ตอนนี้จากระบบผังขาย ใช้เมื่อลูกค้าถามว่า "
         "มีโปรโมชั่นอะไรบ้าง ห้องไหนมีโปร โปรล่าสุดคืออะไร "
         "ผลลัพธ์คือรายการจริง ณ ตอนนี้ ให้อ่านจากรายการเท่านั้น ห้ามแต่งโปรหรือตัวเลขเพิ่ม "
-        "ถ้ารายการว่างให้บอกตรงๆ ว่าตอนนี้ยังไม่มีโปรโมชั่นในระบบ"
+        "ถ้ารายการว่างให้บอกว่าตอนนี้ยังไม่มีโปรโมชั่น"
     ),
     parameters={
         "type": "object",
@@ -1070,8 +1399,7 @@ def list_promotions(building: str | None = None) -> dict:
                 "policy_trace": RuntimeResult(
                     True, settings.project_id, INVENTORY_SOURCE_ID,
                     "promotions_disabled", {}).trace(),
-                "instruction": ("ตอนนี้ยังไม่มีโปรโมชั่น ให้บอกลูกค้าตรงๆ "
-                                "และแนะนำให้สอบถามฝ่ายขายเผื่อมีโปรที่ยังไม่ลงระบบ")}
+                "instruction": _NO_PROMOTIONS}
     params = _scoped({"select": _PROMO_SELECT, "active": "eq.true",
                       "units.status": "neq.sold", "order": "updated_at.desc",
                       "limit": "24"}, via="units.")
@@ -1102,8 +1430,7 @@ def list_promotions(building: str | None = None) -> dict:
     if not items:
         return {"ok": True, "screen": "promotions", "promotions": [], "count": 0,
                 "policy_trace": trace,
-                "instruction": ("ตอนนี้ยังไม่มีโปรโมชั่นเปิดอยู่ในระบบผังขาย ให้บอกลูกค้าตรงๆ "
-                                "และแนะนำให้สอบถามฝ่ายขายเผื่อมีโปรที่ยังไม่ลงระบบ")}
+                "instruction": _NO_PROMOTIONS}
     return {"ok": True, "screen": "promotions", "promotions": items, "count": len(items),
             "policy_trace": trace,
             "instruction": (f"มีห้องที่ติดธงโปรโมชั่น {len(items)} ห้องในระบบ "
@@ -1398,9 +1725,14 @@ def show_quotation(room: str, ownership: str = "thai", currency: str | None = No
         return {"ok": False, "error": "bad currency code",
                 "instruction": "สกุลเงินต้องเป็นรหัส 3 ตัว เช่น USD ให้ถามลูกค้าใหม่"}
     if not webstage.enabled():
+        # Robot 28 Nov (Emma Event): she read this out as "ขอให้ฝ่ายขายเปิด
+        # ใบเสนอราคาให้จากระบบผังขายโดยตรงได้เลยค่ะ" -- the sales team's system
+        # by name, to a guest. The hand-off in the guest's terms, the room named.
+        named = _normalize_room(room)
         return {"ok": False, "error": "web stage off",
-                "instruction": ("เครื่องนี้ไม่ได้เปิดจอเว็บ (WEB_STAGE) ให้บอกว่าขอให้ฝ่ายขาย "
-                                "เปิดใบเสนอราคาให้จากระบบผังขายโดยตรง")}
+                "instruction": ("ใบเสนอราคาเปิดบนจอนี้ไม่ได้ ห้ามบอกว่าเปิดแล้ว ให้บอกว่าทีมขายที่โต๊ะ"
+                                "จะออกใบเสนอราคา%sให้ ห้ามเอ่ยชื่อระบบ จอ หรือ WEB_STAGE"
+                                % ((" ของห้อง %s " % named) if named else ""))}
     if not live_configured():
         return {"ok": False, "error": "no live inventory",
                 "instruction": "เครื่องนี้ยังไม่ได้ต่อระบบผังขาย ให้บอกว่าขอใบเสนอราคาจากฝ่ายขาย"}
@@ -1433,6 +1765,11 @@ def show_quotation(room: str, ownership: str = "thai", currency: str | None = No
 
 
 NO_WEB_MAP = "เครื่องนี้ไม่ได้เปิดจอเว็บ ให้บอกทำเลด้วยคำพูดตามข้อมูลโครงการ"
+#: No confirmed pin (or the facts' policy blocks it): the location in words. Not "ยังไม่มีลิงก์แผนที่ที่ฝ่ายขาย
+#: ยืนยัน" -- the replay of the 4-7 Dec robot log (7 Dec) had her say exactly that to "โชว์ แผนที่", from the
+#: declaration's own sentence; an instruction's "there is no X" is a sentence she can say (CLAUDE.md).
+MAP_IN_WORDS = ("แผนที่ขึ้นจอไม่ได้ตอนนี้ ให้บอกทำเลด้วยคำพูดตามข้อมูลโครงการ "
+                "ห้ามพูดถึงลิงก์ ระบบ หรือการอนุมัติ ห้ามเดาพิกัด ระยะทาง หรือเวลาเดินทาง")
 #: Robot 20 Oct: "Can you show me the location of the project on Google Maps?"
 #: -> "I am sorry, but I am unable to display the map at the moment." The
 #: robot has no web window, but its face has the location story -- a map
@@ -1464,8 +1801,8 @@ def _no_web_map() -> str:
     name="show_map",
     description=(
         "แสดงแผนที่ตำแหน่งโครงการบนจอ (Google Maps) ใช้เมื่อลูกค้าถามว่าโครงการอยู่ตรงไหน "
-        "เดินทางยังไง ใกล้อะไร ถ้ายังไม่มีลิงก์แผนที่ที่ฝ่ายขายยืนยัน จะได้ error กลับมา "
-        "ให้บอกทำเลตามข้อมูลโครงการที่มี ห้ามเดาพิกัดหรือระยะทาง"
+        "เดินทางยังไง ใกล้อะไร ถ้าผลบอกว่าขึ้นจอไม่ได้ ให้ทำตามคำสั่งในผล "
+        "แล้วบอกทำเลตามข้อมูลโครงการ ห้ามเดาพิกัดหรือระยะทาง"
     ),
     parameters={"type": "object", "properties": {}},
     tags=["units"],
@@ -1497,7 +1834,7 @@ def show_map() -> dict:
     if not decision.allowed:
         return {"ok": False, "error": "map source policy blocked",
                 "policy_trace": decision.trace(),
-                "instruction": "ยังไม่มีลิงก์แผนที่ที่อนุมัติให้แสดง กรุณาให้ฝ่ายขายยืนยัน"}
+                "instruction": MAP_IN_WORDS}
     link = ((facts.get("map") or {}).get("url") or "").strip()
     from urllib.parse import urlsplit
 
@@ -1514,8 +1851,7 @@ def show_map() -> dict:
         valid_link = False
     if not valid_link:
         return {"ok": False, "error": "no confirmed map link",
-                "instruction": ("ยังไม่มีลิงก์แผนที่ที่ฝ่ายขายยืนยันในระบบ ให้บอกทำเลด้วยคำพูด "
-                                "ตามข้อมูลโครงการที่มี ห้ามเดาพิกัด ระยะทาง หรือเวลาเดินทาง")}
+                "instruction": MAP_IN_WORDS}
     if not webstage.enabled():
         return {"ok": False, "error": "web stage off", "instruction": _no_web_map()}
     webstage.request(link)

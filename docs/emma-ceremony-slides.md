@@ -382,7 +382,8 @@ follows), `th` is the subtitle. A slide is made of that cue's own English line a
 - every number is a number the line says, written as the line writes it (`1,066`, not `1066`), and
   stays beside the word the line puts next to it (`155 metres`, `Floor 3`) — a bare figure is refused;
 - the owner's qualifiers stay with their number in the same text/figure: **about 600 … straight
-  line**, **around 2,500 … estimate**, **about 23**;
+  line**, **about/around 10,000** (common facilities, since 28 Nov; no "estimate" — the old
+  **around 2,500 … estimate** rule is still in `QUALIFIED` but no line says 2,500 now), **about 23**;
 - characters: letters, digits, spaces and `· , . - ' ! ? :` only. No Thai, no `+ % €`, no brackets;
 - never: price, promotion, rooftop / roof deck (the word *roof* only as the text `Roof level`),
   "concept", "subject to change", invest;

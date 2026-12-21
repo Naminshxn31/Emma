@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Emma booth · install the certificate</title>
+<!-- Served over plain HTTP by app/booth_phone.py (CertHandler): the phone does not trust the booth yet, so this is the
+     one page it can open first. The booth's CA certificate and how to install it; nothing else -- no pairing code,
+     nothing about any guest. {{FINGERPRINT}} and {{PHONE_URL}} are filled in by the booth program. No script (its CSP
+     is default-src 'none'): the phone's own section opens with <details>.
+     28 Nov, the owner on an Android phone at the first version: "ทำยาก ทำยังไง อันนี้ทำที่ไหนด้วย" -- both phones' menu
+     paths in full, the fingerprint first, the "then open" address as text to copy. Now: three numbered steps, the
+     phone's Settings search (menus differ by brand) before any path, a button for the test, what success looks like. -->
+<style>
+  body { margin:0; padding:16px 16px 40px; background:#0A1428; color:#F4F7FB; font:18px/1.55 system-ui, -apple-system,
+         "Segoe UI", "Noto Sans Thai", sans-serif; }
+  h1 { font-size:25px; line-height:1.3; margin:6px 0 2px; }
+  .en { color:#A9B6CC; font-size:15px; }
+  .step { display:flex; gap:12px; align-items:flex-start; margin:22px 0 8px; font-size:20px; font-weight:600; }
+  .step b { flex:none; display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px;
+            border-radius:50%; background:#EEF2F8; color:#0A1428; }
+  a.go { display:block; text-align:center; background:#fff; color:#0A1428; font-weight:700; text-decoration:none;
+         border-radius:999px; padding:16px; margin:10px 0; font-size:20px; word-break:break-all; }
+  details { border:1px solid rgba(255,255,255,.22); border-radius:16px; margin:10px 0; }
+  summary { cursor:pointer; padding:14px 16px; font-size:20px; font-weight:700; list-style:none; }
+  summary::-webkit-details-marker { display:none; }
+  summary::after { content:" ▾"; color:#A9B6CC; }
+  details[open] summary::after { content:" ▴"; }
+  details > :not(summary) { margin-left:16px; margin-right:16px; }
+  ol { padding-left:22px; margin:0 0 10px; }
+  li { margin:8px 0; }
+  .hint { color:#A9B6CC; font-size:16px; }
+  .ok { border-left:4px solid #7BE0A8; padding:4px 0 4px 12px; }
+  .bad { border-left:4px solid #FF8A8A; padding:4px 0 4px 12px; }
+  code { word-break:break-all; font-size:14px; background:rgba(255,255,255,.08); padding:6px 8px; border-radius:8px;
+         display:block; margin-bottom:12px; }
+</style>
+</head>
+<body>
+<h1>ให้โทรศัพท์รู้จักตู้</h1>
+<p class="en">ทำครั้งเดียวต่อโทรศัพท์ · ประมาณ 1 นาที · Once per phone, about a minute</p>
+
+<div class="step"><b>1</b><span>ดาวน์โหลดใบรับรองของตู้<br><span class="en">Download the booth's certificate</span></span></div>
+<a class="go" href="/emma-booth-ca.crt">ดาวน์โหลดใบรับรอง</a>
+<p class="hint">ถ้าโทรศัพท์ถามว่าจะเก็บไฟล์ไหม ให้กด "ดาวน์โหลด" / "อนุญาต" · iPhone: เปิดหน้านี้ใน Safari</p>
+
+<div class="step"><b>2</b><span>ติดตั้งในแอปการตั้งค่า — แตะรุ่นโทรศัพท์ของคุณ<br><span class="en">Install it in Settings — tap your phone</span></span></div>
+<details>
+  <summary>Android (Samsung, Xiaomi, OPPO, vivo …)</summary>
+  <ol>
+    <li>เปิดแอป <b>การตั้งค่า</b> ของโทรศัพท์ (รูปเฟือง — ไม่ใช่ใน Chrome)</li>
+    <li>แตะช่อง <b>ค้นหา</b> ด้านบนสุด แล้วพิมพ์ <b>CA</b></li>
+    <li>แตะ <b>"ใบรับรอง CA"</b> (บางรุ่นเขียนว่า "ติดตั้งใบรับรอง CA" หรือ "CA certificate")</li>
+    <li>ขึ้นคำเตือน → กด <b>"ติดตั้งต่อไป"</b> → ใส่รหัสปลดล็อกโทรศัพท์</li>
+    <li>เลือกไฟล์ <b>emma-booth-ca.crt</b> ในโฟลเดอร์ดาวน์โหลด → เสร็จ</li>
+  </ol>
+  <p class="hint">ค้นหาไม่เจอ: การตั้งค่า → ความปลอดภัย (หรือ รหัสผ่านและความปลอดภัย) → การเข้ารหัสและข้อมูลเข้าสู่ระบบ →
+    ติดตั้งใบรับรอง → ใบรับรอง CA</p>
+  <p class="en">Settings app → search "CA" → CA certificate → Install anyway → unlock → pick emma-booth-ca.crt in Downloads</p>
+</details>
+<details>
+  <summary>iPhone</summary>
+  <ol>
+    <li>หลังกดดาวน์โหลดใน Safari → แตะ <b>"อนุญาต"</b></li>
+    <li>เปิด <b>ตั้งค่า</b> → แตะ <b>"ดาวน์โหลดโปรไฟล์แล้ว"</b> ที่อยู่ด้านบน → <b>ติดตั้ง</b> → ใส่รหัส → <b>ติดตั้ง</b></li>
+    <li>ตั้งค่า → <b>ทั่วไป</b> → <b>เกี่ยวกับ</b> → เลื่อนลงล่างสุด → <b>การตั้งค่าความเชื่อถือใบรับรอง</b> → เปิดสวิตช์
+      <b>"Emma scan booth CA"</b></li>
+  </ol>
+  <p class="hint">ข้อ 3 ห้ามลืม — ไม่เปิดสวิตช์ = ยังใช้ไม่ได้</p>
+  <p class="en">Allow → Settings → Profile Downloaded → Install → General → About → Certificate Trust Settings → turn on
+    "Emma scan booth CA"</p>
+</details>
+
+<div class="step"><b>3</b><span>ทดสอบ แล้วกลับไปที่ตู้<br><span class="en">Test, then back to the booth</span></span></div>
+<a class="go" href="{{PHONE_URL}}">ทดสอบ: เปิดหน้าตู้</a>
+<p class="ok">ขึ้นว่า <b>"โทรศัพท์นี้ยังไม่ได้จับคู่กับตู้"</b> = ใช้ได้แล้ว → ที่ตู้กด "จับคู่โทรศัพท์" แล้วใช้กล้องโทรศัพท์สแกน
+  <b>QR ข้อ 2</b></p>
+<p class="bad">ขึ้น <b>"การเชื่อมต่อไม่เป็นส่วนตัว"</b> หรือคำเตือนอื่น = ขั้น 2 ยังไม่ครบ ย้อนกลับไปทำขั้น 2</p>
+
+<details>
+  <summary>ตรวจลายนิ้วมือใบรับรอง (ไม่บังคับ)</summary>
+  <p class="hint">ถ้าโทรศัพท์แสดงลายนิ้วมือ (SHA-256) ตอนติดตั้ง ต้องตรงกับนี้ทุกตัว และตรงกับที่หน้าจับคู่ของตู้
+    · Must match the booth's pairing sheet, every character</p>
+  <code>{{FINGERPRINT}}</code>
+</details>
+<p class="en">ใบรับรองนี้ใช้ได้เฉพาะที่อยู่ในวง LAN (10.x, 172.16–31.x, 192.168.x) — ใช้กับเว็บอื่นบนอินเทอร์เน็ตไม่ได้ ·
+This certificate is valid only for private network addresses: it cannot vouch for any site on the internet.
+หน้าตู้: <span>{{PHONE_URL}}</span></p>
+</body>
+</html>

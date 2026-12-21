@@ -29,9 +29,11 @@ LANGS = ("th", "en", "zh")
 #: are the languages the topics and hints are written in; a language on the
 #: menu needs no topic text of its own -- picking it pins the conversation
 #: (app/talk_lang.py `pin`) and every later tap says it by name.
-PICK_LANGS = ("th", "en", "zh", "ru")
+#: Spanish and German joined 29 Nov (owner "เพิ่มไปเลย", after a Spanish guest on Emma Event asked "The menu it is
+#: available in Spanish?" and her Spanish stories had come out English -- app/talk_lang.py, same day).
+PICK_LANGS = ("th", "en", "zh", "ru", "es", "de")
 
-_LANG_NAMES_TH = {"th": "ไทย", "en": "อังกฤษ", "zh": "จีน", "ru": "รัสเซีย"}
+_LANG_NAMES_TH = {"th": "ไทย", "en": "อังกฤษ", "zh": "จีน", "ru": "รัสเซีย", "es": "สเปน", "de": "เยอรมัน"}
 
 # ---- the conversation's language, for a tap (owner, 15 Oct 2026) -----------
 # Talking English, a tap on a story button got a Thai answer: the tap's user
@@ -170,6 +172,8 @@ LANGUAGE_BUTTONS = (
     {"id": "en", "label": "English", "sub": ""},
     {"id": "zh", "label": "中文", "sub": "Chinese"},
     {"id": "ru", "label": "Русский", "sub": "Russian"},
+    {"id": "es", "label": "Español", "sub": "Spanish"},
+    {"id": "de", "label": "Deutsch", "sub": "German"},
 )
 
 HINT = {
@@ -228,8 +232,10 @@ def text_for(profile: str, ask_id, lang=None, talk=None, cut: bool = False) -> s
         if target == "th":
             now = ("ลูกค้าเลือกขณะที่คุณกำลังตอบ จึงยังไม่ได้ฟังคำตอบล่าสุดจนจบ ตอนนี้ตอบคำตอบล่าสุดนั้นใหม่ทั้งหมดเป็นภาษาไทย"
                    if cut else "ตอนนี้ตอบรับสั้นๆ ประโยคเดียวเป็นภาษาไทย แล้วหยุด ห้ามถามต่อ")
-            return ("[ลูกค้าแตะปุ่มเลือกภาษาบนจอ ไม่ได้พูด] ลูกค้าเลือกภาษาไทย — ตั้งแต่นี้ตอบเป็นภาษาไทยเท่านั้น"
-                    " แม้ได้ยินภาษาอื่น จนกว่าลูกค้าจะเลือกใหม่หรือขอเปลี่ยนภาษาตรงๆ " + now)
+            # (30 Nov, owner "เวลาคนถามภาษาอะไรก็ตอบภาษานั้นเลย": a pick is where the talk starts -- a guest who
+            # then asks in another language is answered in theirs; app/talk_lang.py)
+            return ("[ลูกค้าแตะปุ่มเลือกภาษาบนจอ ไม่ได้พูด] ลูกค้าเลือกภาษาไทย — ตั้งแต่นี้ตอบเป็นภาษาไทย"
+                    " ถ้าลูกค้าพูดเป็นประโยคภาษาอื่นเมื่อไหร่ ตอบเป็นภาษาที่เขาพูด (คำสั้นหรือสำเนียงไม่นับ) " + now)
         # Any other pick in English, naming the language: a Thai turn is what
         # a tap's answer comes back in (owner 15 Oct), and this one turn sets
         # the language of every answer after it. A stage direction, never a
@@ -240,8 +246,8 @@ def text_for(profile: str, ask_id, lang=None, talk=None, cut: bool = False) -> s
                "Now say one short sentence in %s that you will speak %s, then stop; do not ask anything."
                % (name, name))
         return ("[The guest chose %s on the screen's language menu and did not speak.] From now on answer "
-                "only in %s, even when you hear another language, until the guest chooses again or plainly "
-                "asks for another language. " % (name, name)) + now
+                "in %s; when a guest asks a whole sentence in another language, answer in the language they "
+                "spoke (a short word or an accent is not a change). " % (name, name)) + now
     for topic in TOPICS.get(profile) or ():
         if topic["id"] == ask_id and talk:
             return tap_preamble(topic["label"], talk) + topic["ask"].get(talk, topic["ask"]["en"])

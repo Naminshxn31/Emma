@@ -124,6 +124,7 @@ _cache: dict = {"key": None, "doc": None}
 
 def reset() -> None:
     _cache.update(key=None, doc=None)
+    _CUES.update(doc=None, out=None)
 
 
 def load(file: Path | None = None) -> dict | None:
@@ -181,9 +182,26 @@ def _normalise(raw: dict) -> dict:
             "approved_voice_sha256": raw.get("approved_voice_sha256")}
 
 
+#: The last file's cues, normalised (review 27 Nov evening: /ceremony/state looked a cue up ~12 times a poll, and every
+#: lookup normalised all ~30 cues again -- ~16 ms of each ~30 ms poll on the PC, on the loop her call shares). Keyed on
+#: the loaded document itself (load() hands back the same object while the file is unchanged); callers get copies. Only
+#: for the file's own cues (`doc` not given): a document handed in may have been changed in place (an approval script).
+_CUES: dict = {"doc": None, "out": None}
+
+
 def cues(doc: dict | None = None) -> list[dict]:
     """Every cue in file order, normalised; ids unique (a repeat is dropped, logged)."""
-    doc = doc if doc is not None else load()
+    if doc is not None:
+        return _cues_of(doc)
+    doc = load()
+    if doc is not None and _CUES["doc"] is doc and _CUES["out"] is not None:
+        return [dict(c) for c in _CUES["out"]]
+    out = _cues_of(doc)
+    _CUES.update(doc=doc, out=out)
+    return [dict(c) for c in out]
+
+
+def _cues_of(doc: dict | None) -> list[dict]:
     out, seen = [], set()
     for raw in (doc or {}).get("cues") or []:
         if not isinstance(raw, dict):
@@ -705,7 +723,10 @@ ORDER_KINDS = {"screen": ("screen",), "walk": ("spot",), "body": ("action",),
                # card 2 (owner 24 Nov, "ทั้งพิธีคุยสด ไม่ใช้บทกด"; app/ceremony_follow.py): turns the whole-ceremony-live
                # mode on for the rest of the order. Not in the order at all while CEREMONY_FOLLOW_HOST is off
                # (event_order hides it, as it hides a device step) -- and no cue's digest is touched by it.
-               "follow": ()}
+               "follow": (),
+               # the globe's clip (owner 26 Nov ~13:20: staff press when Khun Miki's hand is on the LED globe): the clip on
+               # the globe from its own laptop and its sound from the hall's screen, one press (app/globe_clip.py)
+               "globe": ()}
 #: What a `screen` step may ask, and the apps a `handoff` may open (app/ceremony.py APPS).
 SCREEN_WANTS = ("open", "close")
 HANDOFF_APPS = ("event",)

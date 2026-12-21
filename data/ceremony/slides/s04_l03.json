@@ -3,7 +3,8 @@
  "act": "units_views",
  "figures": {
   "total": {
-   "value": "1,066",
+   "lead": "OVER",
+   "value": "900",
    "unit": "UNITS",
    "label": "IN TOTAL"
   }
@@ -57,7 +58,7 @@
  },
  "beats": [
   {
-   "at_en": "1,066",
+   "at_en": "over 900",
    "do": "number",
    "key": "total"
   },

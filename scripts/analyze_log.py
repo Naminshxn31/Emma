@@ -245,6 +245,10 @@ def focus(rows: list[dict]) -> None:
         xs = [r["rms"] for r in noise if isinstance(r.get("rms"), (int, float))]
         print("  ไม่ตอบเสียงเบาที่ฟังไม่ออก %d ครั้ง%s" % (
             len(noise), "  (rms p50 %.3g, สูงสุด %.3g)" % (_pct(xs, 50), max(xs)) if xs else ""))
+        # (why: noise / refusal = quiet talk; fragment_refusal = a loud word or two that asked nobody; not_caught = her
+        # "didn't catch that" to quiet words (7 Dec); walking and the ceremony's own reasons)
+        whys = Counter(str(r.get("why") or "noise") for r in noise)
+        print("    เหตุ: %s" % ", ".join("%s %d" % kv for kv in whys.most_common()))
     if stalled:
         # The speaker note held a turn open (gemini._note_stall_guard): that
         # reply came NOTE_STALL_S late and notes are off until restart.
@@ -263,12 +267,25 @@ def stories(rows: list[dict]) -> None:
     The answer to "does the picture follow her voice on the robot" that a
     silent screen recording cannot give (reviewer, 13 Oct)."""
     reports = [r for r in rows if r.get("event") == "story_report"]
-    if not reports:
+    unvoiced = [r for r in rows if r.get("event") == "story_unvoiced"]
+    if not reports and not unvoiced:
         return
     section("Stories on the robot face (story_report)")
     lags = [v for r in reports for v in (r.get("lag_ms") or []) if isinstance(v, (int, float))]
     cut = sum(1 for r in reports if r.get("interrupted"))
-    print(f"  stories: {len(reports)} ({cut} cut short by the guest)")
+    short = sum(1 for r in reports if r.get("brief"))
+    # (STORIES_BRIEF, 7 Dec: an answer short first shows the overview at once -- its own count, not "cut", not "silent")
+    print(f"  stories: {len(reports)} ({cut} cut short by the guest, {short} answered short first)")
+    reports = [r for r in reports if not r.get("brief")]
+    # Owner 30 Nov: "บางทีขึ้นแต่ภาพแต่ไม่มีเสียง" -- a story up with none of her voice under it (robot 30 Nov: 6 of 22,
+    # a voice 0-3 s after the picture took her reply in 5); `story_unvoiced` = a picture held for her voice that never
+    # went up (transcript_filter.NoiseReplyGate.hold_picture), by why.
+    silent = sum(1 for r in reports if not (r.get("audio_s") or 0))
+    if silent:
+        print(f"  !! up with none of her voice under it: {silent}")
+    if unvoiced:
+        print("  held for her voice, never shown: %d (%s)" % (
+            len(unvoiced), ", ".join(f"{k} {v}" for k, v in Counter(r.get("why") for r in unvoiced).most_common())))
     if lags:
         print(f"  picture after its word: p10 {_pct(lags, 10):.0f} ms  p50 {_pct(lags, 50):.0f} ms  "
               f"p90 {_pct(lags, 90):.0f} ms  (n={len(lags)}; under 0 = before the word)")
@@ -365,6 +382,7 @@ def face_speed(rows: list[dict]) -> None:
         decided.sort()
         print("  first usable frame -> decision: median %.2f s, worst %.2f s (%d arrivals)" % (
             decided[len(decided) // 2], decided[-1], len(decided)))
+    _greeting_wait(rows)
     if walk:
         said = Counter(str(r.get("phase")) for r in walk)
         print("  walk ups:", ", ".join("%s %d" % kv for kv in said.most_common()))
@@ -374,6 +392,35 @@ def face_speed(rows: list[dict]) -> None:
         via = Counter(str(r.get("via")) for r in walk if r.get("phase") == "greeted")
         if via:
             print("  greeted by:", ", ".join("%s %d" % kv for kv in via.most_common()))
+
+
+def _greeting_wait(rows: list[dict]) -> None:
+    """After the decision: the camera greeting's text going up (`announce` took_ms, summon_ms when
+    no line was up and one had to be dialled) and her first audio after it (metric_first_audio
+    robot_turn_to_audio_ms, the next one after the announce row). took_ms starts when `announce()`
+    is called: a greeting decided mid-sentence (greeter._greet_when_quiet) waited for a quiet moment
+    BEFORE that, and the wait is not in it -- hence "announce -> text sent", not "decision ->".
+    Owner 29 Nov "ค.เร็วในการทักทาย?": before these fields the wait was readable only off
+    one-second stamps. Rows without them say nothing."""
+    took: dict[tuple[str, str], list[float]] = {}
+    model: list[float] = []
+    pending = False
+    for r in rows:
+        event = r.get("event")
+        if event == "announce" and str(r.get("source", "")).startswith("face_") and r.get("sent"):
+            if isinstance(r.get("took_ms"), (int, float)):
+                line = "dialled" if isinstance(r.get("summon_ms"), (int, float)) else "line up"
+                took.setdefault((str(r["source"])[5:], line), []).append(r["took_ms"] / 1000)
+            pending = True
+        elif event == "metric_first_audio" and pending and isinstance(r.get("robot_turn_to_audio_ms"), (int, float)):
+            model.append(r["robot_turn_to_audio_ms"] / 1000)
+            pending = False
+    for (kind, line), values in sorted(took.items()):
+        print("  camera greeting %s, %s: announce -> text sent median %.2f s, p90 %.2f s (%d)" % (
+            kind, line, _pct(values, 50), _pct(values, 90), len(values)))
+    if model:
+        print("  camera greeting text -> her first audio: median %.2f s, p90 %.2f s (%d)" % (
+            _pct(model, 50), _pct(model, 90), len(model)))
 
 
 def array_mic(rows: list[dict]) -> None:

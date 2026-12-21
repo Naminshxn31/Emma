@@ -82,20 +82,110 @@ THREADS = 2
 _BATCH = 32         # sentence-transformers' default batch size
 
 
-def url(name: str) -> str:
-    """The pinned download URL of FILES[name] (immutable: a commit, not main)."""
-    return "https://huggingface.co/%s/resolve/%s/%s" % (MODEL, REVISION, FILES[name][0])
+class Spec:
+    """One ONNX embedding model: what EMBED_LOCAL_MODEL names, where its pinned
+    files come from and live, and the two steps it runs (truncate, pool).
+
+    `onnx_only`: no sentence-transformers twin. MiniLM's ONNX is the PC's
+    model (measured equal), so `auto` may run either; an int8 export is its OWN
+    space (bge-m3 int8 vs fp32: mean cosine 0.983, 9 Dec) -- sentence-
+    transformers would load the fp32 weights under its name, so only this file
+    may produce its vectors, on the PC (index builds) as on the robot."""
+
+    def __init__(self, model, repo, revision, rel_dir, files, onnx_file, tokenizer_file,
+                 max_seq_length, pooling, onnx_only, batch_size=_BATCH, threads=THREADS):
+        self.model, self.repo, self.revision, self.rel_dir = model, repo, revision, rel_dir
+        self.files, self.onnx_file, self.tokenizer_file = files, onnx_file, tokenizer_file
+        self.max_seq_length, self.pooling, self.onnx_only = max_seq_length, pooling, onnx_only
+        self.batch_size, self.threads = batch_size, threads
+
+    @property
+    def directory(self) -> Path:
+        return Path(__file__).resolve().parent.parent / self.rel_dir
+
+    def url(self, name: str) -> str:
+        return "https://huggingface.co/%s/resolve/%s/%s" % (self.repo, self.revision, self.files[name][0])
+
+
+#: bge-m3 (BAAI, MIT), int8 as Xenova (Hugging Face) publishes it -- chosen 9 Dec
+#: by measurement on Emma's own texts (CHANGELOG 2026-12-09): FAQ by meaning,
+#: right at rank 1 for English questions 0.93 (MiniLM 0.86), guest-style Thai
+#: 0.89 (0.56), Russian/Chinese 0.83 (0.67); same quality as the fp32 export
+#: (0.94/0.87/0.83) at a quarter of the size and 3-4x the speed (robot, one
+#: question at a time, Emma's page locked: 1 thread p50 86 ms, 2 threads 66
+#: ms; MiniLM 2 threads 16 ms -- measured 9 Dec on the robot's second run;
+#: the first run, with her page live, ended in a power cut -- CHANGELOG).
+#: ONE thread: the robot's board cut power under sustained embedding before
+#: (15 Oct, 299 questions at app start, six resets) and once more on 9 Dec
+#: while this model loaded; one core draws less than two. CLS pooling
+#: (bge-m3's modules.json: Pooling cls_token, then Normalize -- retrieval
+#: normalises). Files renamed on disk because the robot stages downloads by
+#: basename (robot_server.FETCH_ON_ROBOT) and MiniLM already has
+#: tokenizer.json; the tokenizer is byte-identical to BAAI's own (same sha256).
+BGE_M3_INT8 = Spec(
+    model="Xenova/bge-m3-int8", repo="Xenova/bge-m3",
+    revision="4de13258303883538bd53b696b452bf8099f0858",
+    rel_dir="data/models/bge-m3-int8",
+    files={"bge-m3-int8.onnx": ("onnx/model_int8.onnx",
+                                "a206e10e995aa2a833924bcd725ba5dd6c3425cd34bac3cf2b5677cd2a1c51d6", 568456694),
+           "bge-m3-tokenizer.json": ("tokenizer.json",
+                                     "6710678b12670bc442b99edc952c4d996ae309a7020c1fa0096dd245c2faf790", 17082821)},
+    onnx_file="bge-m3-int8.onnx", tokenizer_file="bge-m3-tokenizer.json",
+    # bge-m3's own limit (sentence_bert_config.json); a guest question is a
+    # few dozen tokens, only the PC's index build ever reads long text
+    max_seq_length=8192, pooling="cls", onnx_only=True,
+    # One text per run: dynamic int8 quantises each run's activations with a
+    # scale taken from the WHOLE padded batch, so a text's vector moved with
+    # its batch-mates (9 Dec: the FAQ index built 32 at a time vs the
+    # questions one at a time flipped answers at the bars). The robot embeds a
+    # question alone; the PC's index is built the same way (~0.03 s a text).
+    # A change to anything here (pooling, length, batch, revision) is a new
+    # space under the same name -- the index files record only the name, so
+    # give such a change a new model name.
+    batch_size=1, threads=1)
+
+
+def _minilm() -> Spec:
+    """MiniLM from the module's names, read at call time (tests pin FILES/DIR)."""
+    spec = Spec(MODEL, MODEL, REVISION, REL_DIR, FILES, "model.onnx", "tokenizer.json",
+                MAX_SEQ_LENGTH, "mean", False)
+    spec.__dict__["_dir"] = DIR
+    return spec
+
+
+def spec_for(model: str) -> Spec | None:
+    """The ONNX files that ARE this model, or None (no export serves it)."""
+    if model == MODEL:
+        return _minilm()
+    if model == BGE_M3_INT8.model:
+        return BGE_M3_INT8
+    return None
+
+
+def _dir_of(spec: Spec) -> Path:
+    return spec.__dict__.get("_dir") or spec.directory
+
+
+def url(name: str, spec: Spec | None = None) -> str:
+    """The pinned download URL of a file (immutable: a commit, not main)."""
+    if spec is None:
+        return "https://huggingface.co/%s/resolve/%s/%s" % (MODEL, REVISION, FILES[name][0])
+    return spec.url(name)
 
 
 def fetch_map() -> dict[str, str]:
-    """repo-relative path -> URL, for robot_server.FETCH_ON_ROBOT."""
-    return {"%s/%s" % (REL_DIR, name): url(name) for name in FILES}
+    """repo-relative path -> URL, for robot_server.FETCH_ON_ROBOT -- every model
+    (deploy ships only what this PC has fetched)."""
+    out = {"%s/%s" % (REL_DIR, name): url(name) for name in FILES}
+    out.update({"%s/%s" % (BGE_M3_INT8.rel_dir, name): BGE_M3_INT8.url(name) for name in BGE_M3_INT8.files})
+    return out
 
 
-def files_present(directory: Path | None = None) -> bool:
+def files_present(directory: Path | None = None, spec: Spec | None = None) -> bool:
     """Are the files there -- without reading them (startup banner path)."""
-    directory = Path(directory or DIR)
-    return all((directory / name).is_file() for name in FILES)
+    spec = spec or _minilm()
+    directory = Path(directory or _dir_of(spec))
+    return all((directory / name).is_file() for name in spec.files)
 
 
 def sha256_file(path: Path) -> str:
@@ -117,6 +207,14 @@ def mean_pool(hidden, mask):
     return summed / np.clip(weights.sum(axis=1), 1e-9, None)
 
 
+def cls_pool(hidden):
+    """sentence-transformers' Pooling(cls_token): the first token's vector
+    (bge-m3). hidden (batch, seq, dim) -> (batch, dim)."""
+    import numpy as np
+
+    return np.asarray(hidden, dtype=np.float32)[:, 0, :]
+
+
 class OnnxEncoder:
     """`SentenceTransformer.encode` for this one model: tokenise (truncate at
     MAX_SEQ_LENGTH, pad to the longest in the batch), run the transformer,
@@ -130,7 +228,7 @@ class OnnxEncoder:
     """
 
     def __init__(self, session, tokenizer, max_seq_length: int = MAX_SEQ_LENGTH,
-                 batch_size: int = _BATCH) -> None:
+                 batch_size: int = _BATCH, pooling: str = "mean") -> None:
         tokenizer.enable_truncation(max_length=max_seq_length)
         pad_id = tokenizer.token_to_id("<pad>")
         tokenizer.enable_padding(pad_id=1 if pad_id is None else pad_id, pad_token="<pad>")
@@ -138,6 +236,9 @@ class OnnxEncoder:
         self.tokenizer = tokenizer
         self.max_seq_length = max_seq_length
         self.batch_size = batch_size
+        if pooling not in ("mean", "cls"):
+            raise ValueError("pooling must be mean or cls, not %r" % pooling)
+        self.pooling = pooling
         self._inputs = {i.name for i in session.get_inputs()}
         outputs = [o.name for o in session.get_outputs()]
         # The publisher's export names it; fall back to the first output so a
@@ -161,13 +262,13 @@ class OnnxEncoder:
                 # send this input, and the model reads it as zeros.
                 feed["token_type_ids"] = np.zeros_like(ids)
             hidden = self.session.run([self._output], feed)[0]
-            chunks.append(mean_pool(hidden, mask))
+            chunks.append(cls_pool(hidden) if self.pooling == "cls" else mean_pool(hidden, mask))
         if not chunks:
             return np.zeros((0, 0), dtype=np.float32)
         return np.concatenate(chunks).astype(np.float32)
 
 
-def load(directory: Path | None = None) -> OnnxEncoder | None:
+def load(directory: Path | None = None, spec: Spec | None = None) -> OnnxEncoder | None:
     """The encoder, or None with one log line saying why. Never raises.
 
     The sha256 of every file is checked before onnxruntime sees it (~0.3 s
@@ -177,13 +278,17 @@ def load(directory: Path | None = None) -> OnnxEncoder | None:
     mixed-space failure, arriving through a copied folder instead of a
     setting. A truncated download fails here too, instead of inside
     onnxruntime with a protobuf message nobody can act on.
+
+    `spec` None = MiniLM, exactly as before the second model existed.
     """
-    directory = Path(directory or DIR)
-    missing = [name for name in FILES if not (directory / name).is_file()]
+    spec = spec or _minilm()
+    directory = Path(directory or _dir_of(spec))
+    missing = [name for name in spec.files if not (directory / name).is_file()]
     if missing:
         logger.info("ONNX embedding model not on this machine (%s missing in %s) -- "
-                    "fetch it with: python scripts/fetch_embed_model.py",
-                    ", ".join(missing), directory)
+                    "fetch it with: python scripts/fetch_embed_model.py%s",
+                    ", ".join(missing), directory,
+                    "" if spec.model == MODEL else " --model " + spec.model)
         return None
     try:
         import numpy  # noqa: F401
@@ -192,23 +297,25 @@ def load(directory: Path | None = None) -> OnnxEncoder | None:
     except ImportError as exc:
         logger.info("ONNX embeddings unavailable: %s", exc)
         return None
-    bad = [name for name, (_path, digest, _size) in FILES.items()
+    bad = [name for name, (_path, digest, _size) in spec.files.items()
            if sha256_file(directory / name) != digest]
     if bad:
         logger.warning("ONNX embedding files do not match their pinned sha256 (%s) -- not "
                        "loading them: other bytes are another embedding space. Re-fetch with: "
-                       "python scripts/fetch_embed_model.py --force", ", ".join(bad))
+                       "python scripts/fetch_embed_model.py --force%s", ", ".join(bad),
+                       "" if spec.model == MODEL else " --model " + spec.model)
         return None
     try:
         options = ort.SessionOptions()
-        options.intra_op_num_threads = THREADS
+        options.intra_op_num_threads = spec.threads
         options.inter_op_num_threads = 1
-        session = ort.InferenceSession(str(directory / "model.onnx"), sess_options=options,
+        session = ort.InferenceSession(str(directory / spec.onnx_file), sess_options=options,
                                        providers=["CPUExecutionProvider"])
-        tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
-        encoder = OnnxEncoder(session, tokenizer)
+        tokenizer = Tokenizer.from_file(str(directory / spec.tokenizer_file))
+        encoder = OnnxEncoder(session, tokenizer, max_seq_length=spec.max_seq_length,
+                              batch_size=spec.batch_size, pooling=spec.pooling)
     except Exception:
         logger.warning("could not load the ONNX embedding model", exc_info=True)
         return None
-    logger.info("local embedding model ready: ONNX %s (%d threads, sha256 verified)", MODEL, THREADS)
+    logger.info("local embedding model ready: ONNX %s (%d threads, sha256 verified)", spec.model, spec.threads)
     return encoder

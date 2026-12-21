@@ -125,8 +125,16 @@ class VadGate:
         #: Off, nothing but two timestamps is held.
         self.keep_audio = False
         self._seg_t0 = 0.0
+        #: When the open segment really opened (`_seg_t0` is backdated by the pre-roll / held head).
+        self._seg_open = 0.0
         self._seg_audio: bytearray | None = None
         self._closed: tuple[int, float, float, bytes] | None = None
+        #: The last few closed segments as (start, opened, end, trailing quiet s) -- monotonic times only, no audio. Read by the
+        #: ceremony follow (`ceremony_follow._voiced_s`): how much voice a caption came from. Rehearsal 25 Nov 22:57: 6.5 s
+        #: of the staff's Thai was captioned "Emma", then "What can you do?" -- and the scripted greeting played.
+        from collections import deque
+
+        self.spans: deque = deque(maxlen=8)
         self._focus_logged_at = 0.0
         #: ONE_VOICE_PROFILES (app/one_voice.py): the voice door, the last test at the opening.
         #: The session sets it; None = no door, and `feed` reads this one attribute and nothing
@@ -369,7 +377,8 @@ class VadGate:
             self._focus_quiet_rms = 0.0
             # Where the forwarded audio starts: the pre-roll is older than
             # this frame by its own length.
-            self._seg_t0 = _time.monotonic() - len(self._preroll) / (2.0 * self._rate)
+            self._seg_open = _time.monotonic()
+            self._seg_t0 = self._seg_open - len(self._preroll) / (2.0 * self._rate)
             if self.keep_audio:
                 self._seg_audio = bytearray(self._preroll)
                 self._seg_audio.extend(pcm16)
@@ -392,6 +401,7 @@ class VadGate:
             audio, self._seg_audio = self._seg_audio, None
             self._closed = (self.segments, self._seg_t0, _time.monotonic(),
                             bytes(audio) if audio else b"")
+            self.spans.append((self._seg_t0, self._seg_open, self._closed[2], self._focus_quiet_s))
             actions.append(("audio", pcm16))   # the tail that flipped it
             actions.append(("end", b""))
         else:
@@ -480,7 +490,8 @@ class VadGate:
         self._focus_level = float(np.sqrt(max(self._energy, 0.0)))
         self._focus_quiet_s = 0.0
         self._focus_quiet_rms = 0.0
-        self._seg_t0 = _time.monotonic() - len(head) / (2.0 * self._rate)
+        self._seg_open = _time.monotonic()
+        self._seg_t0 = self._seg_open - len(head) / (2.0 * self._rate)
         if self.keep_audio:
             self._seg_audio = bytearray(head)
         return [("start", b""), ("audio", head)]
@@ -493,6 +504,7 @@ class VadGate:
         self._report_focus_end()
         audio, self._seg_audio = self._seg_audio, None
         self._closed = (self.segments, self._seg_t0, _time.monotonic(), bytes(audio) if audio else b"")
+        self.spans.append((self._seg_t0, self._seg_open, self._closed[2], self._focus_quiet_s))
         return [("end", b"")]
 
     def _keep_segment_audio(self, pcm16: bytes) -> None:
@@ -510,9 +522,10 @@ class VadGate:
         return closed
 
 
-def _make_detector(silence_ms: int | None = None):
+def _make_detector(silence_ms: int | None = None, max_segment_s: float | None = None):
     """A sherpa-onnx Silero detector per session, or None with a loud reason.
     `silence_ms`: this call's end-of-turn silence (settings.call_vad_silence_ms); None = VAD_SILENCE_MS.
+    `max_segment_s`: this call's valve (CEREMONY_MAX_SEGMENT_S); None = MAX_SEGMENT_S.
 
     None must never be quiet: `VAD_MODE=local` with no model would otherwise
     just mean "behaves exactly like before", which is the misconfiguration
@@ -559,7 +572,11 @@ def _make_detector(silence_ms: int | None = None):
         # The end of a turn belongs to min_silence_duration alone (see the
         # hangover comment in VadGate.feed). Kept finite as a valve for a
         # source that never pauses — a TV, a crowd — not as a turn length.
-        cfg.silero_vad.max_speech_duration = MAX_SEGMENT_S
+        # The ceremony's own valve (CEREMONY_MAX_SEGMENT_S, 26 Nov): the noise test (babble 7 talkers, the real gate)
+        # held Khun Miki's turn open to this valve in 86% of runs at 0 dB SNR -- and Gemini's caption only comes after
+        # activity_end (32/32 live), so nothing is decided until then. 15 s: none of his 24 longest clean lines split;
+        # end of turn at +5 dB median 20.3 -> 7.0 s, at 0 dB 50 -> 8.5 s.
+        cfg.silero_vad.max_speech_duration = MAX_SEGMENT_S if not max_segment_s else float(max_segment_s)
         cfg.sample_rate = 16000
         # Sized to hold a whole segment: below that the detector grows its
         # buffer mid-speech and prints "Overflow!" to the console.
@@ -571,7 +588,8 @@ def _make_detector(silence_ms: int | None = None):
         return None
 
 
-def for_session(min_rms: float | None = None, silence_ms: int | None = None, prefix_padding_ms: int | None = None):
+def for_session(min_rms: float | None = None, silence_ms: int | None = None, prefix_padding_ms: int | None = None,
+                max_segment_s: float | None = None):
     """The gate for a new session, or None when the mode is off/unavailable.
 
     Per-session on purpose: the detector carries decoder state, and two
@@ -583,7 +601,10 @@ def for_session(min_rms: float | None = None, silence_ms: int | None = None, pre
     """
     if settings.vad_mode != "local":
         return None
-    detector = _make_detector() if silence_ms is None else _make_detector(silence_ms)
+    if max_segment_s:
+        detector = _make_detector(silence_ms, max_segment_s)
+    else:
+        detector = _make_detector() if silence_ms is None else _make_detector(silence_ms)
     if detector is None:
         return None
     floor = settings.vad_min_rms if min_rms is None else float(min_rms)

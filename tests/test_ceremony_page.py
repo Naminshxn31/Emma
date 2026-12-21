@@ -123,11 +123,32 @@ def test_open_app_reaches_the_app_only_from_the_ceremony_app_on_an_apk_that_says
     assert run["wrong"]["prompts"] == []
 
 
+def test_emma_event_opens_emma_ceremony_and_nobody_else_does():
+    """26 Nov (the cards page's "เปิดแอป Emma Ceremony"): Emma Event's page alone asks its app, by the literal
+    emma-face:open:ceremony, on an APK that says EmmaOpenApp/1; the ceremony app, the sales app and the hall's mirror
+    answer not_event_app and ask nothing. An Event APK from before answers unknown_app -- passed on as it came."""
+    run = _scenario("open_ceremony")
+
+    def result(name):
+        assert len(run[name]["sent"]) == 1, (name, run[name])
+        return run[name]["sent"][0]
+
+    assert result("opened") == {"type": "open_app_result", "app": "ceremony", "ok": True, "reason": None}
+    assert run["opened"]["prompts"] == ["emma-face:open:ceremony"]
+    assert result("old_event_apk") == {"type": "open_app_result", "app": "ceremony", "ok": False, "reason": "unknown_app"}
+    assert result("old_apk") == {"type": "open_app_result", "app": "ceremony", "ok": False, "reason": "no_bridge"}
+    assert run["old_apk"]["prompts"] == []
+    for name in ("ceremony_app", "sales_app", "mirror"):
+        assert result(name) == {"type": "open_app_result", "app": "ceremony", "ok": False, "reason": "not_event_app"}, name
+        assert run[name]["prompts"] == [], name
+
+
 def test_the_open_message_is_one_closed_shape():
     built = _model({"fn": "openAppMessage", "args": ["event"]}, {"fn": "openAppMessage", "args": ["control"]},
                    {"fn": "openAppMessage", "args": ["com.emma.robot.event"]}, {"fn": "openAppMessage", "args": [None]},
                    {"fn": "openAppMessage", "args": ["Event"]})
     assert built == ["emma-face:open:event", None, None, None, None]
+    assert _model({"fn": "openAppMessage", "args": ["ceremony"]}) == ["emma-face:open:ceremony"]
 
 
 # ---- the event page: Emma Event's scenes alone -------------------------------------------------------

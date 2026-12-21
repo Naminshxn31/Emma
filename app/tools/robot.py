@@ -175,6 +175,14 @@ async def stop_moving() -> dict:
     replies "I'm not moving" while rolling towards someone is the worst
     possible time to trust a cached flag.
     """
+    # The Emma Ceremony app's call: a voice stop is not honored at all -- the owner's order of
+    # 25 Nov ("ไม่ฟังภาษาไทยกับคำว่าหยุด", after Thai words in the room cut card 1's walk through
+    # this very tool). A deliberate, ceremony-only exception to "a stop is never refused";
+    # staff's red stop and the E-stop do not come through here (robot_nav, the section above
+    # `voice_stop_refused`). Asked first: nothing below may run -- not the walk's stop, not the
+    # face's nav/body stop (the app's 60 s latch), not the board's cancel.
+    if robot_nav.ceremony_refuses_voice_stop():
+        return robot_nav.voice_stop_refused("stop_moving")
     # The event host's walk (app/event_walk.py, staff-started board_walk) is
     # not a face run: its own stop, before anything else is asked.
     from app import event_walk

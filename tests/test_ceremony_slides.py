@@ -96,7 +96,11 @@ def _with(**changes) -> dict:
 def test_every_worded_cue_has_a_slide_that_passes_and_the_wordless_one_has_none(real):
     cues = {c["id"]: c for c in event_script.cues()}
     worded = {cid for cid, c in cues.items() if c.get("en") and c.get("th")}
-    assert len(worded) == 29 and set(real["slides"]) == worded
+    # (30 Nov evening: scene 8's s08_curtain_close is worded and its slide waits in data/ceremony/slides_pending/ -- the
+    # signature covers every slide, so a new file in slides/ would take the whole film off until the owner signs again;
+    # moving it in is his step, with the signature. tests/test_ceremony_curtain_close.py checks the pending slide.)
+    pending = {"s08_curtain_close"}
+    assert len(worded) == 30 and set(real["slides"]) == worded - pending
     assert "s05_l07" in cues and "s05_l07" not in real["slides"]        # the demo room: no words yet
     for row in cs.status(real):
         assert row["problems"] == [], row
@@ -138,9 +142,11 @@ def test_the_owners_fixed_figures_are_said_as_the_line_says_them(real):
     beach = words("s03_l03")
     assert "600" in beach and "about" in beach and "straight line" in beach
     deep = words("s06_l03")
-    for piece in ("1.3", "8", "23", "2,500", "around", "estimate", "about"):
+    # (28 Nov 2026, owner for Khun Miki: the common facilities about 10,000 m2, over 900 units -- were 2,500 and 1,066)
+    for piece in ("1.3", "8", "23", "10,000", "about"):
         assert piece in deep
-    assert "1,066" in words("s04_l03") and "155" in words("s04_l06") and "155" in words("s04_l11")
+    assert "estimate" not in deep and "sales team" not in deep     # (owner, 28 Nov evening: said plainly)
+    assert "900" in words("s04_l03") and "over" in words("s04_l03") and "155" in words("s04_l06") and "155" in words("s04_l11")
     everything = " ".join(words(cid) for cid in real["slides"])
     for banned in ("rooftop", "price", "promotion", "concept", "invest", "subject to change"):
         assert banned not in everything
@@ -371,7 +377,7 @@ def test_one_bad_slide_is_not_served_and_the_others_are(copied, caplog):
     with caplog.at_level("WARNING"):
         assert cs.for_cue("s03_l03") is None
     assert any("s03_l03" in r.message and "number_not_in_line:600" in r.message for r in caplog.records)
-    assert cs.for_cue("s04_l03")["value"] == "1,066"
+    assert cs.for_cue("s04_l03")["value"] == "900"
 
 
 def test_a_broken_or_missing_file_is_no_slides_and_never_an_error(copied):
@@ -829,7 +835,13 @@ def test_the_page_loads_the_engine_only_on_the_room_screen_and_the_shared_handle
 # notebook's browser may keep an older engine unless ?v= changes (the emma-story rule,
 # tests/test_stories.py ENGINE_TAG). Change ceremony-show.js or .css and this fails until
 # CEREMONY_SHOW_V in voice-preview.html is bumped and the pin set to the new content.
-SHOW_TAG = ("20261125-c", "1060c7dd00e46072")
+# (26 Nov: the show at rest on the hall's event-day screen -- ceremony-show.js idleUpdate/blackApply,
+# tests/test_room_screen_rest.py; 26-27 Nov night: `frame`/`hold`/`push`, the screen a film opens in and the camera
+# into it -- tests/test_clip_in_frame.py; 28 Nov: HALL_SCREEN_LEFT_PCT, the stage beside the robot's box; 28 Nov later:
+# the idle clip's poster, its last frame as a still -- tests/test_hall_logo_still.py; 28 Nov evening: the event's
+# backdrop looped over the held logo -- tests/test_hall_backdrop.py)
+# (1 Dec: the big screen's clips at rest -- restClip in the backdrop's slot, tests/test_hall_clips.py)
+SHOW_TAG = ("20261201-a", "62b9c55ee77c138d")
 
 
 def test_the_engines_cache_tag_moves_with_the_engine():
@@ -879,9 +891,9 @@ def test_the_slides_only_exist_in_the_ceremonys_show_mode_and_move_by_transform_
     credit = plain[plain.index(".cs-credit {"):]
     credit = credit[:credit.index("}")]
     assert "top: calc(var(--cs-floor) - .7 * var(--cu)); transform: translate3d(0, -100%, 0);" in credit and "bottom" not in credit
-    assert "--cu: min(1vw, 1.7778vh)" in stage                                       # 16:9, held by the height when wider
+    assert "--cu: min(calc((100vw - var(--hall-left, 0px)) / 100), 1.7778vh)" in stage                                       # 16:9, held by the height when wider
     # ... and that definition is the only raw vw/vh in the file
-    rest = plain.replace("--cu: min(1vw, 1.7778vh)", "")
+    rest = plain.replace("--cu: min(calc((100vw - var(--hall-left, 0px)) / 100), 1.7778vh)", "")
     assert not re.search(r"\d(?:vw|vh|vmin|vmax)\b", rest)
     # the background moves only while a slide is up; no permanent layer hints
     assert ".cs-stage:not(.cs-up):not(.cs-idle-on) .cs-bg > span { animation-play-state: paused; }" in plain
@@ -975,11 +987,13 @@ def test_what_moves_on_the_stage_carries_no_mask_blend_or_clip_of_its_own():
     # the logo clip: its blend and its feathered edges on a wrapper that never moves, its moves on the
     # video -- and the wrapper is out of the drawing while the clip is not shown (its blend made the
     # whole stage an offscreen pass under every line), back the moment the clip is
-    wrap, video = _rule(plain, ".cs-idle-m"), _rule(plain, ".cs-idle video")
+    # (the video's rules style its still twin too, in the same list: tests/test_hall_logo_still.py)
+    wrap, video = _rule(plain, ".cs-idle-m"), _rule(plain, ".cs-idle video, .cs-idle .cs-idle-still")
     assert "mix-blend-mode: screen" in wrap and "mask-image" in wrap and "animation" not in wrap and "transform" not in wrap
     assert "visibility: hidden; transition: visibility 0s linear .35s;" in wrap
     assert not any(k in video for k in ("mask", "mix-blend-mode")) and "transform: scale(1.06)" in video
-    assert "idleEl.appendChild(add(h('span', 'cs-idle-m'), v));" in js
+    # (the held logo's still, its twin behind a gate, in the same wrapper: tests/test_hall_logo_still.py)
+    assert "idleEl.appendChild(add(h('span', 'cs-idle-m'), v, idleStill ? add(h('span', 'cs-idle-gate'), idleStill) : null));" in js
     shown = (".cs-stage.cs-idle-on .cs-idle-m, .cs-stage.cs-dbt-on .cs-idle-m, .cs-stage.cs-dbt-hit .cs-idle-m,\n"
              ".cs-stage.cs-dbt-settle .cs-idle-m, .cs-stage.cs-dbt-fade .cs-idle-m { visibility: visible; transition: none; }")
     assert shown in plain
@@ -1362,9 +1376,9 @@ def test_the_lines_with_figures_carry_them_with_their_own_words_whatever_their_t
     assert beach and beach[0]["lead"] == "about" and beach[0]["unit"] == "metres"
     assert "straight line" in " ".join(str(beach[0].get(k, "")) for k in ("lead", "unit", "label"))
     deep = {f["value"]: f for f in _figures(real["slides"]["s06_l03"])}
-    assert set(deep) == {"1.3", "8", "23", "2,500"}
-    assert deep["23"]["lead"] == "about" and deep["2,500"]["lead"] == "around"
-    assert "estimate" in deep["2,500"].get("label", "") + deep["2,500"].get("unit", "")
+    assert set(deep) == {"1.3", "8", "23", "10,000"}                  # (28 Nov: was the indoor 2,500)
+    assert deep["23"]["lead"] == "about" and deep["10,000"]["lead"] == "about"
+    assert "estimate" not in deep["10,000"].get("label", "") + deep["10,000"].get("unit", "")   # said plainly (owner 28 Nov)
     for cue_id in ("s04_l06", "s03_l03", "s06_l03", "s04_l03", "s04_l11"):
         assert cs.problems(real["slides"][cue_id], event_script.cue(cue_id)) == [], cue_id
     # the places of s04_l06 each get time on the screen as she names them (integration review:
@@ -1419,7 +1433,7 @@ def test_the_signature_covers_the_per_cue_files_and_is_written_to_the_base_file_
                    encoding="utf-8")
     assert cs.for_cue("s09_l02") is None and cs.for_cue("s04_l03") is None
     one.write_bytes(before)
-    assert cs.for_cue("s04_l03")["value"] == "1,066"
+    assert cs.for_cue("s04_l03")["value"] == "900"
     (folder / "s07_l02.json").write_text(json.dumps({"template": "hero", "title": "Please enjoy the video"}),
                                          encoding="utf-8")
     assert cs.for_cue("s04_l03") is None

@@ -143,6 +143,7 @@ def reset() -> None:
     # the key "" -- a story an earlier test told must not decide whether a
     # later test's search is handed to its story
     _SHOWN.clear()
+    _BRIEF.clear()                           # (7 Dec: the short answer of an earlier test's call, the same shared key)
     # ...nor the story-question index built under an earlier test's tokenizer
     _QUERY_INDEX.clear()
     _QUERY_INDEX["key"] = None
@@ -1207,6 +1208,11 @@ INSTRUCTION = (
     "ถ้าเรียกค้นในคำตอบเดียวกับเรื่องนี้ ให้พูดบรรทัด say ก่อน แล้วต่อด้วยส่วนที่ผลค้นเพิ่ม "
     "พูดจบแล้วหยุดรอลูกค้า ห้ามเรียก present_story ซ้ำในคำตอบนี้"
 )
+#: INSTRUCTION without its opening order ("ครบทุกบรรทัด"), for a short answer (STORIES_BRIEF: `BRIEF` + this).
+_INSTRUCTION_HEAD = "จอหน้าหุ่นกำลังเล่าเรื่องนี้เป็นภาพตามเสียงของคุณ: พูดบรรทัดใน say ตามลำดับ ครบทุกบรรทัด "
+if not INSTRUCTION.startswith(_INSTRUCTION_HEAD):
+    raise RuntimeError("stories.INSTRUCTION no longer opens with _INSTRUCTION_HEAD")
+INSTRUCTION_REST = INSTRUCTION[len(_INSTRUCTION_HEAD):]
 
 #: The next question is a new question (robot log 14 Oct, owner's own run):
 #: after the overview story asked "อยากเห็นชั้นไหน", "ขอเริ่มต้นจากชั้น
@@ -1407,6 +1413,9 @@ def story_for_guest(query: object, guest: object, offered: dict | None = None) -
 
 #: The project's own name as a guest or the model writes it (English, Thai).
 _OWN_NAME = re.compile(r"(?:โครงการ\s*)?(?:embassy\s*world|เอ็มบา(?:ส|สซี่|สซี)\s*เวิ(?:ล|ร์)ด์?)", re.IGNORECASE)
+#: ...with the word that ties it into a guest's sentence ("the rooms AT Embassy World"): what a short answer leaves out.
+_OWN_NAME_PHRASE = re.compile(r"(?:\b(?:at|in|of|for|on|about)\s+|(?<!พื้น)(?<!สถาน)(?<!หน้า)ที่\s*)?" + _OWN_NAME.pattern,
+                              re.IGNORECASE)   # (not the ที่ of พื้นที่/สถานที่/หน้าที่: second review 7 Dec)
 
 
 def _best_story(words: set[str], docs: dict, df: Counter) -> str | None:
@@ -1454,6 +1463,20 @@ def _call_key() -> str:
     return str(turnlog.session_id.get() or "")
 
 
+#: The same story asked twice in ONE tool_call (replay of the 4-7 Dec robot log: "Empire Group" -> two present_story
+#: calls for `developer` in one batch, and she began the story a second time -- "...16 successful developments.Our
+#: project is developed by Empire Group,"; on the robot 7 Dec 13:47:49 too: 1 of 37 story turns in each). The
+#: provider runs the first and answers the echo with this (gemini `_run_tool_calls`) -- by the batch, not by a clock:
+#: a clock blocked a re-ask on a fresh session after a dropped line (review 7 Dec).
+REPEAT_IN_TURN = ("เรียก present_story หัวข้อเดิมซ้ำในคำขอเดียวกัน ผลของการเรียกแรกคือคำตอบแล้ว "
+                  "ผลนี้ไม่มีอะไรให้พูดเพิ่ม ห้ามเริ่มเล่าเรื่องนี้ซ้ำ")
+
+
+def repeat_result() -> dict:
+    """present_story's answer to the second identical call of one batch: no lines, no page."""
+    return {"ok": True, "repeat": True, "instruction": REPEAT_IN_TURN}
+
+
 def last_shown() -> str | None:
     """The topic this call presented in the last SHOWN_WINDOW_S, or None."""
     entry = _SHOWN.get(_call_key())
@@ -1471,6 +1494,20 @@ def followed_up(topic: str) -> None:
     now = _clock()
     if entry is not None and entry[0] == topic and now - entry[1] <= SHOWN_WINDOW_S:
         _SHOWN[key] = (topic, now)
+
+
+def unmark_told(topic: object) -> None:
+    """A story whose picture never went up with her voice (transcript_filter.NoiseReplyGate drops it: the reply was cut
+    or overtaken by new words first -- robot 30 Nov, 6 of 22 on the Event app): it was not told, so it is not "just
+    told" -- a guest who asks again inside SHOWN_WINDOW_S is handed the story, not a plain search. Another story marked
+    since stays."""
+    key = _call_key()
+    entry = _SHOWN.get(key)
+    if entry is not None and entry[0] == topic:
+        _SHOWN.pop(key, None)
+    short = _BRIEF.get(key)
+    if short is not None and short[0] == topic:
+        _BRIEF.pop(key, None)                # (nor answered short: nothing heard to offer more of -- review 7 Dec)
 
 
 def _mark_shown(topic: str) -> None:
@@ -1555,6 +1592,287 @@ def warm_details() -> int:
     return sum(1 for story in available().values() if story_details(story))
 
 
+# ---- answer short first (owner 7 Dec 2026) ---------------------------------------------------------------------------
+#
+# "แก้เรื่องบทและการคุยให้มันสมูท และตอบได้ตรงคำถาม"; asked what a short or narrow question that lands on a long story
+# should get, chose "ตอบสั้นก่อน ค่อยเล่าเมื่อขอ". Robot 4-5 Dec: "Water Lagoon" got 824 characters of the site plan,
+# "BIOGENESIS" 517 -- and the story guide's open question since 13 Oct ("คำถามแคบที่ไปเรื่องหลายบรรทัด ... รอเจ้าของ
+# ตัดสิน"). STORIES_BRIEF: the server reads the guest's OWN words (heard -- present_story still takes the topic and
+# nothing else), decides WHETHER to answer short (`brief_wanted`), and hands her the two likeliest lines to pick from
+# (`brief_lines`). Two reviews on the real 64-story catalog shaped both: the server picking one line by shared words
+# chose wrong where two lines share them; every line handed over, she read the whole story. Short = the page goes
+# straight to the story's overview (`brief` in the payload, emma-story.js): beats timed for the whole story put a number
+# on the screen she was not saying. The silence follow-up offers the rest while the guest has said nothing since
+# (`brief_offer`); a yes, words that ask to be told, shown or listed, a menu story (its taps lead to other stories), a
+# pick from the story just told, or a tap tell the whole story.
+
+#: The guest's words older than this are not the question this call answers (a caption is timed from its first word).
+BRIEF_CAPTION_S = 30.0
+#: The silence follow-up offers the rest of a short answer this soon after it, if the guest has said nothing since.
+BRIEF_OFFER_S = 90.0
+#: A yes this soon after the short answer is a yes to its rest.
+BRIEF_AGAIN_S = 180.0
+#: Words that ask to be told, shown, or given a list -- the whole story. As words (retrieval.tokenize), never substrings.
+_TELL_ME = ("เล่า", "แนะนำ", "อธิบาย", "ขอดู", "ให้ดู", "ดูหน่อย", "โชว์", "รายละเอียด", "ภาพรวม", "ทุกอย่าง", "เพิ่มเติม",
+            "บ้าง", "แบบไหน", "tell", "show", "explain", "describe", "introduce", "overview", "everything", "more",
+            "details", "detail", "tour", "all", "list",
+            # a superlative is answered by the one line at the end of a list (review 7 Dec: "ห้องใหญ่สุดกี่ตารางเมตร")
+            "ใหญ่สุด", "ใหญ่ที่สุด", "เล็กสุด", "เล็กที่สุด", "biggest", "largest", "smallest")
+# (not "about": "How about the price?" is one narrow question -- robot 5 Dec; "tell me about" has "tell")
+#: An English list question ("What saunas are there?", "What's in the basement?", "Who are the executives?" -- review 7
+#: Dec: one line, the list cut at its colon). Not every what/which/who: "What floor is the gym on?", "Who is the CFO?",
+#: "What is the depth of the lagoon?" ask one thing (second review: told whole, 512-814 characters).
+_LIST_EN = re.compile(r"\b(?:what|which)\b.*\b(?:are there|do you have|do they have|have you got)\b"
+                      r"|\bwhat(?:'s| is| are)\s+(?:in|on|inside|there)\b|\bwhat are\b|\bwho are\b"
+                      r"|\b(?:what|which)\s+(?:kinds?|types?|sorts?)\b|\bwhat else\b", re.I)
+#: One narrow thing asked: whether, where, how many / far / long / big.
+_NARROW = ("ไหม", "มั้ย", "หรือเปล่า", "รึเปล่า", "กี่", "เท่าไหร่", "เท่าไร", "ที่ไหน", "ไหน", "ยังไง", "อย่างไร",
+           "ใกล้", "ไกล", "นาน", "how", "where", "is there", "are there", "do you have", "does it have", "is it",
+           "what", "which", "who")
+#: A yes to her offer of the rest ("Would you like to hear more about ...?"): the whole story. Not "อยาก" alone
+#: ("อยากรู้ว่าลึกเท่าไหร่" asks one more thing), nor a short follow-up (second review: "How deep?" was told whole).
+_YES = ("ใช่", "ได้", "ได้เลย", "เอา", "เอาเลย", "ต่อ", "อยากฟัง", "อยากดู", "yes", "yeah", "yep", "sure", "ok", "okay",
+        "go ahead", "of course")
+_POLITE_END = re.compile(r"(?:นะ)?(?:คะ|ค่ะ|ครับ|คับ|ฮะ|จ้ะ|จ้า)(?=[\s?？!.]|$)")
+#: Not content: politeness, her name, a greeting.
+_NOT_CONTENT = frozenset({"ค่ะ", "คะ", "ครับ", "นะ", "น่ะ", "จ้ะ", "จ้า", "หน่อย", "เอ็มม่า", "emma", "please", "the",
+                          "a", "an", "hi", "hello", "สวัสดี", "ok", "okay", "โอเค"})
+#: call key -> (story id, when it was answered short, `at` of the guest's words it answered)
+_BRIEF: dict[str, tuple[str, float, float]] = {}
+
+
+def _menu(story: dict, offered: dict | None = None) -> bool:
+    """A story that ends by asking the guest to pick ("Which floor would you like to see?") is a menu: told whole
+    (second review: "ส่วนกลางมีอะไร" / "Facilities" got two lines of the overview, its floors and its question cut).
+    Not "its taps lead to other stories": 63 of the 64 approved stories end with related-story buttons, and that
+    rule made every story whole. Ending with a question: facilities_overview alone (7 Dec)."""
+    lines = story.get("lines") or []
+    last = lines[-1] if lines and isinstance(lines[-1], dict) else {}
+    th = str(last.get("th") or "").rstrip()
+    en = str(last.get("en") or "").rstrip()
+    return th.endswith(("คะ", "?", "？")) or en.endswith("?")
+
+
+def brief_wanted(story: dict, text: str, *, offered: dict | None = None, last: str | None = None,
+                 answered_short: str | None = None) -> bool:
+    """Answer these words of the guest's short (True), or tell the whole story (False).
+
+    Short: a bare name (at most three words that are not politeness) or one narrow question. Whole: words that ask to
+    be told, shown or listed (an English list question, Thai "มี...อะไร"); a menu story; a pick of one of `last`'s own
+    next stories (the floor the facilities overview asked about); a yes after this story was `answered_short`."""
+    from app import heard
+    from app.tools.retrieval import tokenize
+
+    if not isinstance(text, str) or not text.strip() or not story.get("lines"):
+        return False
+    # polite endings off first: the tokenizer cuts "ไหนคะ" into "ไห" + "นคะ" (live 7 Dec: "location อยู่ไหนคะ" lost its
+    # question word and read as four words)
+    text = _POLITE_END.sub("", text)
+    if heard.has_words(text, _TELL_ME) or _LIST_EN.search(text):
+        return False
+    if heard.has_words(text, ("อะไร",)) and heard.has_words(text, ("มี",)):
+        return False                         # "ส่วนกลางมีอะไร", "สระมีอะไร": a list in Thai
+    if _menu(story, offered):
+        return False
+    words = [w for w in tokenize(text.lower()) if w.strip() and w not in _NOT_CONTENT]
+    if not words:
+        return False
+    sid = story.get("id")
+    if answered_short == sid and heard.has_words(text, _YES):
+        return False                         # "yes" to the offer of the rest
+    if last and offered and last != sid:
+        prior = offered.get(last) or {}
+        nexts = {tap.get("next_story") for tap in prior.get("taps") or [] if isinstance(tap, dict)}
+        if sid in nexts:
+            return False                     # picked from the story just told: that one in full
+    if _measure_of_all(story, text):
+        return False
+    return len(words) <= 3 or heard.has_words(text, _NARROW)
+
+
+#: How many of the story's lines a short answer hands her (her pick among them). Live 7 Dec, all lines handed over:
+#: "BIOGENESIS" got the whole 516-character story; one line chosen by the server: crisp, but the wrong line where two
+#: lines share the asked words (the combined 66 m2 for "how big is the two-bedroom", U-Tapao for Suvarnabhumi). Two
+#: candidates in story order hold the answer in every such case, and stay short.
+BRIEF_CANDIDATES = 2
+#: ...and at most this many once a cut sentence is finished (`brief_lines`).
+BRIEF_MAX_LINES = 5
+#: Words that only make it a question -- not what it is about ("มี Junior World ไหม" scored a line on its own "มี").
+_ASK_ONLY = frozenset({"มี", "ไหม", "มั้ย", "หรือเปล่า", "รึเปล่า", "เท่าไหร่", "เท่าไร", "กี่", "ไหน", "ที่ไหน", "ยังไง",
+                       "อย่างไร", "อยู่", "คือ", "อะไร", "is", "are", "there", "a", "an", "the", "do", "does", "have",
+                       "has", "what", "how", "where", "which", "who", "it", "in", "on", "of", "to", "s"})
+#: A measure (or a place) asked about: a line that speaks of the same thing answers it ("สระลากูนยาวเท่าไหร่" tied the
+#: site plan's opening, which names the lagoon, with the line that gives its length; "ใกล้ทะเลไหม" vs the beach line).
+#: "ตารางเมตร" is one word to the tokenizer (second review: the Thai size group never matched).
+_MEASURES = (
+    frozenset({"ยาว", "long", "length"}),
+    frozenset({"ลึก", "deep", "depth"}),
+    frozenset({"กว้าง", "wide", "width"}),
+    frozenset({"สูง", "high", "tall", "height"}),
+    frozenset({"ใหญ่", "ขนาด", "big", "size", "sizes", "ตาราง", "ตารางเมตร", "ตร", "square", "metres", "meters", "sqm"}),
+    frozenset({"ไกล", "ใกล้", "far", "near", "close", "ห่าง", "นาที", "minutes", "minute", "hour", "hours", "ชั่วโมง",
+               "km", "กิโล", "drive", "ขับรถ"}),
+    frozenset({"ชั้น", "floor", "level"}),
+    frozenset({"ทะเล", "หาด", "beach", "sea"}),
+)
+#: "Is there one?" / "Where is it?" about the thing the story is about: its opening line says what and where.
+_EXISTS = ("is there", "are there", "do you have", "does it have", "where", "ที่ไหน", "อยู่ไหน", "ตรงไหน")
+_THAI_ASK = ("ไหม", "มั้ย", "หรือเปล่า", "รึเปล่า")
+
+
+def brief_lines(story: dict, text: str) -> list[int]:
+    """The BRIEF_CANDIDATES lines of `story` most likely to answer these words, in story order: shared words (her Thai
+    and English line both), a line on the asked measure x2, and the opening line +1 when the guest asks whether it
+    exists or where it is about the very thing the story's own questions name (a list story's item still wins on its
+    own name: the ground floor's questions do not name Junior World). Ties go to a line on the asked measure, then to
+    the earlier line; a line cut mid-sentence takes the lines that finish it."""
+    from app import heard
+    from app.tools.retrieval import tokenize
+
+    lines = story.get("lines") or []
+    # The project's own name picks no line (replay of the 4-7 Dec robot log: a bare "Embassy World" got the concept
+    # story's "and Junior World, where children can play." and "...like the Embassy AI app..." -- the two lines that
+    # share a word with it). Its words name the whole project, so with nothing else asked the opening lines answer.
+    text = _OWN_NAME_PHRASE.sub(" ", _POLITE_END.sub("", text or ""))
+    raw = set(tokenize(text.lower()))
+    asked = _query_words(text.lower()) - _ASK_ONLY
+    measures = [m for m in _MEASURES if raw & m]
+    exists = heard.has_words(text, _EXISTS) or (heard.has_words(text, ("มี",)) and heard.has_words(text, _THAI_ASK))
+    about = " ".join(q for q in (story.get("questions_th") or []) + (story.get("questions_en") or []) if isinstance(q, str))
+    opening = 1 if exists and asked & (_query_words(about.lower(), story_side=True) - _ASK_ONLY) else 0
+    # A shared word counts by how rare it is in this story (1 / the lines it is on): the word that names the thing asked
+    # sits on one line, the story's topic word on many (second review 7 Dec, the catalog's own questions: "What does
+    # the Park view mean?" got the Garden line -- "view" and "mean" on line 0 tied "park" on line 3, and a tie goes to
+    # the earlier line; "How many calories does Bungee Gym burn?" lost the 600-700 calories line to "bungee"/"gym").
+    saids = [_query_words(("%s %s" % (line.get("th") or "", line.get("en") or "")).lower(), story_side=True)
+             for line in lines]
+    df = Counter(w for said in saids for w in said & asked)
+    scored = []
+    hits = {}
+    for k, said in enumerate(saids):
+        on_measure = sum(1 for m in measures if said & m)
+        shared = sum(1.0 / df[w] for w in asked & said)
+        hits[k] = shared + on_measure
+        score = shared + (opening if k == 0 else 0) + 2 * on_measure
+        scored.append((-score, -on_measure, k))
+    candidates = [k for _, _, k in sorted(scored)[:BRIEF_CANDIDATES]]
+    # Whole sentences only, the English line's punctuation says where one runs on (, : ; dash). A line cut mid-sentence
+    # takes the lines that finish it (live 7 Dec: "มีซาวน่าไหม" -> "three kinds of sauna:" then the first of the three)
+    # and one that starts mid-sentence the lines that start it (replay of the 4-7 Dec robot log: "...and Junior World,
+    # where children can play." said alone). A sentence that does not fit beside the one already picked is left out
+    # whole -- the line the guest's words are on goes first (review 7 Dec: the opening line's 4-line sentence used up
+    # the cap and "Is there a monorail?" got "Pattaya is also planning a monorail," cut at its comma).
+    picked: set[int] = set()
+    for k in sorted(candidates, key=lambda k: -hits[k]):
+        start = end = k
+        while start > 0 and _runs_on(lines[start - 1]):
+            start -= 1
+        while end + 1 < len(lines) and _runs_on(lines[end]):
+            end += 1
+        unit = set(range(start, end + 1))
+        if picked and len(picked | unit) > BRIEF_MAX_LINES:
+            # ...unless the guest's words are on it too and the two make the whole story: then it is told whole
+            # ("เดินทางสะดวกไหม": the drive times and the planned rail lines both answer it)
+            if hits[k] and len(picked | unit) >= len(lines):
+                picked |= unit
+            continue
+        picked |= unit
+    return sorted(picked)
+
+
+def _runs_on(line: dict) -> bool:
+    """The sentence goes on in the next line: the English line does not end a sentence (. ? ! …) -- a comma, colon,
+    semicolon or dash, or nothing at all (review 7 Dec: "about 224 spaces for cars" and "801 one-bedrooms" end on no
+    mark and are mid-sentence; "สตูดิโอมีกี่ห้อง" stopped before "and 148 two-bedrooms.")."""
+    en = str(line.get("en") or "").rstrip().rstrip("\"')”’")
+    return bool(en) and not en.endswith((".", "?", "!", "…"))
+
+
+#: Words that name every item of a list, not one: "ห้องกี่ตารางเมตร", "How big are the rooms?".
+_EVERY_ITEM = ("ห้อง", "room", "rooms", "unit", "units", "แบบ", "type", "types", "แต่ละ", "each")
+
+
+def _measure_of_all(story: dict, text: str) -> bool:
+    """A measure asked of the rooms in general, carried by more of the story's lines than the short answer holds: a
+    list, told whole (7 Dec, the approved room types story: "ห้องกี่ตารางเมตร" got the studio and one-bedroom sizes and
+    left out the two-bedroom). Only with a word for every item ("ห้อง", "rooms"): "สูงกี่เมตร" or "ใกล้ทะเลไหม" are
+    one answer the short lines hold."""
+    from app import heard
+    from app.tools.retrieval import tokenize
+
+    # the project's name is not an item named (review 7 Dec: "How big are the rooms at Embassy World?" read as one item)
+    text = _OWN_NAME_PHRASE.sub(" ", text or "")
+    if not heard.has_words(text, _EVERY_ITEM):
+        return False
+    raw = set(tokenize(text.lower()))
+    measures = [m for m in _MEASURES if raw & m]
+    if not measures:
+        return False
+    measure_words = frozenset().union(*measures)
+    if _query_words(text.lower()) - _ASK_ONLY - measure_words - frozenset(_EVERY_ITEM):
+        return False                         # "สตูดิโอกี่ตารางเมตร": one item named
+    lines = story.get("lines") or []
+    on = {k for k, line in enumerate(lines)
+          if _query_words(("%s %s" % (line.get("th") or "", line.get("en") or "")).lower(), story_side=True)
+          & measure_words}
+    return bool(on - set(brief_lines(story, text)))
+
+
+def _brief(story: dict, stories_offered: dict) -> tuple[list[int], float] | None:
+    """The lines to hand her for a short answer to this call's fresh words of the guest (and those words' `at`), or
+    None = the whole story (the switch off, no such words -- a tap or a server turn makes a fresh activity with no
+    caption -- or words that want it all: `brief_wanted`)."""
+    if not getattr(settings, "stories_brief", False):
+        return None
+    from app import heard
+
+    caption = heard.caption_for(max_age_s=BRIEF_CAPTION_S)
+    if caption is None:
+        return None
+    entry = _BRIEF.get(_call_key())
+    recent = entry is not None and _clock() - entry[1] <= BRIEF_AGAIN_S
+    if not brief_wanted(story, caption.text, offered=stories_offered, last=last_shown(),
+                        answered_short=entry[0] if recent else None):
+        return None
+    picked = brief_lines(story, caption.text)
+    if len(picked) >= len(story.get("lines") or []):
+        return None                          # one long sentence is the whole story: told whole, nothing left to offer
+    return picked, caption.at
+
+
+def brief_offer() -> str:
+    """For the silence follow-up: the offer of the rest of the story this call just answered short, or "" -- also
+    once the guest has said anything since (a decline, another question: second review, the offer went stale after
+    answers with no tool and came again after a decline). The follow-up itself fires once per answer."""
+    key = _call_key()
+    entry = _BRIEF.get(key)
+    if entry is None or _clock() - entry[1] > BRIEF_OFFER_S:
+        return ""
+    from app import heard
+
+    latest = heard.latest_caption()
+    if latest is None or latest.at != entry[2]:
+        return ""                            # the guest spoke after the short answer: not its follow-up
+    return (" คำตอบล่าสุดตอบสั้นจากเรื่องเล่าบนจอ (%s): ถามประโยคเดียวว่าอยากฟังหรือดูเรื่องนี้เพิ่มไหม "
+            "ถ้าลูกค้าตอบรับ ให้เรียก present_story หัวข้อ %s แล้วเล่าเต็ม" % (entry[0], entry[0]))
+
+
+def note_other_answer() -> None:
+    """Something else answered the guest (a search): the short story is no longer her last answer -- nothing of it to
+    offer (review 7 Dec)."""
+    _BRIEF.pop(_call_key(), None)
+
+
+#: The start of INSTRUCTION on a short answer (the rest of INSTRUCTION follows unchanged). Her lines, not one the server
+#: chose; one or two of them; and how the rest is asked for.
+#: Sentences, not lines (7 Dec): `brief_lines` hands over whole sentences, and one can run over several lines ("From
+#: here, Central Pattaya is about 12 minutes by car," ... "and Suvarnabhumi Airport about an hour and a half.") --
+#: "one or two lines" would stop her at a comma.
+BRIEF = ("จอหน้าหุ่นขึ้นภาพของเรื่องนี้แล้ว ลูกค้าถามสั้นหรือถามเรื่องเดียว: ตอบด้วยประโยคใน say ที่ตรงคำถามนี้เท่านั้น "
+         "หนึ่งหรือสองประโยค พูดจนจบประโยค แล้วจบคำตอบ ไม่ต้องพูดประโยคอื่นของเรื่อง ห้ามถามต่อท้าย (กฎอื่นของโครงการใช้ตามเดิม) "
+         "ถ้าลูกค้าขอให้เล่า ขอดูเพิ่ม หรือตอบรับว่าอยากฟังต่อ ให้เรียก present_story หัวข้อเดิมอีกครั้ง ")
+
+
 def tool_result(topic: object) -> dict:
     """The tool's answer: the page payload, the lines to say, the rules."""
     catalog = load_catalog()
@@ -1570,17 +1888,32 @@ def tool_result(topic: object) -> dict:
     extra = state_instruction(str(catalog.get("content_state") or ""))
     from app import turnlog
 
-    turnlog.record("story_shown", topic=story["id"], taps=len(payload["taps"]))
-    _mark_shown(story["id"])
+    short = _brief(story, stories)
+    brief = None if short is None else short[0]
+    key = _call_key()
+    if short is not None:
+        if len(_BRIEF) > 256:                # one row per call; calls end, rows need not stay
+            _BRIEF.clear()
+        _BRIEF[key] = (story["id"], _clock(), short[1])
+        payload["brief"] = True              # the page goes straight to the overview (emma-story.js)
+    else:
+        _BRIEF.pop(key, None)                # told in full (or another story): nothing left to offer
+    turnlog.record("story_shown", topic=story["id"], taps=len(payload["taps"]),
+                   **({"brief": brief} if brief is not None else {}))
+    if brief is None:
+        # (a short answer is not "just told": a search for the rest is handed back to the story -- review 7 Dec)
+        _mark_shown(story["id"])
     nexts = follow_ups(story, stories)
     details = story_details(story)
+    lines = story["lines"] if brief is None else [story["lines"][k] for k in brief]
     out = {
         "ok": True,
         "screen": "story",
         "topic": story["id"],
         "story": payload,
-        "say": [{"th": line["th"], "en": line["en"]} for line in story["lines"]],
-        "instruction": INSTRUCTION + (" " + FOLLOW_UP % "; ".join(nexts) if nexts else "")
+        "say": [{"th": line["th"], "en": line["en"]} for line in lines],
+        "instruction": (BRIEF + INSTRUCTION_REST if brief is not None else INSTRUCTION)
+                       + (" " + FOLLOW_UP % "; ".join(nexts) if nexts else "")
                        + (" " + DETAILS if details else "") + (" " + extra if extra else ""),
     }
     if details:

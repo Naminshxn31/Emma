@@ -48,19 +48,23 @@ final class BodyGestures {
     static final int HEAD_TURN = 7;
     static final int HEAD_TILT = 8;
     static final int CENTRE = 1500;
-    /** ch7/ch8: ±40 around centre and nothing more. #8P1540 is the ONE head
-     *  pulse the owner has measured (30 Sep: +40 = the camera looks down); the
-     *  minus sides of ch7 and ch8 have never been driven, and ch8 is the servo
-     *  that stalled and burned on 12 Sep. Widening this takes an APK build AND
-     *  a written measurement cited here (docs/robot-servo-limits-*.md). */
-    static final int HEAD_LIMIT_MIN = 1460;
-    static final int HEAD_LIMIT_MAX = 1540;
-    /** ch8's minus side stops short of 1460: the 4 Nov dock ladder found the head
-     *  stops going UP at ~1468 (HeadLook.TILT_LIMIT_MIN) -- a studio pose at 1460
-     *  would push ch8 on a stopped head. Its plus side keeps 1540 (stop ~1545).
-     *  The same number as HeadLook.TILT_LIMIT_MIN (a test compares the two; this
-     *  file compiles on its own in tests). */
+    /** ch7 (turn): ±80 around centre. Until 8 Dec it was ±40 with "the minus sides of ch7 and
+     *  ch8 have never been driven" -- true on 8 Oct, not since: the 15 Oct sweep drove ch7 to
+     *  1300/1700 with a camera on the robot (60/60, "+ = the robot's left"), the 4 Nov dock ladder
+     *  turned it to ±60 % (±120 us) both ways without a stop, and the robot's own sweep (-94,
+     *  mirrored picture) says "+" turns left (app/head_follow._measured_pan) -- all in
+     *  docs/robot-servo-limits-2026-10-31.md. ±80 (40 %, ~15 deg at 0.37 deg/%) is two thirds of
+     *  that: a "หันซ้าย" a guest can see (staff asked 3 times, 4-7 Dec; ±40 was ~7 deg). Widening
+     *  it again takes an APK build AND a written measurement cited here. */
+    static final int HEAD_TURN_LIMIT_MIN = 1420;
+    static final int HEAD_TURN_LIMIT_MAX = 1580;
+    /** ch8 (tilt), the 4 Nov dock ladder's stops a gear's slack short: the head stops going UP
+     *  at ~1468 and DOWN at ~1545 (#8P1540 = the 30 Sep look-down the owner measured) -- past
+     *  them ch8 pushes on a head that no longer moves, which is how it smoked on 12 Sep. The
+     *  same numbers as HeadLook.TILT_LIMIT_MIN/MAX (a test compares them; this file compiles on
+     *  its own in tests). */
     static final int HEAD_TILT_LIMIT_MIN = 1472;
+    static final int HEAD_TILT_LIMIT_MAX = 1540;
     /** Every other channel: the same ±200 as the server's ROBOT_ARM_SPAN. */
     static final int ARM_LIMIT_MIN = 1300;
     static final int ARM_LIMIT_MAX = 1700;
@@ -73,6 +77,13 @@ final class BodyGestures {
      *  first head move is the slowest frame a PoseFrame allows (the rule from
      *  robot_arm.centre: the blind first move is the slowest one available). */
     static final int HEAD_PREFIX_MS = 5000;
+    /** When the app DOES know where the head is (the last look's move, HeadLook.position), the
+     *  way back to centre before a head gesture is timed by its travel at this pace -- half the
+     *  look's own (HeadLook.MS_PER_US) -- and never under the floor below. Not the blind 5 s: the
+     *  head follow moves the head all through a call and every speech gesture ends in a group,
+     *  so "unknown" would be nearly always, and a "ส่ายหน้า" that sat still 5 s reads as ignored. */
+    static final int HEAD_PREFIX_MS_PER_US = 10;
+    static final int HEAD_KNOWN_PREFIX_MIN_MS = 1500;
     static final int HEAD_RETURN_MS = 1200;
     static final int REST_AFTER_FRAMES_MS = 1000;
 
@@ -87,9 +98,9 @@ final class BodyGestures {
     static final int REST_AGF_TIMEOUT_MS = 15000;
     /** Measured: 11x #CC then #AGF inside 13 s for group 6 (30 Sep). Group 3
      *  and group 99 have no measured length, so they report none. Kept as the
-     *  handshake's estimate with HANDSHAKE_OWN_FRAMES too: the offer 1.5 s + the
-     *  hold 5 s + the lowering 3 s + 1 s + group 99's short finish is about the
-     *  same 13 s (the server only reports it; app/robot_body.py est_s). */
+     *  handshake's estimate with HANDSHAKE_OWN_FRAMES too: the offer 1 s (1.5 until
+     *  28 Nov) + the hold 5 s + the lowering 3 s + 1 s + group 99's short finish is
+     *  about the same 13 s (the server only reports it; app/robot_body.py est_s). */
     static final int HANDSHAKE_EST_MS = 13000;
 
     // ---- bringing the arm down slowly (owner 6 Nov: "แขนจะกลับท่าพักเองหลังจับมือ
@@ -153,10 +164,14 @@ final class BodyGestures {
      *  second group 6 played from group 6's end pose did not raise the hand (30 Sep). false = the
      *  6 Nov hold + slow lowering + group 99. */
     static final boolean HANDSHAKE_VENDOR_ONLY = true;
-    /** The hand going out: the vendor's took ~1.5 s on the video. The owner's recorded
-     *  raise_right_arm moves the same elbow from rest to 1700 in 1000 ms (played on the robot as
-     *  her talking arm since 15 Oct), so this is slower than anything the elbow already does. */
-    static final int HANDSHAKE_OFFER_MS = 1500;
+    /** The hand going out: the vendor's took ~1.5 s on the video. 1500 until 28 Nov (owner: every arm
+     *  gesture "เร็วขึ้น ยกเว้นเอามือลงหลังจับมือ" -- the way DOWN, handshakeLowering, keeps its 3 s):
+     *  1000 = the owner's recorded raise_right_arm, which moves the same elbow from rest to 1700 in
+     *  1000 ms (played on the robot as her talking arm since 15 Oct) -- no faster than the elbow has
+     *  already run; ch6's 120 us in it is 0.12 us/ms (the pageant's ch6 ran at 0.17). Only played with
+     *  HANDSHAKE_OWN_FRAMES: the live handshake is the vendor's group 6, whose raise lives in the
+     *  board's flash at the vendor's speed (it cannot be trimmed from here). */
+    static final int HANDSHAKE_OFFER_MS = 1000;
     /** The right-arm joints our handshake may drive -- never ch5 (rest far below 1300: every
      *  allowed value is the arm out sideways >= ~45 deg), not the fingers (which way they close is
      *  unknown), not the head (ch8 burned on 12 Sep), not the left arm (a handshake is offered with
@@ -250,6 +265,38 @@ final class BodyGestures {
         return Collections.unmodifiableList(out);
     }
 
+    // ---- quicker arms (owner 28 Nov 2026: every arm gesture faster, "เร็วขึ้น ยกเว้นเอามือลงหลัง
+    // จับมือ" -- the way down after a handshake stays slow, 6 Nov's "ให้เอาลงช้าๆแทน") ----
+    /** A recorded arm pose (her talking arm, a voice gesture) plays each frame but its last at this
+     *  share of its recorded length: 80 % = every joint 1.25x as fast as it was recorded, the 28 Nov
+     *  rule (no joint more than 1.25x as fast as it has already run on this robot -- the recorded poses
+     *  have run since 15 Oct). raise_right_arm's 1000 ms first frame plays in 800; its 800 ms frames
+     *  stay 800, MIN_FRAME_MS, the design's floor for any frame (docs/emma-body-nav-design-2026-10-08.md
+     *  §4: no proven software stop for the arms, so frames are slow). The studio draft and the saved
+     *  pose keep the recorded lengths; only the play is quicker. */
+    static final int ARM_PLAY_PCT = 80;
+
+    /** A recorded pose as it plays quicker (ARM_PLAY_PCT), never under MIN_FRAME_MS. Untouched: a
+     *  head-only pose (the head keeps its own timings), any frame that moves ch7/ch8 (no head motion
+     *  gets faster: ch8 stalled and burned on 12 Sep), and the LAST frame -- the move back down, which
+     *  lowerLastSlowly stretches to ARM_LOWER_MIN_MS (owner 6 Nov "ให้ขยับลงช้าๆ"). A frame already
+     *  outside MIN..MAX_FRAME_MS is left as it is, so checkFrames still refuses the pose. */
+    static List<Frame> quicker(List<Frame> frames) {
+        if (frames == null || frames.size() < 2 || !restAfter(frames)) return frames;
+        ArrayList<Frame> out = new ArrayList<>(frames);
+        boolean changed = false;
+        for (int i = 0; i < frames.size() - 1; i++) {
+            Frame frame = frames.get(i);
+            if (frame.targets.containsKey(HEAD_TURN) || frame.targets.containsKey(HEAD_TILT)) continue;
+            if (frame.durationMs < MIN_FRAME_MS || frame.durationMs > MAX_FRAME_MS) continue;
+            int ms = Math.max(MIN_FRAME_MS, frame.durationMs * ARM_PLAY_PCT / 100);
+            if (ms >= frame.durationMs) continue;
+            out.set(i, new Frame(ms, frame.targets));
+            changed = true;
+        }
+        return changed ? Collections.unmodifiableList(out) : frames;
+    }
+
     // ---- her arm while she talks (owner 15 Oct: "ขยับซ้ายขวาสลับกันตอนคุย") ----
     /** A speech gesture's frames end with the arm still out; it waits this
      *  long for her next beat, then group 99. The first build rested after
@@ -315,12 +362,21 @@ final class BodyGestures {
             case "head_center":
             case "head_down":
             case "nod":
-                return DIRECTION_KNOWN;
+            case "head_up":
+            case "head_left":
+            case "head_right":
+            case "shake_head":
+                // Every head gesture, since 8 Dec (owner: "ท่าทางที่พนักงานลองสั่ง ทำเลย" -- staff
+                // asked ส่ายหน้า, หันซ้าย, เงยหน้า, ก้มหน้า 13 times on 4-7 Dec and got
+                // needs_mapping / direction_unconfirmed every time). What kept them back on 8 Oct
+                // is measured now: ch7 + = the robot's left and its minus side driven (15 Oct
+                // sweep, 4 Nov ladder, the robot's own sweep), ch8's minus side to its up stop
+                // (4 Nov) -- HEAD_TURN_LIMIT_* / HEAD_TILT_LIMIT_*. Their frames below are
+                // inside those, slow, and start from centre (headPrefixFrom).
+                return VERIFIED;
             default:
-                // head_up / shake_head need the ch8/ch7 MINUS side, never
-                // driven; head_left/right: ch7 + is IMAGE-right and the
-                // robot's own left is unconfirmed; the arms and hands have no
-                // channel evidence at all (group 3 is not a clean "raise").
+                // the arms and hands have no channel evidence at all (group 3 is
+                // not a clean "raise"): a pose recorded in the studio maps them.
                 return NEEDS_MAPPING;
         }
     }
@@ -334,11 +390,13 @@ final class BodyGestures {
         return hasRecordedPose ? OPERATOR_MAPPED : builtIn;
     }
 
-    /** Built-in frame gestures. ONLY the measured +40 on ch8 (and centre).
-     *  The first revision used ±80 and the ch7/ch8 minus sides; the build
-     *  review rejected that and a test now scans this file for any ch7/ch8
-     *  pulse outside 1460-1540. The first move of each is T3000 -- the timing
-     *  the owner measured with. */
+    /** Built-in frame gestures, every pulse inside HEAD_TURN_LIMIT_* / HEAD_TILT_LIMIT_* (a test
+     *  scans this file for any ch7/ch8 value outside them). Each starts from centre -- the
+     *  prefix (headPrefixFrom) brings the head there first -- and ends there, so no return frame
+     *  is added. Slow on purpose (owner 4 Nov: "อย่าหันหัวไวเกินและถี่เกิน เดี๋ยวมอเตอร์ที่หัว
+     *  จะไหม้"): the head follow moves 4 ms a microsecond; these 15-25. head_center, head_down
+     *  and nod keep their 8 Oct frames (T3000 first, the owner's timing, from before the prefix
+     *  knew where the head was). */
     static List<Frame> builtInFrames(String id) {
         if ("head_center".equals(id)) {
             return list(frame(3000, 7, 1500, 8, 1500));
@@ -353,12 +411,41 @@ final class BodyGestures {
             return list(frame(3000, 8, 1540), frame(1500, 8, 1500),
                     frame(1500, 8, 1540), frame(1500, 8, 1500));
         }
+        if ("head_up".equals(id)) {
+            // 12 % up (the server's HEAD_TILT_UP_MAX): 8 us short of the ~1468 stop
+            return list(frame(1500, 8, 1476), frame(2000, 8, 1476), frame(1500, 8, 1500));
+        }
+        if ("head_left".equals(id)) {
+            // ch7 + = the robot's own left (move_body: "ซ้าย/ขวาคือของตัวหุ่นเอง")
+            return list(frame(1500, 7, 1580), frame(2000, 7, 1580), frame(1500, 7, 1500));
+        }
+        if ("head_right".equals(id)) {
+            return list(frame(1500, 7, 1420), frame(2000, 7, 1420), frame(1500, 7, 1500));
+        }
+        if ("shake_head".equals(id)) {
+            // ±40 (~7 deg), twice across: a slow "no", 80 us a swing in 1.2 s
+            return list(frame(1200, 7, 1540), frame(1200, 7, 1460),
+                    frame(1200, 7, 1540), frame(1200, 7, 1500));
+        }
         return null;
     }
 
     /** The prefix played once while the head position is unknown. */
     static Frame headPrefix() {
         return frame(HEAD_PREFIX_MS, 7, 1500, 8, 1500);
+    }
+
+    /** What a head gesture plays first, so its own frames start from centre: nothing when the
+     *  head is known to be there; from a KNOWN position (`at` = {pan, tilt} pulses, the last
+     *  look's move) a move back timed by its travel (HEAD_PREFIX_MS_PER_US, floor
+     *  HEAD_KNOWN_PREFIX_MIN_MS, ceiling MAX_FRAME_MS); from an unknown one the blind, slowest
+     *  headPrefix(). `atCentre`: no look since a head gesture ended at centre. */
+    static Frame headPrefixFrom(int[] at, boolean atCentre) {
+        if (at == null || at.length < 2) return atCentre ? null : headPrefix();
+        int travel = Math.max(Math.abs(at[0] - CENTRE), Math.abs(at[1] - CENTRE));
+        if (travel == 0) return null;
+        int ms = Math.max(HEAD_KNOWN_PREFIX_MIN_MS, Math.min(MAX_FRAME_MS, travel * HEAD_PREFIX_MS_PER_US));
+        return frame(ms, 7, 1500, 8, 1500);
     }
 
     private static List<Frame> list(Frame... frames) {
@@ -369,11 +456,12 @@ final class BodyGestures {
 
     static int limitMin(int channel) {
         if (channel == HEAD_TILT) return HEAD_TILT_LIMIT_MIN;
-        return channel == HEAD_TURN ? HEAD_LIMIT_MIN : ARM_LIMIT_MIN;
+        return channel == HEAD_TURN ? HEAD_TURN_LIMIT_MIN : ARM_LIMIT_MIN;
     }
 
     static int limitMax(int channel) {
-        return channel == HEAD_TURN || channel == HEAD_TILT ? HEAD_LIMIT_MAX : ARM_LIMIT_MAX;
+        if (channel == HEAD_TILT) return HEAD_TILT_LIMIT_MAX;
+        return channel == HEAD_TURN ? HEAD_TURN_LIMIT_MAX : ARM_LIMIT_MAX;
     }
 
     /** Rules 2-4 of §2c, checked at save AND again at play time (a limit or an
@@ -441,6 +529,15 @@ final class BodyGestures {
             out.add(new Frame(HEAD_RETURN_MS, back));
         }
         return out;
+    }
+
+    /** Do these frames drive ch7 or ch8 (a recorded pose may, not only a head gesture)? */
+    static boolean touchesHead(List<Frame> frames) {
+        if (frames == null) return false;
+        for (Frame frame : frames) {
+            if (frame.targets.containsKey(HEAD_TURN) || frame.targets.containsKey(HEAD_TILT)) return true;
+        }
+        return false;
     }
 
     /** rest_after is automatic: any channel other than the head means an arm

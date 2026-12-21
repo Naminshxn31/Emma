@@ -28,6 +28,32 @@
         "repeat": 1
       },
       "note_th": "ฉาก 8 ของพิธี: เปิดม่าน · รีโมตม่านที่มีปุ่มเดียวสลับเปิด/หยุด/ปิด กดซ้ำ = หยุดม่าน — ต้องเป็นรีโมตที่แยกปุ่มเปิด ปิด หยุด"
+    },
+    "lobby_curtain_left": {
+      "name_th": "ม่านล็อบบี้ฝั่งซ้าย",
+      "kind": "curtains",
+      "adapter": "broadlink",
+      "broadlink": {
+        "codes": {
+          "open": "lobby_curtain_left_open",
+          "close": "lobby_curtain_left_close"
+        },
+        "repeat": 1
+      },
+      "note_th": "การ์ด 1 ปิดม่านก่อนไฟดับ (เจ้าของ 26 พ.ย. ~16:35) · รหัส RF 433.92 MHz สอนจากรีโมตจริง 26 พ.ย. 17:3x–17:45 (แอป BroadLink ชื่อ 'Curtain left') ลองส่งแล้วทั้งปิดและเปิด · เปิดสุด ~20 วิ (เจ้าของจับ) · หยุดยังไม่ได้สอน"
+    },
+    "lobby_curtain_right": {
+      "name_th": "ม่านล็อบบี้ฝั่งขวา",
+      "kind": "curtains",
+      "adapter": "broadlink",
+      "broadlink": {
+        "codes": {
+          "open": "lobby_curtain_right_open",
+          "close": "lobby_curtain_right_close"
+        },
+        "repeat": 1
+      },
+      "note_th": "การ์ด 1 ปิดม่านก่อนไฟดับ (เจ้าของ 26 พ.ย. ~16:35) · รหัส RF 433.92 MHz สอนจากรีโมตจริง 26 พ.ย. 17:3x–17:45 (แอป BroadLink ชื่อ 'Curtain right') ลองส่งแล้วทั้งปิดและเปิด · เปิดสุด ~35 วิ (เจ้าของจับ) · หยุดยังไม่ได้สอน"
     }
   }
 }

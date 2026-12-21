@@ -61,7 +61,7 @@ TOPICS: dict[str, dict] = {
     "units": {
         "cue": "s04_l03",
         "reason": "settles inside a unit: the act's move after its line ends on a full-screen room render "
-                  "(the '1,066 units' figure and the type cards are mid-line only -- she says the number)",
+                  "(the 'over 900 units' figure and the type cards are mid-line only -- she says the number)",
         "en": {"unit": 2, "studio": 2, "bedroom": 2, "room type": 2, "unit type": 2, "layout": 2,
                "floor plan": 2, "apartment": 2, "residence": 2, "one bed": 2, "two bed": 2,
                "kind of room": 2, "type of room": 2,
@@ -71,7 +71,7 @@ TOPICS: dict[str, dict] = {
     },
     "facilities": {
         "cue": "s06_l03",
-        "reason": "settles on 'around 2,500 square metres in total · Indoor facilities' over the gym, pools, "
+        "reason": "settles on 'about 10,000 square metres · Common facilities in total' over the gym, pools, "
                   "lounge and spa photos (no question, no number she has not been asked about beyond that line)",
         "en": {"facility": 2, "facilities": 2, "amenity": 2, "amenities": 2, "common area": 2, "pool": 2,
                "swimming pool": 2, "gym": 2, "fitness": 2, "sauna": 2, "spa": 2, "co working": 2,
@@ -132,7 +132,7 @@ EXCLUDED = {
     "s07_l02": "the video's introduction ('please enjoy the video')",
     "s07_l07": "the water-quality dashboard ('this page'): only with that page on the screen",
     "s08_l06": "lights", "s08_l08": "lights", "s08_l10": "lights", "s08_l12": "lights",
-    "s08_l14": "curtains", "s08_l16": "curtains",
+    "s08_l14": "curtains", "s08_l16": "curtains", "s08_curtain_close": "curtains",
     "s09_l02": "the film's introduction ('please enjoy the story')",
     "s10_l05": "the closing thanks",
 }

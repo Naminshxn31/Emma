@@ -459,7 +459,8 @@ def test_with_head_follow_off_the_dedupe_is_unchanged(monkeypatch):
 def test_the_greeting_boxes_remember_where_the_head_was():
     source = (ROOT / "app" / "facewatch.py").read_text(encoding="utf-8")
     assert source.count('"head": _head_now()') == 3          # _named + both stranger entries
-    assert source.count("_in_head_frame(") == 3               # the def + both same-spot checks
+    # the def + both same-spot checks + FACE_STEP_BACK's "the person asked, in the place they stood" (14 Dec)
+    assert source.count("_in_head_frame(") == 4
 
 
 # ---- session wiring --------------------------------------------------------

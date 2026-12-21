@@ -30,3 +30,16 @@
 .un-name { font-size: calc(4.8 * var(--es-vw)); font-weight: 600; opacity: 0; transform: translate3d(0, calc(1.6 * var(--es-vw)), 0); transition: opacity .45s ease, transform .7s cubic-bezier(.05, .7, .1, 1); }
 .un-name.on { opacity: 1; transform: none; }
 .es-film > .un-awards .sw-cam { background: #fff; }
+/* the developer's awards whole (marketing 25 Nov): across the full width from the top, still; under it the wall's own
+   reflection on a dark floor, fading out where the subtitle stands */
+.es-film > .sw-shot.un-whole, .es-film > .sw-shot.un-whole .sw-win { background: #04060f !important; }
+.es-film > .un-whole .sw-cam { background: none; }
+.es-root .un-whole .sw-cam img { object-position: 50% 0; }
+.un-floor { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; overflow: hidden; pointer-events: none; }
+.es-root .un-floor .un-mirror { position: absolute; left: 0; top: 0; width: 100%; transform: scaleY(-1); }
+.un-floor-dim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4, 6, 15, 0) 0%, rgba(4, 6, 15, .55) 22%, rgba(4, 6, 15, .88) 50%, #04060f 80%); }
+/* a mark on transparent (the Empire Group logo, white): larger on the dark stage, in a drawn pool of light */
+.un-logo.un-alpha { width: calc(117 * var(--es-vw)); margin-left: calc(-58.5 * var(--es-vw)); }
+.es-root .un-logo.un-alpha img { border-radius: 0; }
+.un-logo.un-alpha::before { content: ""; position: absolute; left: 50%; top: 50%; width: calc(76 * var(--es-vw)); height: calc(76 * var(--es-vw)); margin: calc(-38 * var(--es-vw)) 0 0 calc(-38 * var(--es-vw)); border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(77, 163, 255, .24), rgba(77, 163, 255, .09) 58%, rgba(77, 163, 255, 0)); }

@@ -366,7 +366,12 @@ def main() -> int:
 
     mode = "hybrid (BM25 + embeddings)" if index.semantic_enabled else "lexical only (BM25)"
     provider = index.semantic.provider if index.semantic_enabled else "off"
-    if provider == "local":
+    from app.tools.retrieval import LOCAL_MODEL, local_bars
+
+    if provider == "local" and local_bars() is not None:
+        # another model's own bars (retrieval.LOCAL_BARS), not the SEARCH_LOCAL_* settings
+        thresholds = "%s bars %s (retrieval.LOCAL_BARS; SEARCH_LOCAL_* are MiniLM's)" % (LOCAL_MODEL, local_bars())
+    elif provider == "local":
         thresholds = ("SEARCH_LOCAL_MIN_SIMILARITY=%.3f SEARCH_LOCAL_MIN_COVERAGE=%.2f"
                       % (settings.search_local_min_similarity,
                          settings.search_local_min_coverage))
@@ -420,6 +425,9 @@ def main() -> int:
                   "summary": summary, "cases": rows}
         report["config"]["lexical_min_coverage"] = slide_search.MIN_COVERAGE
         report["config"]["search_local_min_similarity"] = settings.search_local_min_similarity
+        # the bars actually in force when the local model is not MiniLM (retrieval.LOCAL_BARS)
+        report["config"]["embed_local_model"] = LOCAL_MODEL
+        report["config"]["local_bars"] = local_bars()
         args.json_output.parent.mkdir(parents=True, exist_ok=True)
         args.json_output.write_text(json.dumps(report, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
 

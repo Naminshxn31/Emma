@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#06080d">
+<title>Card 2 Prompter</title>
+<!--
+  Card 2's prompter: Khun Miki's iPad (owner 27 Nov 2026, after the rehearsal: "ลองทำแบบที่เป็นคอนเสิร์จเขาทำ ที่จะมีอีกจอให้ดูว่า
+  ต่อต้องพูดอะไรหลังจากที่ emma พูดบทก่อนหน้าไป"). app/ceremony_prompter.py builds what it shows; GET /ceremony/prompter/state
+  every second. NEVER a word anybody said: the server sends only the script's own words and the order's marks.
+  Nothing on this page drives the robot -- the one control is the "ตามบท" mode, two taps, for staff.
+  Every word from the server goes in with textContent (no innerHTML of data).
+-->
+<style>
+  :root {
+    --bg: #06080d; --panel: #0d111a; --line: #1c2333;
+    --text: #f3f5f9; --soft: #aab2c3; --dim: #6b7489;
+    --mark: #ffd34d; --name: #6fd3ff;
+    --ok: #2fd27a; --speak: #5aa9ff; --film: #b78cff; --staff: #ffb347; --warn: #ff8a4c; --bad: #ff5a64;
+    --gutter: clamp(14px, 2.6vmin, 34px);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, "SF Pro Display", "Helvetica Neue", "Sukhumvit Set", "Thonburi", "Leelawadee UI",
+      "Noto Sans Thai", system-ui, sans-serif;
+    height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    gap: clamp(8px, 1.6vmin, 18px);
+    padding: max(var(--gutter), env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right))
+             max(calc(var(--gutter) * 0.6), env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+    user-select: none; -webkit-user-select: none;
+  }
+  .stale .fade { opacity: 0.5; transition: opacity 0.4s; }
+
+  /* top bar */
+  header { display: flex; align-items: center; gap: 1.6vmin; min-width: 0; }
+  .brand { font-size: clamp(11px, 1.7vmin, 17px); letter-spacing: 0.18em; color: var(--dim); font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge { font-size: clamp(11px, 1.8vmin, 18px); font-weight: 700; letter-spacing: 0.06em; padding: 0.35em 0.8em;
+    border-radius: 999px; border: 1px solid var(--line); color: var(--soft); white-space: nowrap; }
+  .badge.script { color: #1a1300; background: var(--mark); border-color: var(--mark); }
+  .grow { flex: 1; }
+  .progress { font-size: clamp(16px, 3.2vmin, 34px); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .progress small { color: var(--dim); font-weight: 600; }
+  .dot { width: clamp(10px, 1.6vmin, 16px); height: clamp(10px, 1.6vmin, 16px); border-radius: 50%; background: var(--ok);
+    flex: none; }
+  .stale .dot { background: var(--bad); }
+
+  /* NOW */
+  .now { display: flex; align-items: center; gap: clamp(10px, 2vmin, 22px); border-radius: clamp(12px, 2vmin, 22px);
+    padding: clamp(10px, 1.8vmin, 20px) clamp(14px, 2.4vmin, 28px); background: var(--panel);
+    border-left: clamp(6px, 1vmin, 12px) solid var(--dim); min-width: 0; }
+  .now .icon { flex: none; width: clamp(30px, 5.4vmin, 58px); height: clamp(30px, 5.4vmin, 58px); border-radius: 50%;
+    display: grid; place-items: center; font-size: clamp(16px, 3vmin, 32px); font-weight: 800; color: var(--bg);
+    background: var(--dim); }
+  .now .words { min-width: 0; }
+  .now .en { font-size: clamp(20px, 4.4vmin, 48px); font-weight: 750; line-height: 1.1;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now .th { font-size: clamp(13px, 2.2vmin, 24px); color: var(--soft); margin-top: 0.25em; line-height: 1.25;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .now .tick { color: var(--ok); font-weight: 800; }
+  .k-listening { border-color: var(--ok); } .k-listening .icon { background: var(--ok); }
+  .k-listening .icon::after { content: ""; width: 38%; height: 38%; border-radius: 50%; background: var(--bg);
+    animation: pulse 1.6s ease-in-out infinite; }
+  .k-speaking, .k-heard { border-color: var(--speak); } .k-speaking .icon, .k-heard .icon { background: var(--speak); }
+  .k-answering { border-color: var(--speak); } .k-answering .icon { background: var(--speak); }
+  .k-film { border-color: var(--film); } .k-film .icon { background: var(--film); }
+  .k-staff, .k-moving, .k-waiting { border-color: var(--staff); } .k-staff .icon, .k-moving .icon, .k-waiting .icon { background: var(--staff); }
+  .k-not_next { border-color: var(--warn); } .k-not_next .icon { background: var(--warn); }
+  .k-paused, .k-lost { border-color: var(--bad); } .k-paused .icon, .k-lost .icon { background: var(--bad); }
+  .k-end, .k-off { border-color: var(--dim); }
+  @keyframes pulse { 0%, 100% { transform: scale(0.75); opacity: 0.7; } 50% { transform: scale(1.15); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .k-listening .icon::after { animation: none; } }
+
+  /* NEXT */
+  .next { min-height: 0; display: flex; flex-direction: column; gap: clamp(6px, 1.2vmin, 14px); }
+  .label { display: flex; align-items: baseline; gap: 0.6em; min-width: 0; }
+  .label .tag { font-size: clamp(13px, 2vmin, 22px); font-weight: 800; letter-spacing: 0.2em; color: var(--dim); }
+  .label .topic { font-size: clamp(20px, 4.2vmin, 46px); font-weight: 750; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .label .no { font-size: clamp(14px, 2.4vmin, 26px); color: var(--dim); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .chips { display: flex; gap: 0.5em; flex-wrap: wrap; }
+  .chip { font-size: clamp(12px, 1.9vmin, 20px); font-weight: 700; padding: 0.3em 0.75em; border-radius: 999px;
+    background: #1a2131; color: var(--soft); }
+  .chip.noname { background: rgba(47, 210, 122, 0.16); color: var(--ok); }
+  .q { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; }
+  .q p { margin: 0; font-weight: 600; line-height: 1.16; color: var(--soft); letter-spacing: -0.01em;
+    font-size: 72px; overflow-wrap: anywhere; }
+  .q mark { background: none; color: var(--mark); font-weight: 800; }
+  .q .nm { color: var(--name); font-weight: 800; }
+  .hint { font-size: clamp(14px, 2.4vmin, 26px); color: var(--soft); line-height: 1.3; min-height: 1.3em; }
+  .done-all { color: var(--soft); }
+
+  /* THEN */
+  .then { display: flex; align-items: baseline; gap: 0.8em; padding-top: clamp(8px, 1.4vmin, 14px);
+    border-top: 1px solid var(--line); min-width: 0; }
+  .then .tag { font-size: clamp(12px, 1.8vmin, 19px); font-weight: 800; letter-spacing: 0.2em; color: var(--dim); flex: none; }
+  .then .body { font-size: clamp(15px, 2.6vmin, 28px); color: var(--soft); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; min-width: 0; }
+  .then .body b { color: var(--text); font-weight: 700; }
+  .then mark { background: none; color: var(--mark); font-weight: 700; }
+  .then .nm { color: var(--name); font-weight: 700; }
+
+  /* staff strip */
+  footer { display: flex; align-items: center; gap: 1.2em; min-width: 0; }
+  footer .alert { font-size: clamp(12px, 1.9vmin, 20px); color: var(--bad); font-weight: 700; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  footer .note { font-size: clamp(11px, 1.6vmin, 16px); color: var(--dim); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; min-width: 0; }
+  .switch { margin-left: auto; flex: none; font: inherit; font-size: clamp(12px, 1.8vmin, 18px); font-weight: 700;
+    color: var(--soft); background: transparent; border: 1px solid var(--line); border-radius: 999px;
+    padding: 0.55em 1.1em; min-height: 40px; }
+  .switch.armed { color: #1a1300; background: var(--mark); border-color: var(--mark); }
+  .switch:disabled { opacity: 0.4; }
+
+  /* portrait: more room for the question, the same order */
+  @media (orientation: portrait) {
+    .now .en, .now .th { white-space: normal; }
+    .then .body { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  }
+  video.keep { position: fixed; width: 1px; height: 1px; opacity: 0.01; pointer-events: none; left: 0; top: 0; }
+
+  /* The cards view (owner 29 Nov 2026, ?cards=1 -- renderCards): every question of his as a card, read only -- the NEXT one
+     stands out, the one Emma just answered says so. ALL of them on one screen, nothing scrolls (the owner, seeing the first
+     version: "ไม่ต้องเลื่อนอะไร"): fitCards picks the columns and each card's type size so its words fit (--qfs; the card's
+     words are sized in em of it). Every rule is under html.cardsview (or for its own elements, hidden
+     without it): the prompter without ?cards=1 is exactly as it was. Light and dark follow the iPad's own setting. */
+  #cardsView, #viewSwitch { display: none; }
+  html.cardsview #next, html.cardsview #then { display: none; }
+  html.cardsview #cardsView { display: flex; flex-direction: column; gap: clamp(8px, 1.4vmin, 14px); min-height: 0; }
+  html.cardsview #viewSwitch { display: inline-block; }
+  @media (prefers-color-scheme: light) {
+    html.cardsview {
+      --bg: #f5f3ee; --panel: #ffffff; --line: #d9d3c7; --text: #14171d; --soft: #424959; --dim: #6f7788;
+      --mark: #9a6200; --markink: #ffffff; --name: #0b66a0; --chipbg: #ebe6dc;
+      --ok: #1b8547; --speak: #2560c4; --film: #6f45c0; --staff: #ad6400; --warn: #c14c10; --bad: #c42238;
+      color-scheme: light;
+    }
+  }
+  html.cardsview .badge.script, html.cardsview .switch.armed { color: var(--markink, #1a1300); }
+  .justsaid { display: flex; align-items: baseline; gap: 0.8em; min-width: 0; padding: 0.55em 0.95em; border-radius: 14px;
+    background: var(--panel); border-left: clamp(5px, 0.8vmin, 9px) solid var(--speak); }
+  #justBox[hidden] { display: none; }
+  .justsaid .tag { flex: none; font-size: clamp(12px, 1.8vmin, 19px); font-weight: 800; letter-spacing: 0.16em; color: var(--speak); }
+  .justsaid .jline { min-width: 0; font-size: clamp(15px, 2.3vmin, 24px); color: var(--text); line-height: 1.3; overflow: hidden;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .qcards { position: relative; flex: 1; min-height: 0; overflow: hidden;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: clamp(6px, 1vmin, 10px);
+    grid-auto-rows: 120px; align-content: start; padding: 0; }   /* (no padding: fitCards' rows fill its box exactly) */
+  .qcards .empty { color: var(--soft); font-size: clamp(16px, 2.4vmin, 24px); padding: 1em 0.2em; }
+  .qc { min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 0.25em; padding: 0.5em 0.65em;
+    border-radius: 14px; background: var(--panel); border: 2px solid var(--line); font-size: var(--qfs, 20px); line-height: 1.2; }
+  .qc .qtop { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35em; }
+  .qc .qno { font-size: 0.85em; font-weight: 800; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .qc .qtopic { font-size: 1em; font-weight: 750; line-height: 1.15; color: var(--text); overflow-wrap: anywhere; }
+  .qc .qsay { margin: 0; font-size: 0.85em; line-height: 1.25; font-weight: 600; color: var(--soft); overflow-wrap: anywhere; }
+  .qc .qsay mark { background: none; color: var(--mark); font-weight: 800; }
+  .qc .qsay .nm { color: var(--name); font-weight: 800; }
+  .qc .qnote { font-size: 0.62em; color: var(--dim); }
+  .qc .qhint { font-size: 0.66em; color: var(--soft); }
+  .qchip { font-size: 0.56em; font-weight: 800; letter-spacing: 0.06em; padding: 0.3em 0.8em; border-radius: 999px;
+    background: var(--chipbg, #1a2131); color: var(--soft); white-space: nowrap; }
+  .qchip.next { background: var(--mark); color: var(--markink, #1a1300); }
+  .qchip.then { background: transparent; border: 1px solid var(--line); color: var(--soft); }
+  .qchip.just { background: var(--speak); color: var(--bg); }
+  .qchip.just.live::before { content: ""; display: inline-block; width: 0.55em; height: 0.55em; border-radius: 50%; margin-right: 0.45em;
+    background: currentColor; animation: pulse 1.6s ease-in-out infinite; }
+  .qchip.done { background: transparent; color: var(--ok); padding-inline: 0; }
+  .qchip.noname { background: rgba(47, 210, 122, 0.16); color: var(--ok); }
+  .qc.w-next { border-color: var(--mark); box-shadow: inset 0 0 0 2px var(--mark); }
+  .qc.w-next .qsay { color: var(--text); font-size: 0.95em; }
+  .qc.just { border-color: var(--speak); box-shadow: inset 0 0 0 2px var(--speak); }
+  .qc.w-done:not(.just), .qc.w-skipped:not(.just), .qc.w-passed:not(.just) { opacity: 0.5; }
+  .qc.w-skipped .qtopic { text-decoration: line-through; }
+  @media (prefers-reduced-motion: reduce) { .qchip.just.live::before { animation: none; } }
+  .viewsw { flex: none; font: inherit; font-size: clamp(12px, 1.8vmin, 18px); font-weight: 700; color: var(--soft);
+    background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 0.55em 1.1em; min-height: 64px; }
+</style>
+</head>
+<body>
+<header class="fade">
+  <div class="dot" id="dot" aria-hidden="true"></div>
+  <div class="brand">EMBASSY WORLD · CARD 2 · PROMPTER</div>
+  <div class="badge" id="badge">—</div>
+  <div class="grow"></div>
+  <div class="progress" id="progress"><small>— / —</small></div>
+</header>
+
+<section class="now k-waiting" id="now" aria-live="polite">
+  <div class="icon" id="nowIcon" aria-hidden="true"></div>
+  <div class="words">
+    <div class="en" id="nowEn">Connecting…</div>
+    <div class="th" id="nowTh">กำลังเชื่อมต่อ</div>
+  </div>
+</section>
+
+<main class="next fade" id="next">
+  <div class="label"><span class="tag">NEXT</span><span class="topic" id="topic">—</span><span class="no" id="no"></span></div>
+  <div class="chips" id="chips"></div>
+  <div class="q" id="qbox"><p id="q"></p></div>
+  <div class="hint" id="hint"></div>
+</main>
+
+<div class="then fade" id="then"><span class="tag">THEN</span><span class="body" id="thenBody">—</span></div>
+
+<!-- The cards view (owner 29 Nov 2026, ?cards=1): every question as a card, read only. Shown only with html.cardsview. -->
+<section class="fade" id="cardsView" aria-live="polite">
+  <div class="justsaid" id="justBox" hidden><span class="tag" id="justTag">EMMA JUST SAID</span><span class="jline" id="justLine"></span></div>
+  <div class="qcards" id="qcards"></div>
+</section>
+
+<footer>
+  <span class="alert" id="alert"></span>
+  <span class="note" id="note"></span>
+  <button class="viewsw" id="viewSwitch" type="button">กลับจอบอกบท · Prompter view</button>
+  <button class="switch" id="switch" type="button" disabled>—</button>
+</footer>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  // DENIED_POLL_MS: not signed in, asked again slowly -- the staff sign in from the cards page on this iPad and it comes
+  // back by itself (review 27 Nov evening: one 403 stopped the poll for good). TAP_GAP_MS: the second tap counts only
+  // this long after the first (a double tap by accident is no decision).
+  const POLL_MS = 1000, LOST_AFTER_MS = 3500, TIMEOUT_MS = 2500, ARM_MS = 4000, DENIED_POLL_MS = 5000, TAP_GAP_MS = 450;
+  let last = null, lastOk = 0, armed = 0, armTimer = null, sending = false, denied = false, fitKey = "";
+  let armWant = null, armFrom = null;
+
+  // ---- words: "[...]" = a word to say (highlighted), "Emma" = her name ----
+  function sayInto(el, text) {
+    el.textContent = "";
+    String(text || "").split(/(\[[^\]]*\])/).forEach((part) => {
+      if (!part) return;
+      if (part[0] === "[" && part[part.length - 1] === "]") {
+        const m = document.createElement("mark");
+        m.textContent = part.slice(1, -1);
+        el.appendChild(m);
+        return;
+      }
+      part.split(/\b(Emma)\b/).forEach((bit) => {
+        if (!bit) return;
+        if (bit === "Emma") {
+          const s = document.createElement("span");
+          s.className = "nm";
+          s.textContent = bit;
+          el.appendChild(s);
+        } else {
+          el.appendChild(document.createTextNode(bit));
+        }
+      });
+    });
+  }
+
+  // the question as big as its box allows (no scrolling, ever)
+  function fit() {
+    const box = $("qbox"), p = $("q");
+    const vmin = Math.min(window.innerWidth, window.innerHeight);
+    let size = Math.max(28, Math.min(118, vmin * 0.105));
+    p.style.fontSize = size + "px";
+    for (let k = 0; k < 40 && (p.scrollHeight > box.clientHeight || p.scrollWidth > box.clientWidth) && size > 18; k++) {
+      size *= 0.93;
+      p.style.fontSize = size + "px";
+    }
+  }
+  window.addEventListener("resize", () => { fitKey = ""; render(last); });
+
+  function setNow(kind, en, th, tick) {
+    const now = $("now");
+    now.className = "now k-" + kind;
+    $("nowEn").textContent = "";
+    if (tick) {
+      const t = document.createElement("span");
+      t.className = "tick";
+      t.textContent = "✓ Heard · ";
+      $("nowEn").appendChild(t);
+    }
+    $("nowEn").appendChild(document.createTextNode(en || ""));
+    $("nowTh").textContent = th || "";
+    $("nowIcon").textContent = {speaking: "♪", heard: "✓", answering: "♪", film: "▶", staff: "!", moving: "↔",
+      not_next: "×", paused: "Ⅱ", lost: "!", end: "✓", off: "–", waiting: "…"}[kind] || "";
+  }
+
+  function mmss(s) {
+    if (s === null || s === undefined) return "";
+    const m = Math.floor(s / 60), r = s % 60;
+    return " · " + m + ":" + String(r).padStart(2, "0") + " left";
+  }
+
+  function render(doc) {
+    if (!doc) return;
+    const mode = doc.mode || {};
+    const badge = $("badge");
+    badge.textContent = mode.on ? "SCRIPT ONLY · ตามบท" : "NORMAL · ปกติ";
+    badge.className = "badge" + (mode.on ? " script" : "");
+    const sw = $("switch");
+    if (armed && !!mode.on !== armFrom) disarm();    // (another device switched it meanwhile: this arm is void)
+    if (!armed) sw.textContent = mode.on ? "กลับโหมดปกติ (ตอบสดได้)" : "เปลี่ยนเป็นโหมดตามบท";
+    sw.disabled = sending || !doc.enabled;
+
+    const pr = doc.progress || {};
+    const progress = $("progress");
+    progress.textContent = "";
+    if (pr.total) {
+      progress.appendChild(document.createTextNode(pr.no ? String(pr.no) : String(pr.total)));
+      const s = document.createElement("small");
+      s.textContent = " / " + pr.total;
+      progress.appendChild(s);
+    }
+
+    const now = doc.now || {};
+    if (Date.now() - lastOk > LOST_AFTER_MS) {
+      setNow("lost", "Connection lost — showing the last prompt", "การเชื่อมต่อหลุด — แสดงบทล่าสุดไว้ ตรวจ Wi-Fi ของไอแพด", false);
+    } else {
+      let en = now.en || "";
+      if (now.kind === "film") en += mmss(now.left_s);
+      setNow(now.kind || "waiting", en, now.th, !!now.heard);
+    }
+
+    const nx = doc.next;
+    if (nx) {
+      $("topic").textContent = nx.topic_en || "";
+      $("no").textContent = nx.no ? "Q" + nx.no : "";
+      const chips = $("chips");
+      chips.textContent = "";
+      if (nx.no_name) { const c = document.createElement("span"); c.className = "chip noname"; c.textContent = "No name needed"; chips.appendChild(c); }
+      if (nx.note_en) { const c = document.createElement("span"); c.className = "chip"; c.textContent = nx.note_en; chips.appendChild(c); }
+      // (the box's own size in the key: in portrait the NOW panel wraps to more lines as its text changes and the box
+      // shrinks under a question fitted to the old one -- review 27 Nov evening)
+      const qb = $("qbox");
+      const key = nx.cue + "|" + nx.say + "|" + qb.clientWidth + "x" + qb.clientHeight;
+      if (key !== fitKey) { sayInto($("q"), nx.say); $("q").className = ""; fitKey = key; fit(); }
+      $("hint").textContent = nx.hint_th || "";
+    } else {
+      $("topic").textContent = "All questions done";
+      $("no").textContent = "";
+      $("chips").textContent = "";
+      const aa = doc.after_all || {};
+      const qb = $("qbox");
+      const key = "end|" + (aa.en || "") + "|" + qb.clientWidth + "x" + qb.clientHeight;
+      if (key !== fitKey) { $("q").textContent = aa.en || "Card 2 is over."; $("q").className = "done-all"; fitKey = key; fit(); }
+      $("hint").textContent = aa.th || "";
+    }
+
+    const th = doc.then, body = $("thenBody");
+    body.textContent = "";
+    if (th) {
+      const b = document.createElement("b");
+      b.textContent = (th.no ? th.no + " · " : "") + (th.topic_en || "") + " — ";
+      body.appendChild(b);
+      const s = document.createElement("span");
+      sayInto(s, th.say);
+      body.appendChild(s);
+    } else {
+      body.textContent = nx ? "the last question" : "—";
+    }
+
+    const alerts = (doc.alerts || []).map((a) => a.th || a.en).filter(Boolean);
+    $("alert").textContent = alerts.join(" · ");
+    $("note").textContent = noteText;
+    if (cardsOn) renderCards(doc);
+  }
+
+  // ---- the cards view (owner 29 Nov 2026: "ทำการ์ดสำหรับกดง่ายๆในไอแพด โดยให้มันบอกด้วยว่าบทนี้หุ่นพึ่งพูดไป") ----
+  // Khun Miki's questions as big cards, READ ONLY: a card is no button and a tap on it does nothing to the robot. Everything
+  // on a card is the server's: ?cards=1 adds `questions` (the prompter file's own words, the order's marks, where each
+  // stands, and `answered` on the one the line she just said belongs to); `just_said` is the line of hers heard last, its
+  // approved text (app/event_cues.py -- the staff's iPad cards read the same). The NEXT question stands out. Every card
+  // is on ONE screen and nothing scrolls (owner 29 Nov 2026 evening, seeing the first version that scrolled the list to
+  // NEXT: "ไม่ต้องเลื่อนอะไร"): fitCards. Opt-in on this iPad: ?cards=1 (kept), ?cards=0 or "กลับจอบอกบท" = the prompter
+  // as it was.
+  const VIEW_KEY = "emma.prompter.view", CARD_GAP_PX = 8, CARD_MIN_FS = 11;
+  function cardsWanted() {
+    let want = null, kept = null;
+    try { want = new URLSearchParams(location.search).get("cards"); } catch (e) { /* kept only */ }
+    try {
+      if (want === "1" || want === "0") localStorage.setItem(VIEW_KEY, want === "1" ? "cards" : "prompter");
+      kept = localStorage.getItem(VIEW_KEY);
+    } catch (e) { /* this load only */ }
+    return want === "1" || (want !== "0" && kept === "cards");
+  }
+  let cardsOn = cardsWanted(), cardKeys = null, cardShape = null, cardFitKey = "";
+  document.documentElement.classList.toggle("cardsview", cardsOn);
+  function qChip(cls, words) {
+    const c = document.createElement("span");
+    c.className = "qchip " + cls;
+    c.textContent = words;
+    return c;
+  }
+  const WHERE_EN = {done: "✓ Done", skipped: "Skipped", passed: "Passed", running: "Emma is answering…"};
+  // everything a card shows: the in-place redraw is keyed on it
+  function cardOf(q, said) {
+    const just = !!q.answered && !!said;
+    return {cue: q.cue, no: q.no || null, topic: q.topic_en || "", say: q.say || "", where: q.where || "todo",
+            again: !!q.again, just: just, live: just && !said.ended, cut: just && !!said.cut, noName: !!q.no_name,
+            note: q.note_en || "", hint: q.where === "next" ? (q.hint_th || "") : ""};
+  }
+  function paintCard(box, v) {
+    box.className = "qc w-" + v.where + (v.just ? " just" : "");
+    box.setAttribute("data-cue", v.cue);
+    box.textContent = "";
+    const top = document.createElement("div");
+    top.className = "qtop";
+    const no = document.createElement("span");
+    no.className = "qno";
+    no.textContent = v.no ? "Q" + v.no : "";
+    top.appendChild(no);
+    if (v.where === "next") top.appendChild(qChip("next", v.again ? "ASK AGAIN" : "ASK NEXT"));
+    else if (v.where === "then") top.appendChild(qChip("then", "THEN"));
+    else if (WHERE_EN[v.where] && !(v.just && v.where === "done")) top.appendChild(qChip(v.where === "done" ? "done" : "then", WHERE_EN[v.where]));
+    if (v.just) top.appendChild(qChip("just" + (v.live ? " live" : ""), v.live ? "Emma is answering…" : "Emma just said ✓" + (v.cut ? " (cut)" : "")));
+    if (v.noName) top.appendChild(qChip("noname", "No name needed"));
+    box.appendChild(top);
+    const topic = document.createElement("div");
+    topic.className = "qtopic";
+    topic.textContent = v.topic;
+    box.appendChild(topic);
+    const say = document.createElement("p");
+    say.className = "qsay";
+    sayInto(say, v.say);
+    box.appendChild(say);
+    if (v.note) { const n = document.createElement("div"); n.className = "qnote"; n.textContent = v.note; box.appendChild(n); }
+    if (v.hint) { const h = document.createElement("div"); h.className = "qhint"; h.textContent = v.hint; box.appendChild(h); }
+  }
+  // A card's words as big as its box lets them be: from the board's size (--qfs) down until nothing is cut -- his NEXT
+  // question is read off it, so its words are never clipped, only made smaller
+  function fitCard(box) {
+    const base = parseFloat($("qcards").style.getPropertyValue("--qfs")) || 20;
+    let size = base;
+    box.style.fontSize = "";
+    // the side lines go first -- the staff's hint, then the note (review 29 Nov: the NEXT card, the one he reads, carries
+    // a hint and came out the smallest of all, its hint ~9 px) -- his question's words shrink only after
+    const side = [...box.querySelectorAll(".qhint"), ...box.querySelectorAll(".qnote")];
+    side.forEach((e) => { e.style.display = ""; });
+    for (const e of side) {
+      if (box.scrollHeight <= box.clientHeight + 1) break;
+      e.style.display = "none";
+    }
+    for (let k = 0; k < 30 && box.scrollHeight > box.clientHeight + 1 && size > CARD_MIN_FS; k++) {
+      size = Math.max(CARD_MIN_FS, size * 0.92);
+      box.style.fontSize = size + "px";
+    }
+  }
+  // Every card on ONE screen: the columns that give the biggest card of a shape words read in (about 1.5 : 1), every
+  // card's words then fitted. Read only -- nothing here is pressed, so a new layout never waits for a finger.
+  function fitCards(force) {
+    const list = $("qcards"), cards = [...list.querySelectorAll(".qc")], n = cards.length;
+    const W = list.clientWidth, H = list.clientHeight;
+    if (!n || W < 100 || H < 60) return;
+    let best = null;
+    for (let c = 1; c <= n; c++) {
+      const r = Math.ceil(n / c), w = (W - CARD_GAP_PX * (c - 1)) / c, h = (H - CARD_GAP_PX * (r - 1)) / r;
+      if (w < 120 && best) break;
+      const score = Math.min(w / 1.5, h);
+      if (!best || score > best.score) best = {c: c, w: w, h: h, score: score};
+    }
+    const h = Math.max(60, Math.floor(best.h));
+    const fs = Math.round(2 * Math.max(CARD_MIN_FS, Math.min(30, h / 4.4, best.w / 9))) / 2;
+    const key = [best.c, h, fs].join(",");
+    if (key === cardFitKey && !force) return;
+    list.style.gap = CARD_GAP_PX + "px";
+    list.style.gridTemplateColumns = "repeat(" + best.c + ", minmax(0, 1fr))";
+    list.style.gridAutoRows = h + "px";
+    list.style.setProperty("--qfs", fs + "px");
+    cardFitKey = key;
+    cards.forEach(fitCard);
+  }
+  if (cardsOn) window.addEventListener("resize", () => fitCards(true));
+  function renderCards(doc) {
+    const list = $("qcards"), qs = (doc && doc.questions) || [], said = doc ? doc.just_said : null;
+    // the line she just said, in its approved words (never a word heard), over the cards
+    const line = said && said.line;
+    $("justBox").hidden = !line;
+    $("justTag").textContent = said && !said.ended ? "EMMA IS SAYING" : "EMMA JUST SAID";
+    $("justLine").textContent = line ? "“" + line + "”" + (said.cut ? " (cut)" : "") : "";
+    if (!doc || !Array.isArray(doc.questions)) return;     // (a poll of the plain state, the view just switched: next poll)
+    const views = qs.map((q) => cardOf(q, said));
+    const keys = views.map((v) => JSON.stringify(v)), shape = views.map((v) => v.cue).join("|");
+    if (shape !== cardShape) {
+      list.textContent = "";
+      views.forEach((v) => { const box = document.createElement("div"); paintCard(box, v); list.appendChild(box); });
+      if (!views.length) {
+        const e = document.createElement("div");
+        e.className = "empty";
+        e.textContent = "No questions on this screen yet.";
+        list.appendChild(e);
+      }
+      cardShape = shape;
+      cardKeys = keys;
+      fitCards(true);
+    } else {
+      views.forEach((v, k) => {
+        if (cardKeys[k] === keys[k]) return;
+        paintCard(list.children[k], v);
+        fitCard(list.children[k]);                       // (its words changed: fitted again, the board as it is)
+      });
+      cardKeys = keys;
+      fitCards(false);                                   // (the room may have changed: the line over the cards)
+    }
+  }
+  // off: the prompter as it was, on this iPad from now on (no reload)
+  $("viewSwitch").addEventListener("click", () => {
+    try { localStorage.setItem(VIEW_KEY, "prompter"); } catch (e) { /* this load only */ }
+    try { if (/[?&]cards=/.test(location.search)) history.replaceState(null, "", location.pathname); } catch (e) { /* kept */ }
+    cardsOn = false;
+    cardShape = cardKeys = null;
+    cardFitKey = "";
+    document.documentElement.classList.remove("cardsview");
+    fitKey = "";
+    render(last);
+    poll();
+  });
+
+  // ---- the poll ----
+  async function poll() {
+    const ctl = new AbortController();
+    const cut = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    try {
+      // (the cards view asks for its cards too -- ?cards=1; the prompter asks what it always asked)
+      const r = await fetch(cardsOn ? "/ceremony/prompter/state?cards=1" : "/ceremony/prompter/state",
+                            {cache: "no-store", credentials: "same-origin", signal: ctl.signal});
+      if (r.status === 403) {
+        denied = true;
+        setNow("lost", "Not signed in: open /ceremony-prompter?key=… once",
+               "ยังไม่ได้เข้าสู่ระบบ — เปิดลิงก์ /ceremony-prompter?key=… หนึ่งครั้ง หรือเปิดหน้าการ์ด /ceremony-control บนเครื่องนี้ก่อน",
+               false);
+        document.body.classList.add("stale");
+        return;
+      }
+      const doc = await r.json();
+      if (doc && doc.ok) {
+        denied = false;
+        last = doc;
+        lastOk = Date.now();
+        document.body.classList.remove("stale");
+      } else if (doc && doc.ok === false) {
+        // the robot answered, its prompter file did not read (review 27 Nov evening: shown as "Connection lost --
+        // check the iPad's Wi-Fi", which sent staff to the wrong place)
+        denied = false;
+        lastOk = Date.now();
+        setNow("lost", "The robot cannot read this screen's script", "หุ่นอ่านไฟล์บทของจอนี้ไม่ได้ — แจ้งทีมเทคนิค (Wi-Fi ปกติ)", false);
+        return;
+      }
+    } catch (e) {
+      /* the network: the last prompt stays, the page says so below */
+    } finally {
+      clearTimeout(cut);
+    }
+    if (Date.now() - lastOk > LOST_AFTER_MS) document.body.classList.add("stale");
+    if (last) render(last);
+    else if (Date.now() - lastOk > LOST_AFTER_MS) setNow("lost", "Connection lost", "การเชื่อมต่อหลุด — ตรวจ Wi-Fi ของไอแพด", false);
+  }
+  async function loop() {
+    await poll();
+    setTimeout(loop, denied ? DENIED_POLL_MS : POLL_MS);
+  }
+
+  // ---- the one control: "ตามบท" on / off, two taps (staff) ----
+  // The action is fixed at the FIRST tap (review 27 Nov: recomputed from the newest poll at the second, the button that
+  // said "turn it on" could turn it off when another device had switched it between the taps); the mode changed since
+  // the first tap = the arm is void, nothing is sent.
+  function disarm() {
+    clearTimeout(armTimer);
+    armed = 0;
+    armWant = null;
+    armFrom = null;
+    $("switch").classList.remove("armed");
+  }
+  $("switch").addEventListener("click", async () => {
+    if (!last || sending) return;
+    const current = !!(last.mode && last.mode.on);
+    if (!armed) {
+      armed = Date.now();
+      armFrom = current;
+      armWant = !current;
+      const sw = $("switch");
+      sw.classList.add("armed");
+      sw.textContent = armWant ? "แตะอีกครั้ง: เปิดโหมดตามบท" : "แตะอีกครั้ง: กลับโหมดปกติ";
+      clearTimeout(armTimer);
+      armTimer = setTimeout(() => { disarm(); render(last); }, ARM_MS);
+      return;
+    }
+    if (Date.now() - armed < TAP_GAP_MS) return;          // (the same tap twice: still armed, nothing sent)
+    const want = armWant;
+    const changed = current !== armFrom;
+    disarm();
+    if (changed) { render(last); return; }
+    sending = true;
+    render(last);
+    // (review 27 Nov evening: no timeout and nothing said on a refusal -- a stalled switch kept the button grey)
+    const ctl = new AbortController();
+    const cut = setTimeout(() => ctl.abort(), TIMEOUT_MS * 2);
+    try {
+      const r = await fetch("/ceremony/prompter/mode", {method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify({on: want}), signal: ctl.signal});
+      const doc = r.ok ? await r.json() : null;
+      if (doc && doc.mode && last) last.mode = doc.mode;
+      noteText = doc && doc.ok !== false ? "" : (r.status === 403 ? "เปลี่ยนโหมดไม่ได้: ยังไม่ได้เข้าสู่ระบบ" : "เปลี่ยนโหมดไม่สำเร็จ — ลองใหม่");
+    } catch (e) {
+      noteText = "ไม่รู้ผลการเปลี่ยนโหมด — ดูป้ายด้านบนหลังผ่านไปสักครู่";   // (the next poll shows the mode the server has)
+    } finally {
+      clearTimeout(cut);
+      sending = false;
+      render(last);
+    }
+  });
+
+  // ---- the screen stays on: the Wake Lock (https only), else a silent looping video after the first tap ----
+  let noteText = "";
+  let lock = null;
+  async function wake() {
+    try {
+      if ("wakeLock" in navigator && !lock) {
+        lock = await navigator.wakeLock.request("screen");
+        lock.addEventListener("release", () => { lock = null; });
+        noteText = "";
+        return true;
+      }
+    } catch (e) { /* refused: the fallback */ }
+    return !!lock;
+  }
+  const video = document.createElement("video");
+  video.className = "keep";
+  video.muted = true;
+  video.loop = true;
+  video.setAttribute("muted", "");
+  video.setAttribute("playsinline", "");
+  video.setAttribute("aria-hidden", "true");
+  video.src = "data:video/mp4;base64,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b21hX21lPTEgdHJlbGxpcz0xIDh4OGRjdD0wIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PS00IHRocmVhZHM9MSBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTAgd2VpZ2h0cD0wIGtleWludD0yNTAga2V5aW50X21pbj0xIHNjZW5lY3V0PTQwIGludHJhX3JlZnJlc2g9MCByY19sb29rYWhlYWQ9NDAgcmM9Y3JmIG1idHJlZT0xIGNyZj01MS4wIHFjb21wPTAuNjAgcXBtaW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4yMACAAAAADGWIhAZznJigACHngAEYIAcBGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHAAAAB0GaOAxnOoABGCAHARggBwEYIAcBGCAHARggBwEYIAcBGCAHARggBw==";
+  document.body.appendChild(video);
+  async function keepAwake() {
+    if (await wake()) return;
+    try { await video.play(); noteText = ""; } catch (e) {
+      noteText = "จอดับเองได้: ไอแพด การตั้งค่า > จอภาพและความสว่าง > ล็อกอัตโนมัติ > ไม่ใช้";
+    }
+  }
+  noteText = ("wakeLock" in navigator) ? "" : "แตะจอหนึ่งครั้งให้จอไม่ดับ · หรือตั้ง ล็อกอัตโนมัติ > ไม่ใช้";
+  document.addEventListener("click", () => { keepAwake(); }, {passive: true});
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") { lock = null; keepAwake(); poll(); }
+  });
+  keepAwake();
+  loop();
+})();
+</script>
+</body>
+</html>

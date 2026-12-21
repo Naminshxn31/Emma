@@ -247,6 +247,11 @@ def test_plain_points_are_rolled_through_not_stopped_at():
     assert not bw.rolls_through({"to": [0, 0], "face": 90}, {"to": [1, 0]})
     assert not bw.rolls_through({"to": [0, 0]}, {"creep": [[0, 0], [1, 0]]})
     assert not bw.rolls_through({"to": [0, 0]}, {"do": "dock"})
+    # owner 25 Nov ~21:00 "1 กับ 2 รวมกันเลยไม่ต้องหยุด": the walk out of the box rolls into its after-box glide only
+    assert bw.rolls_through({"forward": 1.3}, {"glide": [[0, 0]], "after_box": True}) == "roll"
+    assert not bw.rolls_through({"forward": 1.3}, {"glide": [[0, 0]]})
+    assert not bw.rolls_through({"forward": 1.3}, {"to": [0, 0]})
+    assert not bw.rolls_through({"forward": 1.3}, None)
     assert not bw.rolls_through({"to": [0, 0]}, None)
     doc = json.loads(ROUTE.read_text(encoding="utf-8"))
     tour = doc["paths"]["reception_tour"]["steps"]

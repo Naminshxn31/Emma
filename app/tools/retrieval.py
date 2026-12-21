@@ -51,6 +51,7 @@ import math
 import re
 import threading
 import unicodedata
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -579,6 +580,13 @@ class BM25:
         self.idf = {
             t: math.log(1 + (self.n - c + 0.5) / (c + 0.5)) for t, c in df.items()
         }
+        # token -> [(document, how often)], document order: `scores` visits only
+        # the documents that hold a word (the report's 1,147 passages took ~20
+        # ms of every search on the robot, 11 Dec). Same sums in the same order.
+        self._postings: dict[str, list[tuple[int, int]]] = {}
+        for i, counts in enumerate(self.freqs):
+            for token, f in counts.items():
+                self._postings.setdefault(token, []).append((i, f))
 
     def scores(self, query_tokens: list[str]) -> list[float]:
         out = [0.0] * self.n
@@ -588,10 +596,7 @@ class BM25:
             idf = self.idf.get(token)
             if idf is None:
                 continue          # not in the corpus: nothing to score against
-            for i, counts in enumerate(self.freqs):
-                f = counts.get(token, 0)
-                if not f:
-                    continue
+            for i, f in self._postings.get(token, ()):
                 norm = 1 - BM25_B + BM25_B * (self.lengths[i] / (self.avg_length or 1))
                 out[i] += idf * (f * (BM25_K1 + 1)) / (f + BM25_K1 * norm)
         return out
@@ -692,11 +697,80 @@ _local_lock = threading.Lock()
 
 
 def _onnx_serves_local_model() -> bool:
-    """The ONNX files ARE one model. Serving them for another EMBED_LOCAL_MODEL
-    would put MiniLM vectors under that model's signature."""
+    """ONNX files ARE one model each (app/embed_onnx.spec_for). Serving them for
+    another EMBED_LOCAL_MODEL would put their vectors under that model's
+    signature."""
     from app import embed_onnx
 
-    return LOCAL_MODEL == embed_onnx.MODEL
+    return embed_onnx.spec_for(LOCAL_MODEL) is not None
+
+
+def _onnx_only() -> bool:
+    """LOCAL_MODEL has no sentence-transformers twin (an int8 export is its own
+    space): only its ONNX file may make its vectors, on the PC too."""
+    from app import embed_onnx
+
+    spec = embed_onnx.spec_for(LOCAL_MODEL)
+    return bool(spec and spec.onnx_only)
+
+
+#: Measured bars of a local model other than MiniLM (whose bars are the
+#: SEARCH_LOCAL_* settings and project_report's FAQ_* constants). Cosine
+#: scales differ by model -- MiniLM's genuine/garbage gap sits near 0.39,
+#: bge-m3's near 0.53 -- so a model change without its own bars is a search
+#: that silently finds and refuses the wrong things (bge-m3 int8 under
+#: MiniLM's bars: 107/126 slide questions vs 115 at its own; 9 Dec).
+#: Measured 9 Dec through the real code (CHANGELOG): the FAQ by 644 guest
+#: and robot questions, each accepted answer judged by hand -- 0.83 with the
+#: word bar / 0.85 by meaning alone: 125 right, 6 wrong (MiniLM at its bars:
+#: 121 right, 11 wrong; FAQ_MIN_INFORMATION still gates both -- under it
+#: "ใครเป็นผู้พัฒนา" meets "ใครเป็นผู้ออกแบบ" at 0.90). Slides by
+#: scripts/eval_search.py --split all: min 0.53 -> 115/126 (MiniLM 117: three
+#: "show me a room" in Chinese/Russian/Japanese sit at the bar); show 0.58 --
+#: the worst wrong top scored 0.550 (MiniLM: 0.413 under its 0.46) -- shows
+#: 26 right pictures, 0 wrong (MiniLM 28, 0). The robot shows no answer
+#: pictures (ANSWER_IMAGES off), so the show bar only matters on a screen.
+LOCAL_BARS = {"Xenova/bge-m3-int8": {"slide_min": 0.53, "slide_show": 0.58, "slide_coverage": 0.34,
+                                      "faq_min": 0.83, "faq_sure": 0.85}}
+
+
+_unmeasured_warned = False
+
+
+def local_bars() -> dict | None:
+    """LOCAL_MODEL's own bars, or None (MiniLM: the settings/constants as ever).
+    No env override: .env.example writes MiniLM's SEARCH_LOCAL_* values out in
+    full, and a machine copied from it would have run bge-m3 on MiniLM's slide
+    bars and its own FAQ bars -- a split nobody chose (review 9 Dec). To
+    re-measure, change LOCAL_BARS."""
+    global _unmeasured_warned
+    bars = LOCAL_BARS.get(LOCAL_MODEL)
+    if bars is None and not _unmeasured_warned:
+        from app import embed_onnx
+
+        if LOCAL_MODEL != embed_onnx.MODEL:
+            _unmeasured_warned = True
+            logger.warning("EMBED_LOCAL_MODEL=%s has no measured bars (retrieval.LOCAL_BARS) -- running "
+                           "MiniLM's, which are on another model's scale", LOCAL_MODEL)
+    return bars
+
+
+def model_cache_path(path):
+    """Where an index of this model lives. MiniLM keeps the name it has always
+    had (byte-identical on a PC that never changes model); another model gets
+    its own file beside it -- a robot on bge-m3 and the sales-room PC on
+    MiniLM never rebuild each other's cache, and a deploy ships both."""
+    from app import embed_onnx
+
+    if path is None or LOCAL_MODEL == embed_onnx.MODEL:
+        return path
+    path = Path(path)
+    return path.with_name("%s.%s%s" % (path.stem, cache_slug(LOCAL_MODEL), path.suffix))
+
+
+def cache_slug(model: str) -> str:
+    """The part of an index file name that says which model built it."""
+    return re.sub(r"[^a-z0-9]+", "-", model.lower()).strip("-")
 
 
 def local_embeddings_installed() -> bool:
@@ -722,17 +796,22 @@ def local_embeddings_installed() -> bool:
     """
     import importlib.util
 
-    if importlib.util.find_spec("sentence_transformers") is not None:
+    if not _onnx_only() and importlib.util.find_spec("sentence_transformers") is not None:
         return True
     from app import embed_onnx
 
-    return (_onnx_serves_local_model() and embed_onnx.files_present()
+    spec = embed_onnx.spec_for(LOCAL_MODEL)
+    return (spec is not None and embed_onnx.files_present(spec=spec)
             and importlib.util.find_spec("onnxruntime") is not None
             and importlib.util.find_spec("tokenizers") is not None)
 
 
 def _st_encoder():
-    """sentence-transformers (torch), or None if it is not installed."""
+    """sentence-transformers (torch), or None if it is not installed -- or if
+    LOCAL_MODEL is an ONNX-only export (it would load other weights)."""
+    if _onnx_only():
+        logger.info("%s is an ONNX export with no sentence-transformers twin -- using ONNX", LOCAL_MODEL)
+        return None
     try:
         from sentence_transformers import SentenceTransformer
     except ImportError:
@@ -750,10 +829,11 @@ def _onnx_encoder():
     from app import embed_onnx
 
     if not _onnx_serves_local_model():
-        logger.info("the ONNX embedding files are %s, not EMBED_LOCAL_MODEL=%s -- not used",
-                    embed_onnx.MODEL, LOCAL_MODEL)
+        logger.info("no ONNX export is EMBED_LOCAL_MODEL=%s -- not used", LOCAL_MODEL)
         return None
-    return embed_onnx.load()
+    if LOCAL_MODEL == embed_onnx.MODEL:
+        return embed_onnx.load()
+    return embed_onnx.load(spec=embed_onnx.spec_for(LOCAL_MODEL))
 
 
 def _local_encoder():
@@ -829,10 +909,11 @@ def embedding_signature(provider: str) -> str:
     Chinese probes -- at min cosine 0.9999998 (2026-10-09); the ONNX slide
     vectors against the PC-built embeddings.npz the same, and eval_search
     gave identical outcomes on all 126 questions. That is one space, so an
-    index either machine builds is valid on both. The int8 export measured
-    min 0.971 and is NOT used; an export that ever is needs its own space --
-    and note that embeddings.npz records only the provider ("local"), not
-    this string, so a new signature alone would not make an old index stale.
+    index either machine builds is valid on both. MiniLM's int8 export
+    measured min 0.971 and is NOT used. An export that is its own space gets
+    its own model name (Xenova/bge-m3-int8, app/embed_onnx.py) -- and since
+    9 Dec the index files record this string (`SemanticIndex.save`); before,
+    they recorded only "local", and a model change loaded the old vectors.
     """
     if provider == "local":
         return "local:%s" % LOCAL_MODEL
@@ -923,7 +1004,84 @@ def _cache_space(provider: str) -> str:
         return provider
     from app import embed_onnx
 
+    if LOCAL_MODEL != embed_onnx.MODEL:
+        # "local" and "local+onnx" are MiniLM's (cached since August); another
+        # model answered from them would be MiniLM vectors under its name
+        return "local:%s" % LOCAL_MODEL
     return "local+onnx" if isinstance(_local_encoder(), embed_onnx.OnnxEncoder) else "local"
+
+
+#: The last local single-text vectors, by (model, text) -- see `embed`. Not the
+#: eval's disk cache: a few in memory, gone with the process; identical text in
+#: the same model is the same vector (int8 embeds one text per run for that).
+_RECENT: "OrderedDict[tuple, Any]" = OrderedDict()
+_RECENT_MAX = 16
+_recent_lock = threading.Lock()
+
+#: Texts being embedded ahead of the search that will want them (`prefetch`):
+#: (model, text) -> Future. One worker, so never two embeds at once from here.
+_AHEAD: dict[tuple, Any] = {}
+_AHEAD_MAX = 4
+#: How long a search waits for a vector already on its way before it computes
+#: its own: several times the robot's slowest embed, far inside the tool's 15 s.
+_AHEAD_WAIT_S = 3.0
+_ahead_pool: Any = None
+
+
+def prefetch(text: str) -> bool:
+    """Start embedding one text a search is about to ask for, off the search's own
+    thread; True when it was started.
+
+    Robot 10 Dec, real `search_condo_info`: p50 314 ms, of which two embeds one
+    after the other (the model's query, then the guest's own words for the report's
+    FAQ) were ~200 ms and the rest -- tokenising, BM25, the story match -- waited
+    for them. onnxruntime runs outside the GIL, so the two can overlap. Only the
+    texts of a search already under way: embedding every caption as it lands
+    would save a tenth of a second more and cost some thirty embeds for each one
+    used (logs, Nov-Dec), on a board that has cut power under embedding. Never
+    loads the model, never raises, and only for the local model: an API call made
+    ahead is a call against a quota."""
+    global _ahead_pool
+    from app.config import settings
+
+    text = str(text or "")
+    if not settings.embed_ahead or not text.strip() or _local is None or _query_cache_path is not None:
+        return False
+    try:
+        if choose_provider() != "local":
+            return False
+        key = (LOCAL_MODEL, text)
+        with _recent_lock:
+            if key in _RECENT or key in _AHEAD or len(_AHEAD) >= _AHEAD_MAX:
+                return False
+            if _ahead_pool is None:
+                from concurrent.futures import ThreadPoolExecutor
+
+                _ahead_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="embed-ahead")
+            _AHEAD[key] = _ahead_pool.submit(_embed_ahead, key)
+        return True
+    except Exception:
+        logger.debug("could not embed ahead", exc_info=True)
+        return False
+
+
+def _embed_ahead(key: tuple):
+    vector = None
+    try:
+        vector = _embed_local([key[1]])[0]
+        return vector
+    finally:
+        with _recent_lock:
+            if vector is not None:
+                _remember(key, vector)
+            _AHEAD.pop(key, None)
+
+
+def _remember(key: tuple, vector) -> None:
+    """Under `_recent_lock`."""
+    _RECENT[key] = vector
+    while len(_RECENT) > _RECENT_MAX:
+        _RECENT.popitem(last=False)
 
 
 def embed(texts: list[str], task_type: str, provider: str, *, attempts: int = 1):
@@ -940,7 +1098,31 @@ def embed(texts: list[str], task_type: str, provider: str, *, attempts: int = 1)
             return np.asarray([hit])
 
     if provider == "local":
+        # One guest question is embedded by the slide text index AND the report
+        # FAQ (two identical calls per search_condo_info, counted 9 Dec). The
+        # same text in the same model is the same vector, so the second is
+        # answered from the first: half the robot's CPU per search -- and its
+        # board has cut power under sustained embedding (15 Oct, 9 Dec).
+        key = (LOCAL_MODEL, texts[0]) if len(texts) == 1 else None
+        if key is not None:
+            with _recent_lock:
+                hit = _RECENT.get(key)
+                if hit is not None:
+                    _RECENT.move_to_end(key)
+                coming = _AHEAD.get(key) if hit is None else None
+            if coming is not None:
+                try:
+                    hit = coming.result(timeout=_AHEAD_WAIT_S)
+                except Exception:          # late or failed: this search computes its own
+                    hit = None
+            if hit is not None:
+                import numpy as np
+
+                return np.asarray([hit])
         vectors = _embed_local(texts)
+        if key is not None:
+            with _recent_lock:
+                _remember(key, vectors[0])
     else:
         # attempts>1 when the cache is on: the eval asks 127 questions in a
         # row and the free tier allows 100 embeddings a minute, so without
@@ -1048,7 +1230,8 @@ class SemanticIndex:
     """Slide embeddings, built once and cached next to the slide index."""
 
     def __init__(self, path: Path) -> None:
-        self.path = path
+        # one file per local model (MiniLM's keeps its old name) -- see model_cache_path
+        self.path = model_cache_path(path)
         self.vectors = None
         self.fingerprint = ""
         #: Which embedding space `self.vectors` live in. Queries must use the
@@ -1085,6 +1268,21 @@ class SemanticIndex:
                         cached, wanted,
                     )
                     return False
+                if (cached or "gemini") == "local":
+                    # "local" alone is not a space: MiniLM and bge-m3 (and
+                    # bge-m3 fp32 vs int8, same 1024 dimensions) are all
+                    # "local", and a cache of one queried with another ranks
+                    # with plausible numbers and no error. Files written
+                    # before the model was recorded (9 Dec) were MiniLM's --
+                    # the only local model this project had run.
+                    from app import embed_onnx
+
+                    built = (str(data["signature"]) if "signature" in data
+                             else "local:%s" % embed_onnx.MODEL)
+                    if built != embedding_signature("local"):
+                        logger.info("%s was built with %s but %s is active — rebuilding",
+                                    self._name, built, embedding_signature("local"))
+                        return False
                 self.vectors = data["vectors"]
                 self.fingerprint = fingerprint
                 self.provider = cached or "gemini"
@@ -1099,6 +1297,7 @@ class SemanticIndex:
         np.savez_compressed(
             self.path, vectors=self.vectors, fingerprint=self.fingerprint,
             provider=self.provider or "gemini",
+            signature=embedding_signature(self.provider or "gemini"),
         )
 
     # -- use --
@@ -1356,6 +1555,24 @@ def is_commercial(query: str) -> bool:
     return _commercial_by(query, _THAI_TERMS, _NON_THAI_TERMS)
 
 
+#: (tokeniser generation, term) -> the term as `_commercial_by` looks for it. Every
+#: search cut the same forty words again, three times over (~10 ms on the robot,
+#: 11 Dec). Keyed on the generation: the deck's words, once learnt, cut differently.
+_NEEDLES: dict[tuple, str] = {}
+
+
+def _term_needle(term: str) -> str:
+    if not _tokeniser_ready:
+        init_tokeniser()
+    key = (_tokeniser_gen, term)
+    needle = _NEEDLES.get(key)
+    if needle is None:
+        if len(_NEEDLES) > 1000:
+            _NEEDLES.clear()                # generations past
+        needle = _NEEDLES[key] = " %s " % " ".join(tokenize(term))
+    return needle
+
+
 def _commercial_by(query: str, thai_terms: tuple, non_thai_terms: tuple) -> bool:
     q = (query or "").lower()
     if any(term in q for term in non_thai_terms):
@@ -1369,7 +1586,7 @@ def _commercial_by(query: str, thai_terms: tuple, non_thai_terms: tuple) -> bool
     haystack = " %s " % " ".join(words)
     measures = _measures_something(words) and not _asks_a_price_anyway(words, q)
     for term in thai_terms:
-        needle = " %s " % " ".join(tokenize(term))
+        needle = _term_needle(term)
         if needle in haystack:
             if term in _BARE_AMOUNT and measures:
                 continue   # "how far/long/big", not "how much" — see _BARE_AMOUNT

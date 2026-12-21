@@ -80,10 +80,37 @@ class TranscriptBudget:
     for the opening words that can land before their audio does), so real
     speech in any language never meets it; what it cuts is text with no
     audio behind it. Per turn: reset on turn_complete and on an interrupt.
+
+    Text past the allowance is HELD, not dropped, and goes out as her audio
+    makes room for it (`release`, called by the provider on every audio
+    chunk); only what is still held when the turn ends never had audio
+    behind it and is dropped (`close`). Robot 28 Nov, the Event app: the
+    pools_all story's whole transcript came in the first second of a 26.6 s
+    answer; the cut dropped its last 92 characters (Aqua Cinema, the 2,157
+    sq.m. line) for good, so the caption lost its end and the page's clock
+    never got a piece after the last kept one -- beats 3-7 fired together at
+    the end, 1.4-15.4 s behind her voice (story_report lag_ms). 27 Oct: 12 of
+    these on story answers (up to 157 of 380 characters), every one inside
+    120 + 40/s of the turn's final audio. The planning leak this exists for
+    is cut as before: 2,241 characters on 7.5 s of audio still shows at most
+    420 of them, and markdown still ends the turn's text at once.
     """
 
     CHARS_PER_SECOND = 40
     SLACK_CHARS = 120
+    #: Held text goes out in pieces of at least this many characters (or all
+    #: of it): one piece per audio chunk would be a socket message per word.
+    RELEASE_MIN_CHARS = 20
+    #: Most text that may wait for her audio. Held text goes out first in,
+    #: first out, so a planning leak with no markdown would come out at
+    #: 40 characters a second AHEAD of her real answer (review 28 Nov, sim:
+    #: 2,000 plain characters, an 81-character answer, 7.5 s of audio -- 420
+    #: leak characters shown and none of the answer; before holding it was 120
+    #: and 79). Past this the turn is cut the old way: what is held is dropped,
+    #: and from then on text past the allowance is dropped, not held. The
+    #: story answers that came early needed far less: 92 held characters
+    #: (pools_all, 28 Nov), at most 157 of 380 (27 Oct, 12 answers).
+    MAX_HELD_CHARS = 600
     #: A transcription of speech has no markdown; the leaked planning did
     #: ("1.  **Analyze User Request**", "`search_condo_info`"). The ratio alone
     #: still let ~400 of its characters through, so text carrying these marks
@@ -105,23 +132,53 @@ class TranscriptBudget:
         self._audio_bytes = 0
         self._chars = 0
         self._tainted = False
+        self._held = ""
+        self._overflow = False          # held past MAX_HELD_CHARS: this turn cuts the old way
         self.dropped = 0
 
     def add_audio(self, nbytes: int) -> None:
         self._audio_bytes += nbytes
 
+    def _room(self) -> int:
+        budget = self.SLACK_CHARS + self.CHARS_PER_SECOND * self._audio_bytes / self._bps
+        return max(0, int(budget) - self._chars)
+
+    def _take(self, room: int) -> str:
+        out, self._held = self._held[:room], self._held[room:]
+        self._chars += len(out)
+        return out
+
     def allow(self, text: str) -> str:
-        """The part of `text` that may be shown; the rest is counted as dropped."""
+        """The part of the held text plus `text` that may be shown now; the
+        rest waits for her audio (`release`) or the turn's end (`close`)."""
         if self._tainted or any(mark in text for mark in self._NOT_SPEECH):
             self._tainted = True
-            self.dropped += len(text)
+            # what was still held came with the leak: never shown either
+            self.dropped += len(text) + len(self._held)
+            self._held = ""
             return ""
-        budget = self.SLACK_CHARS + self.CHARS_PER_SECOND * self._audio_bytes / self._bps
-        room = max(0, int(budget) - self._chars)
-        kept = text[:room]
-        self._chars += len(kept)
-        self.dropped += len(text) - len(kept)
-        return kept
+        self._held += text
+        out = self._take(self._room())
+        if self._overflow or len(self._held) > self.MAX_HELD_CHARS:
+            self._overflow = True
+            self.dropped += len(self._held)
+            self._held = ""
+        return out
+
+    def release(self) -> str:
+        """Held text her audio since has made room for, or "" (none held, or
+        room for less than RELEASE_MIN_CHARS of more than that)."""
+        if not self._held:
+            return ""
+        room = self._room()
+        if room < min(len(self._held), self.RELEASE_MIN_CHARS):
+            return ""
+        return self._take(room)
+
+    def close(self) -> None:
+        """The turn's end: text still held never had audio behind it."""
+        self.dropped += len(self._held)
+        self._held = ""
 
 
 class TranscriptFilter:
@@ -188,21 +245,44 @@ class TranscriptFilter:
         self._buf = ""
 
 
-#: What a reply that is ONLY an acknowledgement reads as, once spaces and
-#: punctuation are gone.
-BARE_ACKS = ("ค่ะ", "คะ", "ค่า")
-_ACK_NOISE = re.compile(r"[\s.,!?…ๆ\-–—\"'()\[\]{}]+")
+#: What a reply that is ONLY an acknowledgement reads as, once spaces,
+#: punctuation and case are gone. The prompt's "ตอบแค่ ค่ะ" for talk not meant
+#: for her comes out in the talk's language, so the other languages' bare
+#: acknowledgement is the same turn (7 Dec, every robot log 18 Nov-7 Dec: 9 of
+#: 1,889 replies were a bare "Yes." / "Okay." / "Alright." / "Хорошо.", 8 of
+#: them to staff talking among themselves -- "Alex, picture, please." -> "Yes.").
+#: Not "sure" / "ได้ค่ะ": those agree to something asked of her.
+BARE_ACKS = ("ค่ะ", "คะ", "ค่า",
+             "yes", "yeah", "yep", "ok", "okay", "alright", "allright", "mhm", "mmhm", "mmhmm", "uhhuh", "uhuh",
+             "хорошо", "да", "ладно", "好的", "好", "嗯", "はい")
+_ACK_NOISE = re.compile(r"[\s.,!?…ๆ\-–—\"'()\[\]{}。！？、，；：]+")
 #: A bare "ค่ะ" is about half a second of audio; past this much held audio
 #: the reply is something else whatever its transcript says (24 kHz s16le).
 ACK_MAX_HELD_BYTES = int(24000 * 2 * 1.2)
 
 
+def _her_bytes(n: int) -> int:
+    """A limit in bytes of her voice as Gemini spoke it (ACK_MAX_HELD_BYTES, NOISE_HOLD_BYTES), in the bytes these
+    gates count: her voice as it plays, stretched by VOICE_PACE (app/voice_pace.py) -- a bare "ค่ะ" of 1.2 s is 1.5 s
+    of bytes at 0.80 and is still a "ค่ะ". `n` itself at 1.0."""
+    from app import voice_pace
+
+    return voice_pace.paced_bytes(n)
+
+
+#: The guest's own thanks or goodbye: a bare acknowledgement after it is her answer to him, not to talk among
+#: staff -- it plays (replay of the 4-7 Dec log, 7 Dec: "No, thank you." -> "Alright." was dropped and she said
+#: nothing to a guest leaving; none of the 9 bare "ค่ะ" dropped on the robot 4-7 Dec followed such words).
+_CLOSING = re.compile(r"thank|bye|ขอบคุณ|ไม่เป็นไร|ลาก่อน|บาย|спасибо|до свидания|谢谢|再见|ありがとう|danke|merci|gracias",
+                      re.IGNORECASE)
+
+
 def _ack_norm(text: str) -> str:
-    return _ACK_NOISE.sub("", text or "")
+    return _ACK_NOISE.sub("", text or "").casefold()
 
 
 class BareAckGate:
-    """Keep a reply that is only "ค่ะ" off the speaker and the screen.
+    """Keep a reply that is only "ค่ะ" (or "Yes." / "Хорошо." -- BARE_ACKS) off the speaker and the screen.
 
     Owner, 15 Oct: talk not meant for Emma (staff among themselves) must get
     silence, not "ค่ะ" -- 24 of 142 robot turns 12-14 Oct were exactly that.
@@ -221,7 +301,12 @@ class BareAckGate:
 
     def __init__(self, enabled: bool) -> None:
         self.enabled = bool(enabled)
+        self._guest = ""
         self.reset()
+
+    def guest(self, text: str) -> None:
+        """The guest's words since the last reply (the provider's input transcript): they decide `close`."""
+        self._guest = (self._guest + " " + (text or ""))[-200:]
 
     def reset(self) -> None:
         self._held: list = []
@@ -242,7 +327,7 @@ class BareAckGate:
             self._text += event.text or ""
         elif event.kind == "audio":
             self._bytes += len(event.audio or b"")
-        if self._could_be_bare() and self._bytes <= ACK_MAX_HELD_BYTES:
+        if self._could_be_bare() and self._bytes <= _her_bytes(ACK_MAX_HELD_BYTES):
             return []
         out, self._held, self._passing = self._held, [], True
         return out
@@ -251,10 +336,11 @@ class BareAckGate:
         """turn_complete: (events still owed, True if a bare acknowledgement
         was dropped). The next turn starts deciding again."""
         held, text = self._held, _ack_norm(self._text)
+        guest, self._guest = self._guest, ""
         self.reset()
         if not self.enabled or not held:
             return [], False
-        if text in BARE_ACKS:
+        if text in BARE_ACKS and not _CLOSING.search(guest):
             return [], True
         return held, False
 
@@ -298,11 +384,17 @@ def _ceremony_thai_ignored() -> bool:
 
 
 def _ceremony_answer_named() -> bool:
-    """CEREMONY_ANSWER_NAMED (owner 24 Nov ~15:38). Never raises."""
+    """CEREMONY_ANSWER_NAMED (owner 24 Nov ~15:38) -- or card 2's "ตามบท" mode (owner 27 Nov, app/ceremony_prompter.py): a
+    live reply of hers in the answer-all window goes out only when the decision said so (`may_answer`, which the mode
+    keeps False). Never raises."""
     try:
         from app.config import settings
 
-        return bool(settings.ceremony_answer_named)
+        if settings.ceremony_answer_named:
+            return True
+        from app import ceremony_prompter
+
+        return ceremony_prompter.on()
     except Exception:  # noqa: BLE001
         return False
 
@@ -328,11 +420,44 @@ def _ceremony_may_answer(text: str) -> bool:
         return bool(HER_NAME_ONLY.search(text or ""))
 
 
+def _ceremony_english_any() -> bool:
+    """CEREMONY_ENGLISH_ONLY anywhere in the opening ceremony (event_host.ceremony_now: the ceremony app's call), not only
+    in card 2's answer-all window (`_ceremony_thai_ignored`): card 1's walk, card 3, her name's window. Never raises."""
+    try:
+        from app import event_host
+        from app.config import settings
+
+        return bool(settings.ceremony_english_only) and bool(event_host.ceremony_now())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _ceremony_recital_checks() -> tuple[bool, bool]:
+    """(CEREMONY_DROP_RECITAL, CEREMONY_DROP_ACT_CLAIM) on the ceremony app's call (event_host.ceremony_now); (False,
+    False) anywhere else -- the Event and sales apps' replies are never judged by them. Never raises."""
+    try:
+        from app import event_host
+        from app.config import settings
+
+        recite, act = bool(settings.ceremony_drop_recital), bool(settings.ceremony_drop_act_claim)
+        if not (recite or act) or not event_host.ceremony_now():
+            return False, False
+        return recite, act
+    except Exception:  # noqa: BLE001
+        return False, False
+
+
 def _thai_only(text: str) -> bool:
     """A caption in Thai script with no Latin letter in it (staff talking in the room, 24 Nov rehearsal)."""
     t = text or ""
     return (sum(1 for c in t if "฀" <= c <= "๿") >= 2
             and not any(("a" <= c <= "z") or ("A" <= c <= "Z") for c in t))
+
+
+def _cjk_question(text: str | None) -> bool:
+    from app import talk_lang
+
+    return talk_lang.cjk_question(text or "")
 
 
 def _letters(text: str) -> int:
@@ -362,6 +487,157 @@ NAMED_WINDOW_S = 30.0
 #: The transcript of the guest's words lands before her first audio in 429 of
 #: 437 replies (robot logs 9-27 Oct); for the rest she waits this long for it.
 NOISE_HOLD_BYTES = int(24000 * 2 * 0.8)
+
+# ---- a refusal to talk that was not hers (NOISE_REPLY_DROP_REFUSALS) ------------------------------------------------
+#
+# The prompt's rule for people talking among themselves is "ตอบแค่ ค่ะ" (SILENCE_BARE_ACK drops that "ค่ะ"), but on the
+# robot the model as often answers them with the off-topic refusal -- "ขออภัยค่ะ ดิฉันดูแลเฉพาะโครงการ ...", "I apologize,
+# but I can only provide information about ...", "抱歉，我只负责 ..." -- said into the middle of somebody else's talk.
+# Robot logs 9 Oct - 30 Nov (2,039 replies, the ceremony left out): ~87 such refusals; to words quiet at the robot
+# (the loudest opening since her last reply under NOISE_REPLY_NEAR_RMS), with no question mark and not calling her
+# ("Emma", "what?" -- `_HER_NAME`), 28, every one of them talk that was not hers (office talk among staff, a TV news
+# reader, staff moving furniture at the event, a family planning a trip); the refusals that answered somebody asking
+# HER (other projects, the date, a recipe) all had a question mark, her name, a tool call or a voice at the robot, and
+# are untouched. So that refusal is not played, as the "ค่ะ" is not. Rows: noise_reply_dropped why=refusal.
+# Held only while it can still be one: a quiet, unasked line's reply that OPENS with an apology, until the refusal shows
+# (dropped), REFUSAL_DECIDE_LETTERS of it show none, or NOISE_HOLD_BYTES of her voice are held (played).
+_APOLOGY = re.compile(r"[\s\"'«]*(ขออภัย|ขอโทษ|ต้องขออภัย|i['’]?\s*a?m sorry|sorry|i apologi[sz]e|apologies|my apologies"
+                      r"|unfortunately|抱歉|对不起|不好意思|很抱歉|申し訳|すみません|ごめんなさい|סליחה|מצטערת|אני מתנצלת"
+                      r"|מתנצלת|извините|простите|к сожалению|lo siento|disculp|perdón|entschuldigung|es tut mir leid"
+                      r"|désolée?|mi dispiace)", re.I)
+_SCOPE = re.compile(r"ดูแลเฉพาะ|ดูแลแค่|เฉพาะ(เรื่อง|ข้อมูล)?โครงการ"
+                    r"|\bonly\s+(provide|give|offer|share|help|assist|answer|talk|discuss|handle|cover|here to)"
+                    r"|\bcan only\b|\bI only\b"
+                    r"|只负责|只能(提供|回答|介绍)|仅负责|のみを?担当|のみご案内|だけを担当"
+                    r"|נוגע רק|מטפלת רק|עוסקת רק|רק (ב|על |ל)?(פרויקט|מתקני|מידע)"
+                    r"|только (о|по|на|про)\s|занимаюсь только|solo (puedo|proporciono|informaci)"
+                    r"|nur (über|zum|zu) |uniquement", re.I)
+#: Her text this long with an apology but no refusal in it is something else ("ขออภัยค่ะ ท่านี้ยังไม่รองรับค่ะ ...").
+REFUSAL_DECIDE_LETTERS = 40
+#: A question to whoever was asked: a question mark (Thai captions seldom carry one: a Thai question with no mark and
+#: no name stays "unasked" -- the replay above found none among the refusals that answered somebody asking her).
+_QUESTION_MARK = re.compile(r"[?？]")
+
+
+def _refusals_dropped() -> bool:
+    from app.config import settings
+
+    return bool(getattr(settings, "noise_reply_drop_refusals", False))
+
+
+# ---- a refusal to a fragment, a "didn't catch that" to quiet words (7 Dec) -----------------------------------------
+#
+# Staff at the robot, 4 Dec 13:14 (the sales app at the lobby): "ปัญหาก็คือบางทีมันฟังมั่ว", after "องศา" got "ขออภัยค่ะ
+# ดิฉันดูแลเฉพาะโครงการ ..." and their own "แล้วให้ลูกค้าพูดสมมติ" a refusal too. The quiet rule above never saw them: the
+# words were LOUD (0.07-0.31 -- people standing at the robot, or the GCK collar's level). Replay of every robot reply on
+# the PC (9 Oct - 7 Dec, 2,711 played): 138 loud refusals with no tool; the ~60 to unasked captions of at most
+# FRAGMENT letters were a word or a half-sentence of other people's talk ("พรุ่งนี้", "ซื้อหวย", "เริ่มหนาวแล้ว",
+# "ได้เวลาเหรอ", "โควิด") -- the few said TO her ("สวัสดีตอนเช้า", an Isan "เปิดไฟแหน่เบาะ") were refused wrongly anyway,
+# and silence is no worse than that. Longer ones keep their refusal: a whole off-topic question to her lives there
+# ("วันนี้สภาพอากาศเป็นยังไงบ้าง"). NOISE_REPLY_FRAGMENT_LETTERS (robot.env), 0 = off.
+# Her "ขอโทษค่ะ เอ็มม่าได้ยินไม่ชัด ..." is the owner's rule for a voice NEAR that was missed (29 Oct: "ถ้าเสียงดังอยู่ใกล้
+# แต่ฟังไม่ทันก็บอกหรือถามใหม่"); to QUIET words it is the other half of that rule -- "อะไรที่ฟังไม่ชัดก็ไม่ต้องตอบ ให้คิดว่า
+# เป็น noise" -- and her own words say she did not make it out. The 4-letter caption bar caught "อือ"; "ผู้หญิง มั้ย"
+# at 0.038 (5 Dec) and "อันนี้ไปไหน" at 0.056 got the line. NOISE_REPLY_DROP_NOT_CAUGHT (robot.env), off = as before.
+_NOT_CAUGHT = re.compile(r"ได้ยินไม่ชัด|ฟังไม่ชัด|ฟังไม่ค่อย|ไม่ค่อยได้ยิน|ได้ยินไม่ค่อย|ฟังไม่ทัน|ฟังไม่ถนัด"
+                         r"|didn['’]?t (quite )?(catch|hear)|couldn['’]?t (quite )?(catch|hear)|did not (quite )?catch"
+                         r"|没听清|没听到|聞き取れ|не расслышала|не услышала|no (te )?(escuché|entendí)", re.I)
+
+
+def _fragment_letters() -> int:
+    from app.config import settings
+
+    return int(getattr(settings, "noise_reply_fragment_letters", 0) or 0)
+
+
+def _not_caught_dropped() -> bool:
+    from app.config import settings
+
+    return bool(getattr(settings, "noise_reply_drop_not_caught", False))
+
+
+def _not_caught(said: str, final: bool) -> bool | None:
+    """Her reply so far: True = it opens with an apology and says she did not catch it, False = it does not, None = too
+    early to tell (`_scope_refusal`'s shape)."""
+    t = said or ""
+    if not t.strip():
+        return False if final else None
+    if not _APOLOGY.match(t):
+        return False if (final or _letters(t) >= 3) else None
+    if _NOT_CAUGHT.search(t):
+        return True
+    return False if (final or _letters(t) >= REFUSAL_DECIDE_LETTERS) else None
+
+
+#: A guest saying they cannot hear HER is talking to her (review 7 Dec: "ไม่ค่อยได้ยินเลย" at 0.04 had her "ขออภัยค่ะ
+#: ถ้าฟังไม่ค่อยชัด ดิฉันขอพูดอีกครั้ง" dropped as not_caught). `_HER_NAME` holds "what?"/"ห้ะ" for the short ones.
+_CANT_HEAR_HER = re.compile(r"ไม่ได้ยิน|ไม่ค่อยได้ยิน|ฟังไม่ทัน|ฟังไม่ชัด|ฟังไม่ค่อย|พูดอีกที|พูดใหม่|ดังอีก|ดังหน่อย|ดังๆ|ช้าๆ|ช้าหน่อย"
+                            r"|\b(can['’]?t hear|cannot hear|couldn['’]?t hear|didn['’]?t hear|did not hear|speak up|louder"
+                            r"|say (that|it) again|repeat)\b|听不(清|到|见)|再说|聞こえ", re.I)
+
+
+def _unasked(text: str) -> bool:
+    """Nothing in what was heard asks her: no question mark, not her name or "what?" (`_HER_NAME`), no CJK question,
+    not "I can't hear you" (`_CANT_HEAR_HER`)."""
+    t = text or ""
+    return not (_QUESTION_MARK.search(t) or _HER_NAME.search(t) or _cjk_question(t) or _CANT_HEAR_HER.search(t))
+
+
+#: The project, named in the sentence that refuses (the loud rule only). Review 7 Dec: `_SCOPE`'s wide words ("can
+#: only", "uniquement", "только по") after an apology are also how she says a true thing to a guest at the robot --
+#: "Unfortunately, I can only share the promotions our sales team has approved.", "Désolée, le parking est uniquement
+#: pour les résidents." Every refusal of hers in the replay names what she covers: the project.
+_PROJECT = re.compile(r"โครงการ|embassy|project|项目|專案|プロジェクト|проект|proyecto|projet|projekt|progetto|פרויקט", re.I)
+_SENTENCE_END = re.compile(r"[.!?。！？\n]")
+
+
+def _project_refusal(said: str, final: bool) -> bool | None:
+    """`_scope_refusal`, stricter: the refusing sentence must also name the project (`_PROJECT`)."""
+    t = said or ""
+    first = _scope_refusal(t, final)
+    if first is not True:
+        return first
+    for sentence in _SENTENCE_END.split(t):
+        if _SCOPE.search(sentence) and _PROJECT.search(sentence):
+            return True
+    return False if (final or _letters(t) >= REFUSAL_DECIDE_LETTERS) else None
+
+
+def _scope_refusal(said: str, final: bool) -> bool | None:
+    """Her reply so far (`said`): True = it is the off-topic refusal, False = it is not, None = too early to tell (it
+    opens with an apology and the refusal may still come; `final` decides with what there is)."""
+    t = said or ""
+    if not t.strip():
+        return False if final else None
+    if not _APOLOGY.match(t):
+        return False if (final or _letters(t) >= 3) else None
+    if _SCOPE.search(t):
+        return True
+    return False if (final or _letters(t) >= REFUSAL_DECIDE_LETTERS) else None
+
+
+#: A picture held for her reply (`NoiseReplyGate.hold_picture`) goes out with it this long after the hold at most.
+#: Robot 29-30 Nov: a story that was voiced went up 0-2 s before her first audio (38 of 38); REPLY_STALL_S asks a
+#: silent model again at 8 s, and the reply to that may still tell it. Older than this, it is no answer's picture.
+PICTURE_HOLD_S = 12.0
+
+
+def _note_unvoiced(picture, why: str) -> None:
+    """Row `story_unvoiced` {topic, why}: a picture held for her reply that never went up -- the reply it was for was
+    cut, dropped or overtaken by new words first (owner 30 Nov: "บางทีขึ้นแต่ภาพแต่ไม่มีเสียง"). A catalog id and a
+    reason, no words. Never raises."""
+    try:
+        data = getattr(picture, "data", None)
+        topic = data.get("topic") if isinstance(data, dict) else None
+        from app import turnlog
+
+        turnlog.record("story_unvoiced", topic=topic[:48] if isinstance(topic, str) else None, why=str(why)[:40])
+        if isinstance(topic, str):
+            from app import stories
+
+            stories.unmark_told(topic)           # not told: a guest asking again is handed the story (SHOWN_WINDOW_S)
+    except Exception:  # noqa: BLE001 -- a row, never the reply
+        pass
 
 
 class NoiseReplyGate:
@@ -403,18 +679,41 @@ class NoiseReplyGate:
         #: streams starts the NEXT reply's words, and this one's turn_complete must not take them (robot 24 Nov 18:56).
         self._answers: dict | None = None
         self._server_at = float("-inf")
+        #: ...of the last script line she READ herself (`text_turn(read=True)`: a cue read live, the follow nudge): what
+        #: she says next may still be that line, in a second model turn -- the recital check (`_recital`) leaves it alone
+        #: this long. Any other server text (announcements, taps, stall re-asks) does not open it.
+        self._server_read_at = float("-inf")
+        #: The cue a dropped reply recited or claimed (`_recital`), for its row.
+        self._cue: str | None = None
         #: The picture of a story she is about to tell in the ceremony (app/ceremony_stories.py): it goes out right before
         #: the first of her reply that does -- never for a reply that is dropped.
         self._picture = None
+        self._picture_at = 0.0
         self.reset()
 
     def hold_picture(self, event) -> None:
+        """The picture of the reply she is about to give: it goes out right before that reply's first event that is
+        played (`_with_picture`) -- and never with a reply that is dropped, cut (`reset`), overtaken by a voice
+        before its first word (`segment`) or a server turn (`text_turn`), nor once PICTURE_HOLD_S old. A newer
+        hold replaces it (two stories in one reply: the last one is told)."""
+        if self._picture is not None and self._picture is not event:
+            self.drop_picture("replaced")
         self._picture = event
+        self._picture_at = time.monotonic()
+
+    def drop_picture(self, why: str) -> None:
+        """The held picture is nobody's any more: never sent (a `story_unvoiced` row says why)."""
+        picture, self._picture = self._picture, None
+        if picture is not None:
+            _note_unvoiced(picture, why)
 
     def _with_picture(self, out: list) -> list:
         if self._picture is None or not out:
             return out
         picture, self._picture = self._picture, None
+        if time.monotonic() - self._picture_at > PICTURE_HOLD_S:
+            _note_unvoiced(picture, "stale")
+            return out
         return [picture, *out]
 
     @property
@@ -422,13 +721,32 @@ class NoiseReplyGate:
         return self.near > 0.0
 
     def reset(self) -> None:
-        """A turn's output state (a new turn, or one cut off)."""
+        """A turn's output state (a new turn, or one cut off) -- and the picture held for it: her reply cut before a
+        word of it went out (an `interrupted`, a recorded line taking over, a stop) leaves it nobody's. turn_complete's
+        `close` keeps it (3.8 ends the tool's own turn before the reply that tells it)."""
+        self._reset_turn()
+        self.drop_picture("cut")
+
+    def _reset_turn(self) -> None:
         self._held: list = []
         self._bytes = 0
         self._state: str | None = None        # None: undecided, "pass", "drop"
         self._output = False
         self._why = "noise"
+        self._cue = None
+        self._recital_memo = None
         self._named_turn = False
+
+    def held_unplayed(self) -> dict | None:
+        """Her reply is being cut (`interrupted`) with nothing of it played: what it held -- {"audio_ms", "state"
+        ("undecided" = still waiting for the ceremony's decision, or the drop's why)} -- or None (nothing held, or it
+        was out already). Robot 28 Nov 22:32:02 / 22:33:48: a reply held for card 2's decision was cut upstream by
+        the host's next voice segment, and `reset` threw it away with no row anywhere (a drop at turn_complete has one,
+        `close`). Numbers only."""
+        if not self._output or self._state == "pass":
+            return None
+        state = "undecided" if self._state is None else self._why
+        return {"audio_ms": round(self._bytes / 48.0), "state": state}
 
     def segment(self, rms) -> None:
         """A voice segment opened (VAD start) at this rms. Over her reply as
@@ -437,12 +755,22 @@ class NoiseReplyGate:
         reply stays theirs (replay 15 Oct: a tapped story's first words came
         just after a 0.023 sound, which used to own the story)."""
         rms = float(rms) if isinstance(rms, (int, float)) else None
-        if self._heard is None or self._output:
+        if self._heard is None or self._output or self._heard.get("recorded"):
+            # (a recorded line's server turn is never answered by her -- the line IS the answer: the voice after it is
+            # somebody's own words. Rehearsal 26 Nov 01:14:15: a bare "Emma" after the chained joke joined the joke's
+            # server turn, her reply passed as an answer to the server -- every ceremony check skipped -- and she
+            # offered "the security features" and asked him a question no line follows. 25 Nov 22:53 too: a "Khun
+            # Miki" from the staff's Thai after the thank-you got the greeting recited, past `recited_line`.)
             self._heard = {"rms": rms, "text": "", "tool": False, "server": False}
-            self._picture = None                 # (new words of the guest: the old answer's picture is nobody's)
         elif rms is not None:
             prior = self._heard["rms"]
             self._heard["rms"] = rms if prior is None else max(prior, rms)
+        # New words of the guest: the old answer's picture is nobody's -- also when they join the words a tool's reply
+        # is still owed to. A segment opening is an activity_start: Gemini drops the reply it was about to give and
+        # answers what was said since. Robot 30 Nov (Event app), 5 of 22 stories: a voice opened 0-3 s after
+        # present_story's picture, before her first word; in all 5 her next reply answered those words, and the page
+        # had held the story, silent, for 3-10 s until her first sound took it down.
+        self.drop_picture("voice")
 
     def heard(self, text: str) -> None:
         if self._heard is not None and text:
@@ -455,11 +783,17 @@ class NoiseReplyGate:
         else:
             self._heard["tool"] = True
 
-    def text_turn(self) -> None:
-        """The server or a tap spoke last: her next reply answers that."""
-        self._heard = {"rms": None, "text": "", "tool": False, "server": True}
+    def text_turn(self, recorded: bool = False, read: bool = False) -> None:
+        """The server or a tap spoke last: her next reply answers that. `recorded`: a recorded line of hers went out
+        (the provider's play_recorded) -- a model turn that streams with nothing new heard is still the server's, but the
+        next voice segment starts a heard of its own (`segment`)."""
+        self._heard = {"rms": None, "text": "", "tool": False, "server": True, "recorded": bool(recorded)}
         self._server_at = time.monotonic()
-        self._picture = None
+        if read and not recorded:
+            # `read`: a script line she says herself (a cue read live, the follow nudge) -- only then may her next model
+            # turn still be that line; an announcement, a tap or a stall's re-ask leaves the recital check on
+            self._server_read_at = self._server_at
+        self.drop_picture("server")
 
     def _quiet_now(self) -> str | bool:
         try:
@@ -478,6 +812,11 @@ class NoiseReplyGate:
             return bool(self.cue_only())
         except Exception:  # noqa: BLE001 -- a probe that fails is the ordinary gate
             return False
+
+    def _said(self) -> str:
+        """Her words of the reply held so far."""
+        return "".join(getattr(e, "text", "") or "" for e in self._held
+                       if getattr(e, "kind", None) == "assistant_transcript")
 
     def follow_waiting(self) -> bool:
         """A reply is held for follow's decision about the host's words (turn_complete waits for it, bounded)."""
@@ -503,6 +842,36 @@ class NoiseReplyGate:
         host's next unnamed line ("ว้าว คุณฉลาดมาก...") was the speech of a stranger."""
         self._named_at = max(self._named_at, float(at))
 
+    def _recital(self, h: dict | None, final: bool) -> str | None:
+        """"recited_line" / "act_claim" = drop her reply, "hold" = her opening is not in yet, None = neither (or the
+        checks are off, or this is no live reply of the ceremony app's call). A reply to a tool's result (an off-script
+        story tells an approved story's words) and the turn after a line she READ are never judged here."""
+        recite, act = _ceremony_recital_checks()
+        if not (recite or act) or (h is not None and h["tool"]):
+            return None
+        if time.monotonic() - self._server_read_at <= SERVER_TURN_S:
+            return None
+        said = "".join(getattr(e, "text", "") or "" for e in self._held
+                       if getattr(e, "kind", None) == "assistant_transcript")
+        try:
+            from app import ceremony_recital
+
+            last = final or self._bytes >= ceremony_recital.HOLD_BYTES
+            memo = self._recital_memo
+            if memo is not None and memo[0] == (said, last, recite, act):
+                verdict, cue = memo[1]       # (asked again on every audio chunk held: the words have not changed)
+            else:
+                verdict, cue = ceremony_recital.judge(said, final=last, recite=recite, act=act)
+                self._recital_memo = ((said, last, recite, act), (verdict, cue))
+        except Exception:  # noqa: BLE001 -- a check that fails is the ordinary rules
+            return None
+        if verdict == "hold":
+            return "hold"
+        if verdict in ("recited_line", "act_claim"):
+            self._cue = cue
+            return verdict
+        return None
+
     def _verdict(self, final: bool) -> str | None:
         if self.quiet is not None:
             why = self._quiet_now()
@@ -525,21 +894,52 @@ class NoiseReplyGate:
                 return "drop"
             if held == "wait" and not final:
                 return None
-        if self.named_only is not None and h is not None and not h["server"] and self._named_only_now():
-            if HER_NAME_ONLY.search(h["text"]) or self.named_recently():
-                self._named_turn = True
-                return "pass"
-            if final or self._bytes >= NOISE_HOLD_BYTES:
-                self._why = "not_named"
+        if (self.follow_hold is not None and h is not None and not h["server"] and _thai_only(h["text"])
+                and _ceremony_english_any()):
+            # Owner 25 Nov ~20:30 ("ไม่ฟังภาษาไทย", after "ไป ต่อ เกิน ไป แล้ว" heard during card 1's walk cut the card):
+            # Thai words get no reply anywhere in the English-only ceremony -- before her name's own rule, whose spellings
+            # include the Thai "เอ็มม่า" (HER_NAME_ONLY) and whose 30 s window let a Thai caption through
+            self._why = "thai_ignored"
+            return "drop"
+        if (self.follow_hold is not None and (h is None or not h["server"]) and _ceremony_english_any()
+                and any(getattr(e, "kind", None) == "assistant_transcript"
+                        and (getattr(e, "text", "") or "").lstrip().startswith("«") for e in self._held)
+                and time.monotonic() - self._server_at > SERVER_TURN_S):
+            # A script line RECITED as a live reply (rehearsal 25 Nov 22:53:03: a bare "Khun Miki" inside the window her
+            # thank-you line opened got «Hello, Khun Miki, and hello, everyone. I'm Emma…» -- the greeting card 2's opener
+            # replaced, and its speech gesture then held card 3's walk, "arm_not_rest"). The ceremony's lines play as
+            # recordings or server turns; a live reply that opens with the quote mark her context gives them is the model
+            # reading one out -- never hers to say.
+            self._why = "recited_line"
+            return "drop"
+        if self.follow_hold is not None and (h is None or not h["server"]):
+            # Her opening IS a script line, or says one of its real acts happened (CEREMONY_DROP_RECITAL /
+            # CEREMONY_DROP_ACT_CLAIM, log review 28 Nov: 16:03:57 the intro again, 16:17:37 "Turning off the lobby
+            # lights now." with no light switched -- app/ceremony_recital.py). Never a server turn: a recorded line's
+            # own words come through here too (gemini `_push_own`), and its close uses its heard up -- the 16:03:57
+            # reply (its segment opened before the line) was a reply to nothing heard, h None, and passed.
+            why = self._recital(h, final)
+            if why == "hold":
+                return None
+            if why is not None:
+                self._why = why
                 return "drop"
-            return None
-        if (self.follow_hold is not None and (h is None or not h["server"]) and _ceremony_thai_ignored()
+        if (self.follow_hold is not None and (h is None or not h["server"])
+                and (_ceremony_thai_ignored() or _ceremony_english_any())
                 and any(getattr(e, "kind", None) == "assistant_transcript" and _thai_only(getattr(e, "text", "") or "")
                         for e in self._held) and time.monotonic() - self._server_at > SERVER_TURN_S):
             # The belt: whatever let it through, a reply of hers that comes out in Thai is not played in the English-only
             # ceremony (robot 24 Nov 18:56: "ขออภัยค่ะ ดิฉันดูแลเฉพาะโครงการ ..." to somebody asking for a song).
             self._why = "thai_reply"
             return "drop"
+        if self.named_only is not None and h is not None and not h["server"] and self._named_only_now():
+            if HER_NAME_ONLY.search(h["text"]) or self.named_recently():
+                self._named_turn = True
+                return "pass"
+            if final or self._bytes >= _her_bytes(NOISE_HOLD_BYTES):
+                self._why = "not_named"
+                return "drop"
+            return None
         if (self.follow_hold is not None and h is None and _ceremony_name_first()
                 and time.monotonic() - self._server_at > SERVER_TURN_S and not _ceremony_may_answer("")):
             # a reply to nothing anybody is known to have said: not his call
@@ -555,7 +955,7 @@ class NoiseReplyGate:
                 and _ceremony_answer_named() and not _ceremony_may_answer(h["text"])):
             # (owner 24 Nov ~15:38: however long he talks, she answers off the script only when he calls her by name;
             # a matched question of the script was decided above -- its line plays, this reply is dropped anyway)
-            if final or self._bytes >= NOISE_HOLD_BYTES:
+            if final or self._bytes >= _her_bytes(NOISE_HOLD_BYTES):
                 self._why = "not_named"
                 return "drop"
             return None
@@ -567,12 +967,49 @@ class NoiseReplyGate:
             # "So," when her audio began) had her answer dropped as "noise" -- silence on stage. At his level her
             # reply passes; a sound under CEREMONY_HOST_MIN_RMS still meets the ordinary noise rule below.
             return "pass"
-        if (not self.enabled or h is None or h["server"] or h["tool"] or h["rms"] is None
-                or h["rms"] >= self.near):
+        if (not self.enabled or h is None or h["server"] or h["tool"] or h["rms"] is None):
             return "pass"
-        if _letters(h["text"]) > NOISE_MAX_LETTERS or _HER_NAME.search(h["text"]):
-            return "pass"           # words enough, or somebody calling her by name
-        if final or self._bytes >= NOISE_HOLD_BYTES:
+        if h["rms"] >= self.near:
+            # A voice at the robot: her answer stands -- except her off-topic refusal to a fragment nobody asked her
+            # (NOISE_REPLY_FRAGMENT_LETTERS, comment at _NOT_CAUGHT)
+            limit = _fragment_letters()
+            if not (limit > 0 and _letters(h["text"]) <= limit and _unasked(h["text"])):
+                return "pass"
+            done = final or self._bytes >= _her_bytes(NOISE_HOLD_BYTES)
+            if not h["text"].strip():
+                # no caption yet: what they said is not known to be a fragment (review 7 Dec -- the guest's caption lands
+                # after her first audio in 8 of 437 replies; a whole question read as "" would lose its refusal) -- wait,
+                # and a voice at the robot nobody could caption is the owner's "near and missed": hers to answer
+                return "pass" if done else None
+            refused = _project_refusal(self._said(), done)
+            if refused is None:
+                return None
+            if refused:
+                if not done:
+                    return None        # a drop costs nothing to delay: the caption may still grow past the bar
+                self._why = "fragment_refusal"
+                return "drop"
+            return "pass"
+        if _letters(h["text"]) > NOISE_MAX_LETTERS or _HER_NAME.search(h["text"]) or _cjk_question(h["text"]):
+            # words enough, or somebody calling her by name -- or a short Chinese / Japanese / Korean question ("多少钱？"
+            # is 3 letters and a whole question; review 26 Nov, finding 7)
+            refusals, not_caught = _refusals_dropped(), _not_caught_dropped()
+            if not ((refusals or not_caught) and _unasked(h["text"])):
+                return "pass"
+            # ...but words nobody asked HER, quiet at the robot: her off-topic refusal to them is not played
+            # (NOISE_REPLY_DROP_REFUSALS, comment at _APOLOGY), nor her "didn't catch that" (NOISE_REPLY_DROP_NOT_CAUGHT,
+            # comment at _NOT_CAUGHT)
+            said = self._said()
+            done = final or self._bytes >= _her_bytes(NOISE_HOLD_BYTES)
+            refused = _scope_refusal(said, done) if refusals else False
+            missed = _not_caught(said, done) if not_caught else False
+            if refused or missed:
+                self._why = "refusal" if refused else "not_caught"
+                return "drop"
+            if refused is None or missed is None:
+                return None
+            return "pass"
+        if final or self._bytes >= _her_bytes(NOISE_HOLD_BYTES):
             return "drop"
         return None
 
@@ -598,7 +1035,7 @@ class NoiseReplyGate:
             self._named_at = time.monotonic()
         out, self._held = self._held, []
         if verdict != "pass":
-            self._picture = None
+            self.drop_picture("dropped_" + str(self._why))
             return []
         return self._with_picture(out)
 
@@ -607,15 +1044,18 @@ class NoiseReplyGate:
         None). A turn that said something uses up what was heard; an empty
         one (3.8 completes before its tool call) leaves it for the reply."""
         state = self._state or (self._verdict(True) if self._output else "pass")
-        held, output, why = self._held, self._output, self._why
+        held, output, why, cue = self._held, self._output, self._why, self._cue
         heard = self._answers if output else self._heard
-        self.reset()
+        self._reset_turn()                       # (not `reset`: a picture still held waits for the reply that tells it)
         # (only the words this reply answered are used up: somebody who spoke while it streamed is the next one's)
         if output and self._heard is self._answers:
             self._heard = None
         self._answers = None
         if state == "drop" and output:
-            self._picture = None
-            return [], {"rms": None if heard is None else heard["rms"],
-                        "letters": 0 if heard is None else _letters(heard["text"]), "why": why}
+            self.drop_picture("dropped_" + str(why))
+            facts = {"rms": None if heard is None else heard["rms"],
+                     "letters": 0 if heard is None else _letters(heard["text"]), "why": why}
+            if cue is not None:
+                facts["cue"] = cue                   # (the line she recited / whose act she claimed: an id, no words)
+            return [], facts
         return self._with_picture(held), None

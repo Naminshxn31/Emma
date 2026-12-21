@@ -290,7 +290,10 @@ async def _log_effective_config() -> None:
     # limit that causes the problem.
     from pathlib import Path as _Path
 
-    cache = _Path(settings.slides_dir).expanduser() / "embeddings.npz"
+    from app.tools.retrieval import model_cache_path
+
+    # this model's file (a bge-m3 robot also has MiniLM's embeddings.npz beside its own)
+    cache = model_cache_path(_Path(settings.slides_dir).expanduser() / "embeddings.npz")
     if cache.exists():
         from app.tools.retrieval import choose_provider, embedding_signature
 
@@ -413,6 +416,29 @@ async def _warm_search() -> None:
 
 
 @app.on_event("startup")
+async def _warm_plan_pictures() -> None:
+    """Every floor's plan picture on this machine's own disk before a guest asks
+    (PLAN_PICTURE_CACHE, app/plan_copies.py) -- a first boot's downloads, then
+    nothing: a floor already kept is not fetched again here."""
+    if not settings.plan_picture_cache:
+        return
+    import asyncio
+
+    async def go() -> None:
+        log = logging.getLogger("condo_voice")
+        try:
+            await asyncio.sleep(60)          # the boot's own work first (Wi-Fi, model, sign-in)
+            from app.tools import units
+
+            log.info("floor plans: %d picture(s) kept on this machine",
+                     await asyncio.to_thread(units.warm_plan_pictures))
+        except Exception:
+            log.debug("floor plan warm-up skipped", exc_info=True)
+
+    asyncio.create_task(go())
+
+
+@app.on_event("startup")
 async def _watch_the_door() -> None:
     """Open the entrance camera, if this machine has one and wants it.
 
@@ -524,6 +550,21 @@ async def _stop_room_mirror() -> None:
     from app import mirror_server
 
     mirror_server.stop()
+
+
+@app.on_event("startup")
+async def _start_lobby_lights() -> None:
+    """The lobby's switches kept in touch, read-only (app/lobby_lights.py); nothing without LOBBY_LIGHTS."""
+    from app import lobby_lights
+
+    lobby_lights.start()
+
+
+@app.on_event("shutdown")
+async def _stop_lobby_lights() -> None:
+    from app import lobby_lights
+
+    lobby_lights.stop()
 
 
 #: The event staff page's listener (app/event_control_server.py).

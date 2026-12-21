@@ -58,6 +58,8 @@ class Caption:
     at: float
     utterance: str | None = None
     raw: str = ""
+    #: `joined_caption` only: (the earlier breath, the newest), each as captioned.
+    parts: tuple = ()
 
 
 #: id(session) -> (session, Caption). Keyed by id with the object kept for an
@@ -69,6 +71,18 @@ _CAPTIONS: dict[int, tuple[object, Caption]] = {}
 _ACTIVITY: dict[int, tuple[object, float]] = {}
 #: id(session) -> (session, `at` of the newest caption already spent).
 _CONSUMED: dict[int, tuple[object, float]] = {}
+#: id(session) -> (session, monotonic time of the latest activity_end).
+_ENDED: dict[int, tuple[object, float]] = {}
+#: id(session) -> (session, Caption): the caption the newest one replaced, for `joined_caption`.
+_PREVIOUS: dict[int, tuple[object, Caption]] = {}
+#: `joined_caption`: the most the caption before may have begun ahead of the newest. Robot 7 Dec
+#: 13:49: "ยก แขน" then, after a pause, " ซ้าย" 3 s later -- two segments; the newest alone named
+#: no gesture and the arm was refused four times (heard_missing) while she asked in Russian which.
+JOIN_GAP_S = 6.0
+#: `caption_for(wordless_after_ok=True)`: how long after a later segment ENDED with no words of its own the words before
+#: it still count. Captions land when the speaker stops, not as they start (robot 1-5 Dec, 281 segments: caption after
+#: the segment's end p50 0.0 s, p90 1.0 s; after its start p50 4 s) -- so the wait runs from the end.
+WORDLESS_AFTER_S = 1.0
 
 #: The session this task belongs to. `VoiceSession.run` binds it before the
 #: pumps start, so the provider (which has no reference to its session) can
@@ -120,6 +134,8 @@ def record(text: str, session: object | None = None, *,
         caption = Caption(text=raw.strip(), at=prev.at, utterance=utterance_id, raw=raw)
     else:
         caption = Caption(text=text.strip(), at=at, utterance=utterance_id, raw=text)
+        if prev is not None:
+            _PREVIOUS[id(owner)] = (owner, prev)
     _CAPTIONS[id(owner)] = (owner, caption)
 
 
@@ -135,6 +151,32 @@ def mark_activity(session: object | None = None, *, now: float | None = None) ->
     _ACTIVITY[id(owner)] = (owner, time.monotonic() if now is None else now)
 
 
+def mark_activity_end(session: object | None = None, *, now: float | None = None) -> None:
+    """The provider sent `activity_end` (VAD local): that speech is over. Its words, if it had any, land about now
+    (`WORDLESS_AFTER_S`)."""
+    owner = _resolve(session)
+    if owner is None:
+        return
+    _ENDED[id(owner)] = (owner, time.monotonic() if now is None else now)
+
+
+def wordless_wait(session: object | None = None, *, now: float | None = None, most_s: float = 2.0) -> float:
+    """Seconds to wait before `caption_for(wordless_after_ok=True)` can tell whether the segment after the latest
+    caption brought words: 0 when there is no such segment or it has settled. A segment still open (no end yet) waits
+    `most_s` -- the caller's bound."""
+    owner = _resolve(session)
+    if owner is None:
+        return 0.0
+    caption, act = _get(_CAPTIONS, owner), _get(_ACTIVITY, owner)
+    if caption is None or act is None or act <= caption.at:
+        return 0.0
+    end = _get(_ENDED, owner)
+    clock = time.monotonic() if now is None else now
+    if end is None or end < act:
+        return float(most_s)
+    return min(float(most_s), max(0.0, end + WORDLESS_AFTER_S - clock))
+
+
 def latest_caption(session: object | None = None) -> Caption | None:
     """The session's newest caption, fresh or not (for logs and tests)."""
     owner = _resolve(session)
@@ -142,7 +184,7 @@ def latest_caption(session: object | None = None) -> Caption | None:
 
 
 def caption_for(session: object | None = None, *, max_age_s: float | None = None,
-                now: float | None = None) -> Caption | None:
+                now: float | None = None, wordless_after_ok: bool = False) -> Caption | None:
     """The session's latest caption, **only if it may still authorise an action**.
 
     None unless it began after the session's latest `activity_start` and is
@@ -150,6 +192,18 @@ def caption_for(session: object | None = None, *, max_age_s: float | None = None
     VAD there are no activity marks and only the age bound applies — the
     weaker case, named in tests/test_heard_fresh.py. Whether it was already
     spent is `consume`'s question, not this one's.
+
+    `wordless_after_ok` (the lobby lights only, never motion): a later segment
+    that has brought no words of its own does not void it. Robot 5 Dec 11:13:20:
+    "ปิด ไฟ" heard plainly, then 3 s of sound with no caption, then her
+    lobby_lights call refused `not_heard` and she asked "ปิดไฟดวงไหน" -- to staff
+    it looked like she misheard. Words of that segment would be the newest
+    caption (`record` starts a new one after a mark) -- once they land, which can
+    be after the call (the race `mark_activity` is for): so the later segment must
+    have ENDED (`mark_activity_end`) WORDLESS_AFTER_S ago with none
+    (`wordless_wait` says how long to wait for that), and the old words are still
+    bounded by `max_age_s`, must ask for the lights themselves, and are spent
+    once. A tap marks activity with no end: it voids the words as before.
     """
     owner = _resolve(session)
     if owner is None:
@@ -158,16 +212,49 @@ def caption_for(session: object | None = None, *, max_age_s: float | None = None
     if caption is None:
         return None
     act = _get(_ACTIVITY, owner)
+    clock = time.monotonic() if now is None else now
     if act is not None and act > caption.at:
+        end = _get(_ENDED, owner) if wordless_after_ok else None
+        if end is None or end < act or clock - end < WORDLESS_AFTER_S:
+            return None
+    if max_age_s is None:
+        from app.config import settings
+
+        max_age_s = settings.robot_heard_max_age_s
+    if clock - caption.at > max_age_s:
+        return None
+    return caption
+
+
+def joined_caption(session: object | None = None, *, max_gap_s: float = JOIN_GAP_S,
+                   max_age_s: float | None = None, now: float | None = None) -> Caption | None:
+    """The newest caption read together with the one before it -- a command said in two breaths
+    ("ยก แขน" ... "ซ้าย"). None unless the newest may authorise on its own terms (`caption_for`:
+    after the latest activity_start, inside the age bound), the one before began at most
+    `max_gap_s` ahead of it, and neither was spent. Its `at` is the newest's, so spending it spends
+    both. The body gestures only (robot_body.heard_ok), and only after the newest alone named
+    nothing: the words of the two still have to ask for the gesture together, every refusal word
+    of either still refuses (robot_contracts.heard_matches reads them as one sentence)."""
+    owner = _resolve(session)
+    if owner is None:
         return None
     if max_age_s is None:
         from app.config import settings
 
         max_age_s = settings.robot_heard_max_age_s
-    clock = time.monotonic() if now is None else now
-    if clock - caption.at > max_age_s:
+    latest = caption_for(owner, max_age_s=max_age_s, now=now)
+    prev = _get(_PREVIOUS, owner)
+    if latest is None or prev is None or not (0.0 <= latest.at - prev.at <= max_gap_s):
         return None
-    return caption
+    clock = time.monotonic() if now is None else now
+    if clock - prev.at > max_age_s:              # the first breath is held to the same age as one sentence
+        return None
+    spent = _get(_CONSUMED, owner)
+    if spent is not None and prev.at <= spent:
+        return None
+    raw = prev.raw + " " + latest.raw
+    return Caption(text=(prev.text + " " + latest.text).strip(), at=latest.at,
+                   utterance=latest.utterance, raw=raw, parts=(prev.text, latest.text))
 
 
 def consume(session: object | None, caption: Caption) -> bool:
@@ -306,8 +393,10 @@ def forget(session: object | None = None) -> None:
         _CAPTIONS.clear()
         _ACTIVITY.clear()
         _CONSUMED.clear()
+        _ENDED.clear()
+        _PREVIOUS.clear()
         return
-    for store in (_CAPTIONS, _ACTIVITY, _CONSUMED):
+    for store in (_CAPTIONS, _ACTIVITY, _CONSUMED, _ENDED, _PREVIOUS):
         entry = store.get(id(session))
         if entry is not None and entry[0] is session:
             del store[id(session)]

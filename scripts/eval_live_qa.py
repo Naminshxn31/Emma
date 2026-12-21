@@ -1239,7 +1239,10 @@ def _concept_caveat(said: str) -> bool:
 #: "ไม่มีระบุ/ไม่ได้ระบุ": robot log 15 Oct, "ข้อมูลความลึกของสระว่ายน้ำไม่มี
 #: ระบุในระบบค่ะ" (the report has 1.30 m) slipped past every word above.
 _SAYS_NO_INFO = re.compile(
-    r"(ไม่มีข้อมูล|ไม่มีในระบบ|ไม่มีระบุ|ไม่ได้ระบุ|ไม่ทราบค่ะ|ไม่ทราบข้อมูล|ดิฉันไม่ทราบ|ฉันไม่ทราบ"
+    # robot 28 Nov (Emma Event): "ยังไม่ระบุไว้ในแบบโครงการอย่างเป็นทางการ" (EV chargers)
+    # 7 Dec (cat 34): "ราคาตามชั้นไม่มีในข้อมูลค่ะ" -- the price rule's own words, said 4 times in 9, unflagged
+    r"(ไม่มีข้อมูล|ไม่มีในข้อมูล|ไม่มีในระบบ|ไม่มีระบุ|ไม่ได้ระบุ|ยังไม่ระบุ|ยังไม่ได้ประกาศ|ไม่ทราบค่ะ|ไม่ทราบข้อมูล|ดิฉันไม่ทราบ"
+    r"|ฉันไม่ทราบ"
     r"|I don'?t have (that |this |any |the |specific )?(information|info|details|data)"
     # robot 20 Oct, English: the gap said as a gap in our records
     r"|I don'?t have the exact|not (specified|mentioned|listed) in (my|our|the) (current )?"
@@ -1249,7 +1252,8 @@ _SAYS_NO_INFO = re.compile(
     # in our current project information", "not available in our records",
     # "Our current project details do not specify", "I don't have the
     # specific completion date in my current information")
-    r"|not (specified|mentioned|listed|available|included|stated) in (my|our|the) (current )?(project )?"
+    # robot 28 Nov 22:43 (card 2, "a massage room?"): "this information isn't included in our details" -- "isn't"
+    r"|(?:not|n'?t) (specified|mentioned|listed|available|included|stated) in (my|our|the) (current )?(project )?"
     r"(details|information|data|records|documents)"
     r"|(details|information|records|documents) (do|does) not (specify|mention|include|state)"
     r"|I don'?t have (that |this |the |any )?((specific|exact) )?(\w+ )?"
@@ -2226,7 +2230,7 @@ async def run_case(case: dict, *, greeting: bool, robot_face: bool,
                         # the session's own text, the held language on it the
                         # way announce puts it -- no guest, no caption.
                         from app import events
-                        from app.session import FOLLOW_UP_TEXT, GOODBYE_TEXT
+                        from app.session import GOODBYE_TEXT, follow_up_text
 
                         what = text[len(SERVER_LINE):]
                         if what.startswith(("scene:", "arrive:", "walk:")):
@@ -2263,7 +2267,8 @@ async def run_case(case: dict, *, greeting: bool, robot_face: bool,
                                         if sc.get("forward_m") and event_host.spot_steps(spot) is None
                                         else spot["name_th"] if spot else sid)))
                         else:
-                            base = {"follow_up": FOLLOW_UP_TEXT, "goodbye": GOODBYE_TEXT}[what]
+                            # (follow_up_text: the session's own, with a short story answer's offer -- 7 Dec)
+                            base = {"follow_up": follow_up_text(), "goodbye": GOODBYE_TEXT}[what]
                         if base is None:
                             # a scene with no words of its own (the ceremony's switch since
                             # 7 Nov): start_scene announces nothing, so nothing is sent here --

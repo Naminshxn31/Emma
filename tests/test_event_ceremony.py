@@ -989,8 +989,9 @@ def test_the_tv_page_plays_it_over_the_face_and_its_socket_stays_one_way():
     body = PAGE[PAGE.index("function mirrorClipSay"):PAGE.index("function startMirrorAudio")]
     assert "mirrorClipSay" in body and "/event-clip-state" in body
     assert "ws.send" not in body and "sock.send" not in body
-    # fetched whole ahead of the cue, streamed only if the cue beat it
-    assert "r.blob()" in body and "file.blob) || cue.url" in body
+    # fetched whole ahead of the cue, streamed only if the cue beat it -- or the hall laptop's own copy (owner 27 Nov
+    # "เก็บวิดีโอไว้ในโน้ตบุ๊กจอใหญ่": tests/test_hall_films.py)
+    assert "r.blob()" in body and "(mine && mine.blob) || local || cue.url" in body
     # the handling stays in the mirror's own socket: the shared handler is untouched
     handler = PAGE[PAGE.index("function onMessage"):]
     handler = handler[:handler.index("function startMirror")]
@@ -1319,7 +1320,9 @@ def test_the_live_provider_drops_her_named_answer_and_the_window_lets_it_through
 # -- the mic
 
 @pytest.mark.parametrize("case", ["still", "moving", "live", "named_only", "ordinary"])
-def test_the_mic_is_deaf_unless_the_robot_moves_or_the_window_is_open(monkeypatch, case):
+def test_the_mic_is_deaf_unless_the_window_is_open(monkeypatch, case):
+    # ("moving" opened it until 25 Nov, for a spoken stop; the ceremony app's call honors none since the owner's
+    # "ไม่ฟังภาษาไทยกับคำว่าหยุด" -- app/robot_nav.py: the mic stays deaf while she walks or shakes hands)
     from tests.test_reply_stall import LOUD
 
     provider = _mic(monkeypatch, [True] * 6)
@@ -1337,7 +1340,7 @@ def test_the_mic_is_deaf_unless_the_robot_moves_or_the_window_is_open(monkeypatc
 
     asyncio.run(go())
     kinds = [k for k, _ in provider._session.sent]
-    if case == "still":
+    if case in ("still", "moving"):
         assert kinds == [], "something of the room went up"
     else:
         assert kinds[0] == "activity_start"
@@ -1382,13 +1385,15 @@ def test_without_the_local_gate_a_deaf_mic_sends_nothing(monkeypatch):
     assert provider._session.sent == [("audio", LOUD)]
 
 
-def test_her_silence_to_the_room_is_not_chased_and_a_stop_still_is(monkeypatch):
+def test_her_silence_to_the_room_is_not_chased_moving_or_not(monkeypatch):
+    # (25 Nov, owner "ไม่ฟังภาษาไทยกับคำว่าหยุด": no voice stop in the ceremony app's call -- a spoken stop is no
+    # longer owed an answer while she moves; staff's red stop and the E-stop are its stops)
     provider = _mic(monkeypatch, [])
     _cue_only()
     _still(monkeypatch)
     assert provider._ceremony_silence_is_right("เอ็มม่า แนะนำตัวหน่อยครับ") is True
     _still(monkeypatch, moving=True)
-    assert provider._ceremony_silence_is_right("เอ็มม่า หยุด") is False
+    assert provider._ceremony_silence_is_right("เอ็มม่า หยุด") is True
 
 
 def test_offline_the_mic_is_deaf_too(monkeypatch):
@@ -1414,8 +1419,11 @@ def test_offline_the_mic_is_deaf_too(monkeypatch):
     assert fed == [bytes(len(LOUD)), LOUD]
 
 
-@pytest.mark.parametrize("words, action", [("เอ็มม่า ห้องน้ำอยู่ไหนคะ", "silent"), ("หยุด", "stop")])
-def test_offline_answers_nothing_but_a_stop(monkeypatch, rows, words, action):
+@pytest.mark.parametrize("words, why", [("เอ็มม่า ห้องน้ำอยู่ไหนคะ", "cue_only"), ("หยุด", "voice_stop_ignored")])
+def test_offline_answers_nothing_but_a_stop(monkeypatch, rows, words, why):
+    """Nothing at all since 25 Nov: a heard stop used to be the one thing a cue-only ceremony let through offline
+    (`stop`); the owner's "ไม่ฟังภาษาไทยกับคำว่าหยุด" made it silent in the ceremony app's call too
+    (tests/test_ceremony_no_thai_no_voice_stop.py)."""
     import types as pytypes
 
     from app.providers import offline as module
@@ -1438,9 +1446,8 @@ def test_offline_answers_nothing_but_a_stop(monkeypatch, rows, words, action):
 
     _cue_only()
     asyncio.run(p._heard_segment((1, 0.0, 1.0, b"\x00\x00" * 1600), Engine))
-    assert performed == [action]
-    if action == "silent":
-        assert [r["why"] for r in rows if r["event"] == "offline_route"] == ["cue_only"]
+    assert performed == ["silent"]
+    assert [r["why"] for r in rows if r["event"] == "offline_route"] == [why]
 
 
 # -- the tools
@@ -1562,7 +1569,7 @@ def test_the_stall_chase_never_asks_the_host_back_while_the_robot_moves(monkeypa
     provider, rejoined = _provider(monkeypatch, [True, False])
     _cue_only()
     monkeypatch.setattr(focus, "_robot_moving", lambda: True)
-    assert event_host.cue_only_closed() and not event_host.mic_deaf()
+    assert event_host.cue_only_closed() and event_host.mic_deaf()   # (deaf while moving too since 25 Nov)
     _question(provider, "เอ็มม่า ยินดีต้อนรับครับ")
     stages = [r["stage"] for r in rows if r["event"] == "reply_stall"]
-    assert stages == ["nudge"] and rejoined == []          # the empty "your turn" only
+    assert stages == [] and rejoined == []                 # her silence is right: not even the empty "your turn"

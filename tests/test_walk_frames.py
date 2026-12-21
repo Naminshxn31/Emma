@@ -367,6 +367,40 @@ def test_motion_needs_the_base_to_keep_moving_and_ends_after_it_stays_still():
     assert m.pose is None and m.streak == 0
 
 
+def test_jitter_starts_a_run_of_motion_but_only_a_real_walk_travels():
+    """Review 27 Nov evening: the board's pose jitter at rest (3-4 cm, 3-4 deg between polls) starts a run of motion,
+    and WALK_QUIET dropped whole replies for 15 s after each -- 21 rows on 25-26 Nov, one 7 h after any walk. Her voice
+    is held only for a run that has gone somewhere (TRAVEL_M) or turned on the spot (TRAVEL_DEG)."""
+    tm, td = walk_frames.TRAVEL_M, walk_frames.TRAVEL_DEG
+    m, t = walk_frames.Motion(), 0.0
+    for i in range(30):                                   # jitter: 4 cm / 4 deg back and forth
+        m.update({"x": 1.0 + 0.04 * (i % 2), "y": 2.0, "yaw": math.radians(4.0) * (i % 2)}, t)
+        t += 1
+    assert m.active(t - 1) and not m.travelled(t - 1, tm, td)
+    m2, t = walk_frames.Motion(), 0.0                     # a walk: 0.3 m/s straight on
+    for i in range(4):
+        m2.update({"x": 1.0 + 0.3 * i, "y": 2.0, "yaw": 0.0}, t + i)
+    assert m2.travelled(t + 3, tm, td)
+    assert not m2.travelled(t + 3 + walk_frames.MOTION_STILL_S + 1, tm, td)   # ...and it ends with the run
+    m3 = walk_frames.Motion()                             # the survey's turn on the spot (20 deg a poll)
+    for i in range(4):
+        m3.update({"x": 1.0, "y": 2.0, "yaw": math.radians(20.0 * i)}, float(i))
+    assert m3.travelled(3.0, tm, td)
+
+
+def test_walk_quiet_asks_for_travel_not_mere_motion(monkeypatch):
+    from app import event_walk, robot_face_link as link, session as session_module
+
+    monkeypatch.setattr(event_walk, "walking", lambda: False)
+    monkeypatch.setattr(link, "nav_activity", lambda session=None: "idle")
+    monkeypatch.setattr(session_module, "_active", type("Call", (), {"profile": "condo"})())
+    monkeypatch.setattr(walk_frames, "base_moving", lambda: True)          # jitter: a run of motion...
+    monkeypatch.setattr(walk_frames, "base_travelling", lambda: False)     # ...that has gone nowhere
+    assert link.walk_quiet() is False
+    monkeypatch.setattr(walk_frames, "base_travelling", lambda: True)
+    assert link.walk_quiet() is True
+
+
 def test_a_walk_nobody_reports_is_recorded_from_the_base_moving(frames_dir, monkeypatch):
     monkeypatch.setattr(walk_frames, "POLL_S", 0.01)
     monkeypatch.setattr(walk_frames, "MOTION_POLL_S", 0.01)

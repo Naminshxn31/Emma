@@ -29,8 +29,10 @@ from tests.test_ceremony_follow import fol, real_lines  # noqa: F401 -- fixtures
 from tests.test_ceremony_follow import F1, F3, HOST_FILE, begin, hear, played
 from tests.test_event_order import call, calls, event, rows  # noqa: F401 -- fixtures
 
+# (30 Nov: s07_l07, the water-quality dashboard, out of the order and back to draft -- owner "บทนั้นบอกให้เอาออกแล้ว
+# หุ่นจะไม่มีเป็นอันขาด")
 ORDER = ["s02_l03", "s02_l09", "s03_l03", "s04_l03", "s04_l06", "s04_l09", "s04_l15", "s05_l03", "s05_l06", "s05_l11",
-         "s06_l03", "s06_l05", "s07_l02", "s07_l07", "s08_l06", "s08_l10", "s08_l14", "s09_l02"]
+         "s06_l03", "s06_l05", "s07_l02", "s08_l06", "s08_l10", "s08_l14", "s09_l02"]
 
 
 # ---- the name -----------------------------------------------------------------------------
@@ -103,6 +105,9 @@ def host_rows():
     ("Emma, how tall is the building?", "s06_l03"), ("You are so clever, Emma.", "s06_l05"),
     ("Emma, show us the film about the technology.", "s07_l02"), ("Emma, what are we looking at on this screen?", "s07_l07"),
     ("Emma, switch off the lights.", "s08_l06"), ("Emma, lights on please.", "s08_l10"), ("Emma, draw the curtains open.", "s08_l14"),
+    # (30 Nov evening: "close the curtain" was no line of the script -- in both shows of the day he asked it after the
+    # open pair and she answered she could not; owner "เพิ่มปิดม่านมาด้วย" -> s08_curtain_close)
+    ("Emma, close the curtain.", "s08_curtain_close"),
     ("Emma, we would like to watch the story film.", "s09_l02")])
 def test_other_words_same_question(host_rows, said, cue):
     res = call_.by_meaning(said, RULES_OF(host_rows))
@@ -111,7 +116,7 @@ def test_other_words_same_question(host_rows, said, cue):
 
 @pytest.mark.parametrize("said", [
     "Emma, how much is a unit?", "Emma, when will the project be completed?", "Emma, how many people are here tonight?",
-    "Emma, close the curtain.", "Emma, where is the toilet?", "Emma, what time is it?", "Emma, tell me a story.",
+    "Emma, where is the toilet?", "Emma, what time is it?", "Emma, tell me a story.",
     "Emma, can you sing a song?", "Emma, how do you do?", "Emma, where is the parking?", "Emma, do you remember my name?",
     "Emma, how many rooms are left?", "Thank you, Smart Emma.", "Emma, what is the weather like today?",
     "Emma, stop the video.", "Emma, how old are you?", "Emma, who is the developer?", "Emma, do you have a swimming pool at home?",
@@ -202,9 +207,11 @@ def named(real_lines, monkeypatch):                                             
     monkeypatch.setattr(follow, "_to_logo", lambda why: out.logos.append(why))
     monkeypatch.setattr(event_cues, "line_audible", lambda: False)
     monkeypatch.setitem(event_cues.STATE, "said_log", [])
-    marks = {event_order._key(1, i): {"state": "skipped"} for i in range(3)}
+    # scene 1 taken (its steps from the real order: 30 Nov the globe's step moved in before card 1 -- 4 steps, was 3)
+    first = len(event_order._scenes()[0]["steps"])
+    marks = {event_order._key(1, i): {"state": "skipped"} for i in range(first)}
     monkeypatch.setitem(event_order.STATE, "marks", marks)
-    monkeypatch.setitem(event_order.STATE, "last", (1, 2))
+    monkeypatch.setitem(event_order.STATE, "last", (1, first - 1))
     monkeypatch.setitem(event_order.STATE, "chain", None)
     where = {d["cue"]: (d["n"], d["i"]) for d in follow._all_host_cues()}
     out = SimpleNamespace(pressed=[], logos=[], now=1000.0, talking=False)
@@ -230,6 +237,13 @@ def named(real_lines, monkeypatch):                                             
         before = len(out.pressed)
         for text in parts:
             out.now += gap
+            # (`gap` seconds pass for what was played too -- a line just played is not asked again: ceremony_follow
+            # `_just_played`, 26 Nov)
+            for m in list(marks.values()):
+                if isinstance(m.get("at"), (int, float)) and m["at"]:
+                    m["at"] -= gap
+            for e in event_cues.STATE.get("said_log") or []:
+                e["at"] -= gap
             follow.STATE["utt"][out.now] = text
             follow.STATE["dropped"] = False
             follow._note_call(out.now, text, out.now + 0.5)
@@ -293,6 +307,7 @@ def test_what_he_told_the_guests_before_her_name_is_not_his_question(named):
 def test_a_question_said_in_three_pieces(named):
     assert named.said("Emma, one more thing", "I would like to know", "how many units in total", gap=4) == ["s04_l03"]
     assert named.said("Emma, where", "is our lovely", "project", gap=60 / 12) == ["s03_l03"]
+    named.marks[event_order._key(*named.where["s08_l06"])] = {"state": "done", "at": 0}   # (the lights went off: host.json `after`)
     named.talking = True
     assert named.said("Emma", "turn the lobby lights", gap=4) == []
     named.talking = False
@@ -413,8 +428,8 @@ def test_nothing_is_decided_while_his_voice_is_in_the_room(fol, monkeypatch):   
 
 def test_her_name_every_time_the_lights_the_curtains_and_her_own_questions_too(named):
     assert named.said("Emma, I am a customer looking for a room for my family. How would you help?") == ["s05_l03"]
-    assert named.said("I would like a room with a sea view.", gap=6) == []
-    assert named.said("Emma, I would like a room with a sea view.", gap=6) == ["s05_l06"]
+    # (owner 26 Nov ~02:20, "มิกิตอบแค่ ใช่ มันก็ได้แล้วไหม": his answer to HER question needs no name -- REPLY_TO_HER_S 20)
+    assert named.said("I would like a room with a sea view.", gap=6) == ["s05_l06"]
     assert named.said("Emma, yes please.", gap=20) == ["s05_l11"]
     for said, cue in (("turn off the lobby lights", "s08_l06"), ("turn the lobby lights back on", "s08_l10"),
                       ("open the lobby curtains", "s08_l14")):

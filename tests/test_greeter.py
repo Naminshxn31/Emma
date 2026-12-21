@@ -1181,7 +1181,8 @@ def test_the_report_sits_on_the_forwarding_path_not_before_the_hold():
     block = src.split('message.get("bytes")', 1)[1].split("continue\n", 2)
     assert "self._mic_report(data)" in src
     assert src.index("self._mic_report(data)") > src.index('turnlog.record("ears_open"')
-    assert src.index("self._mic_report(data)") < src.index("await self.provider.send_audio(data)")
+    # (the forwarding is `_send_mic` since 27 Nov: the provider's send, or the mic's own queue with MIC_SEND_QUEUE)
+    assert src.index("self._mic_report(data)") < src.index("await self._send_mic(data)")
 
 
 def test_a_handover_hands_the_standby_stream_to_the_call():

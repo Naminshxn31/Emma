@@ -1011,6 +1011,28 @@ Object.assign(scenarios, {
     out.wrong = { sent, prompts: opens(h) };
     return out;
   },
+  // ...and the other way (26 Nov, the cards page's button): Emma Event's page asks its app to open Emma Ceremony
+  async open_ceremony() {
+    const OPEN_UA = ROBOT.ua + ' EmmaArrayMic/1 EmmaOpenApp/1';
+    const EVENT = '?app=1&event=1&token=t';
+    const cases = [
+      ['opened', { search: EVENT, ua: OPEN_UA }, { accepted: true }],
+      ['old_event_apk', { search: EVENT, ua: OPEN_UA }, { accepted: false, reason: 'unknown_app' }],
+      ['old_apk', { search: EVENT, ua: ROBOT.ua + ' EmmaArrayMic/1' }, { accepted: true }],
+      ['ceremony_app', { search: '?app=1&ceremony=1&cam=1&token=t', ua: OPEN_UA }, { accepted: true }],
+      ['sales_app', { search: '?app=1&token=t', ua: OPEN_UA }, { accepted: true }],
+      ['mirror', { search: EVENT, ua: OPEN_UA, pathname: '/mirror' }, { accepted: true }],
+    ];
+    const out = {};
+    const opens = (h) => h.prompts.filter((p) => String(p).indexOf('emma-face:open') === 0);
+    for (const [name, opts, answer] of cases) {
+      const h = harness(Object.assign({ answers: (m) => (String(m).indexOf('emma-face:open') === 0 ? answer : undefined) }, opts));
+      const sent = [];
+      h.ctx.EmmaRobotBridge.openApp({ type: 'open_app', app: 'ceremony' }, (f) => { sent.push(f); return true; });
+      out[name] = { sent, prompts: opens(h) };
+    }
+    return out;
+  },
 });
 
 (async () => {

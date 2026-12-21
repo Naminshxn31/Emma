@@ -2,13 +2,13 @@
  "source_id": "story_catalog",
  "project_id": "embassy_world",
  "schema": 1,
- "approval_status": "draft",
- "approved_by": "",
- "approved_at": "",
- "effective_at": "",
+ "approval_status": "approved",
+ "approved_by": "pete",
+ "approved_at": "2026-11-28T17:51:08+07:00",
+ "effective_at": "2026-11-28T17:51:08+07:00",
  "disclosure_scope": "customer",
  "content_state": "preliminary_concept",
- "approved_sha256": "",
+ "approved_sha256": "c8cad90694cbc61d621c1476a513035458541ae5aebf408f52d0d1e14e1a3037",
  "stories": [
   {
    "id": "campus_buildings",
@@ -1679,26 +1679,22 @@
    ],
    "lines": [
     {
-     "th": "ที่นี่มีทั้งหมด 1,066 ยูนิตค่ะ",
-     "en": "We have 1,066 residences in total:",
+     "th": "ที่นี่มีทั้งหมด 900 กว่ายูนิตค่ะ",
+     "en": "We have over 900 residences in total:",
      "cue_th": [
-      "1,066",
-      "1066",
-      "หนึ่งพันหกสิบหก",
-      "พันหกสิบหก",
+      "900",
+      "เก้าร้อย",
       "ยูนิต"
      ],
      "cue_en": [
-      "1,066",
-      "1066",
-      "thousand",
-      "units",
-      "residences"
+      "900",
+      "nine hundred",
+      "residences",
+      "units"
      ],
      "cue_zh": [
-      "1066",
-      "1,066",
-      "一千零六十六",
+      "900",
+      "九百",
       "套"
      ]
     },
@@ -1761,9 +1757,9 @@
    "params": {
     "bg_asset": "campus_holo_f2054",
     "value": {
-     "to": 1066,
+     "to": 900,
      "dec": 0,
-     "unit_en": "UNITS"
+     "prefix_en": "OVER"
     },
     "label_en": "Residences in 6 buildings",
     "parts": [
@@ -1802,12 +1798,12 @@
     }
    ],
    "sources": [
-    "facts:โครงการ (ห้องชุดทั้งหมด 1,066 ยูนิต (Studio 117 · 1 ห้องนอน 801 · 2 ห้องนอน 148) · 6 อาคาร)",
-    "report:15_unit_stats.md line 23 (รวม 117 / 801 / 148 / 1,066)",
-    "report:01_overview.md line 42 (ห้ามใช้ 1,082 ของระบบขาย และไม่นับร้านค้า 6 ร้าน)",
+    "facts:โครงการ (ห้องชุดทั้งหมด 900 กว่ายูนิต (Studio 117 · 1 ห้องนอน 801 · 2 ห้องนอน 148) · 6 อาคาร)",
+    "report:15_unit_stats.md line 23 (117 / 801 / 148)",
+    "report:01_overview.md line 42 (ไม่นับห้อง C-723–C-732 ของระบบขาย และไม่นับร้านค้า 6 ร้าน)",
     "assets:ue Wave2/Build_f2054 (หน้าต่างที่ติดไฟทั้งโครงการ = บ้านทุกหลัง)"
    ],
-   "notes_th": "ลำดับบนจอ: (0) ฮอโลแกรมทั้งโครงการที่ไฟหน้าต่างติดทุกบาน (เฟรมเดียวกับตอนจบของ campus_buildings — cache ร่วม) ตัวเลข 1,066 นับขึ้น (ต้องมีจุลภาคพันตอนนับ) ป้าย 'Residences in 6 buildings' · (1)(2)(3) ส่วนย่อย Studio 117 → 1 Bedroom 801 → 2 Bedrooms 148 นับขึ้นทีละตัวตามเสียง · เปลี่ยนจากสเปก: ใส่ line ให้ parts เพื่อให้ตามเสียงทีละแบบ · ไม่พูด/ไม่ขึ้นสถานะขาย (ขายแล้ว/ว่าง) ไม่ขึ้นร้านค้า · ปุ่ม 'Room types' ต่อไปเรื่อง room_types ของทีม units"
+   "notes_th": "ลำดับบนจอ: (0) ฮอโลแกรมทั้งโครงการที่ไฟหน้าต่างติดทุกบาน (เฟรมเดียวกับตอนจบของ campus_buildings — cache ร่วม) ตัวเลข OVER 900 นับขึ้น (ต้องมีจุลภาคพันตอนนับ) ป้าย 'Residences in 6 buildings' · (1)(2)(3) ส่วนย่อย Studio 117 → 1 Bedroom 801 → 2 Bedrooms 148 นับขึ้นทีละตัวตามเสียง · เปลี่ยนจากสเปก: ใส่ line ให้ parts เพื่อให้ตามเสียงทีละแบบ · ไม่พูด/ไม่ขึ้นสถานะขาย (ขายแล้ว/ว่าง) ไม่ขึ้นร้านค้า · ปุ่ม 'Room types' ต่อไปเรื่อง room_types ของทีม units · 28 พ.ย. 2569 (คุณมิกิขอ เจ้าของอนุมัติในแชท \"อนุมัติเลยตามที่เขาคุยกันแก้ให้หมดเลย โมชั่นด้วยนะ\"): จำนวนรวมพูด \"900 กว่ายูนิต\" / \"over 900\" แทน 1,066 จอขึ้น OVER 900 ตามด้วยป้ายเดิม (นับขึ้นทีละสิบ ลงที่ 900; ไม่มีหน่วย UNITS เพราะ 'OVER 900 UNITS' ล้นบรรทัดบนจอหุ่น 1080 px แล้วทับรายการแบบห้อง — ดูภาพ 28 พ.ย.) · ตัวเลขแยกแบบ/แยกอาคารไม่ได้แตะ (รวมกันยังเป็น 1,066 — รอเจ้าของตัดสิน)"
   },
   {
    "id": "floor_heights",
@@ -2065,19 +2061,19 @@
    ],
    "lines": [
     {
-     "th": "ทั้ง 1,066 ยูนิตอยู่ใน 6 อาคารค่ะ",
-     "en": "Our 1,066 residences are in six buildings:",
+     "th": "ทั้ง 900 กว่ายูนิตอยู่ใน 6 อาคารค่ะ",
+     "en": "We have over 900 residences in six buildings:",
      "cue_th": [
-      "1,066",
+      "900",
       "6 อาคาร"
      ],
      "cue_en": [
-      "1,066",
+      "900",
       "six buildings"
      ],
      "cue_zh": [
-      "1066",
-      "1,066",
+      "900",
+      "九百",
       "六栋"
      ]
     },
@@ -2132,10 +2128,21 @@
    ],
    "params": {
     "bg_asset": "units_campus",
+    "shots": [
+     {
+      "asset": "n_ext_wings"
+     },
+     {
+      "asset": "n_ext_court_aerial"
+     },
+     {
+      "asset": "n_liv_garden"
+     }
+    ],
     "value": {
-     "to": 1066,
+     "to": 900,
      "dec": 0,
-     "unit_en": "UNITS"
+     "prefix_en": "OVER"
     },
     "label_en": "Residences by building",
     "parts": [
@@ -2190,9 +2197,9 @@
    ],
    "sources": [
     "report:19_faq.md (อาคารแต่ละหลังมีกี่ห้อง: A 146 · B 200 · C 176 · D 168 · E 184 · F 192)",
-    "facts:โครงการ (ห้องชุดทั้งหมด 1,066 ยูนิต)"
+    "facts:โครงการ (ห้องชุดทั้งหมด 900 กว่ายูนิต)"
    ],
-   "notes_th": "เจ้าของ 15 ต.ค. \"ทำ motion คำถามที่มีตัวเลข\" · นับห้องพักอาศัย (อาคาร A มีร้านค้าอีก 6 ยูนิต ไม่นับรวม) · ไม่พูดจำนวนที่ขาย/ว่าง"
+   "notes_th": "เจ้าของ 15 ต.ค. \"ทำ motion คำถามที่มีตัวเลข\" · นับห้องพักอาศัย (อาคาร A มีร้านค้าอีก 6 ยูนิต ไม่นับรวม) · ไม่พูดจำนวนที่ขาย/ว่าง · การตลาด 25 พ.ย. (รีวิว p4 \"มีภาพเซตใหม่แล้ว\"): ภาพจากชุด JPEG (3) สี่ภาพ เปลี่ยนทีละบรรทัด (shots — จอห้องเท่านั้น จอหุ่นยังภาพเดียว) ภาพไม่ได้บอกว่าเป็นอาคารไหน ห้ามใส่ป้ายอาคารให้ภาพ · 28 พ.ย. 2569 (คุณมิกิขอ เจ้าของอนุมัติในแชท \"อนุมัติเลยตามที่เขาคุยกันแก้ให้หมดเลย โมชั่นด้วยนะ\"): จำนวนรวมพูด \"900 กว่ายูนิต\" / \"over 900\" แทน 1,066 จอขึ้น OVER 900 ตามด้วยป้ายเดิม (นับขึ้นทีละสิบ ลงที่ 900; ไม่มีหน่วย UNITS เพราะ 'OVER 900 UNITS' ล้นบรรทัดบนจอหุ่น 1080 px แล้วทับรายการแบบห้อง — ดูภาพ 28 พ.ย.) · ตัวเลขแยกแบบ/แยกอาคารไม่ได้แตะ (รวมกันยังเป็น 1,066 — รอเจ้าของตัดสิน)"
   },
   {
    "id": "travel_bangkok",
@@ -4329,6 +4336,9 @@
     "shots": [
      {
       "asset": "n_aqua1"
+     },
+     {
+      "asset": "n_fac_b_aqua_to_mars"
      }
     ]
    },
@@ -5437,7 +5447,12 @@
       "Luxury that speaks for you"
      ],
      "line": 1
-    }
+    },
+    "shots": [
+     {
+      "asset": "n_fac_3_coworking2"
+     }
+    ]
    },
    "taps": [
     {
@@ -8901,7 +8916,7 @@
    ],
    "params": {
     "frames": [
-     "prj_dev_logo"
+     "n_prj_dev_logo"
     ],
     "frame_ms": 160,
     "final_asset": "n_prj_dev_awards",
@@ -8979,9 +8994,10 @@
     "report:02_developer.md#2.9 (คำตอบแนะนำข้อ 1–3)",
     "report:02_developer.md#2.10.2 (ไทม์ไลน์ผลงาน: The Vision, The Orient Resort & Spa, The Empire Tower)",
     "slides:intro-002 (Empire Group: 20+ years, 6,000+ homes delivered, 16 Successful Developments)",
-    "slides:intro-003 (Awards: ten plaques, 2011–2025)"
+    "slides:intro-003 (Awards: ten plaques, 2011–2025)",
+    "assets:marketing_1125/logo/empire_logo_black.png (the Empire Group logo, white on transparent, marketing 25 Nov review p0)"
    ],
-   "notes_th": "แม่แบบ assembly ใช้เป็น 'โลโก้ → ตัวเลข → ผนังรางวัล' ไม่มีโฮโลแกรม: เฟรมเดียวคือโลโก้หัวสิงโต แล้ว final_mode fade + rise_line 5 ให้ภาพรางวัลรอบรรทัดรางวัล (ไม่มี ground_y/roof_y = ไม่มีขีดชั้นหรือเส้นวัด) · ลำดับบนจอ: (0) โลโก้ Empire Group ขึ้นในกรอบ (ครอปจากสไลด์อนุมัติ intro-002 เฉพาะโลโก้ ตัวเลขบนสไลด์ไม่เอา เพราะจอนับเลขเอง) · (1) 20+ Years of experience นับขึ้นใต้ภาพ · (2) 6,000+ Homes delivered · (3) 16 Successful developments · (4) ชิปชื่อผลงานเดิมสามโครงการ (ทั้งสามมีป้ายรางวัลของตัวเองบนภาพถัดไป) · (5) ผนังรางวัลสิบใบจาก intro-003 ค่อยๆ ซ้อนแทนโลโก้ + ชิป Awards 2011–2025 · ตัวเลขใช้ตาม facts/เด็ค: 16 (ไม่ใช่ 14 ของคลิปเสียงหรือ 15 ของ CFO), 6,000+ 'ที่อยู่อาศัย/homes' (รายงาน 2.2 ห้ามเปลี่ยนเป็น '6,000 ห้องคอนโด' และไม่ใช้ 5,400 ยูนิตของ Sales Kit Embassy Life) · รางวัล: Emma พูดว่า 'ผลงานของเรา(กลุ่ม)ได้รับรางวัล' ไม่ใช่ 'Embassy World ได้รับรางวัล' (รายงาน 2.5 ข้อ 1–2) ป้าย 'Embassy' ปี 2025 บนภาพไม่ใช่โครงการนี้ เธอไม่อ่านป้ายทีละใบ (Highly Commended ปี 2015 ไม่ใช่ผู้ชนะ — จึงไม่ไล่ชื่อรางวัล) · ไม่ใช้: รูปผู้บริหาร (2.10 มีรูป CEO/COO/GM/CFO — ห้ามคนเป็นตัวหลัก), เส้นขอบฟ้าอาคารใต้สไลด์ intro-002 (รายงาน 2.1: ไม่ได้ติดชื่อ ห้ามบอกว่าเป็น 16 โครงการของกลุ่ม), ภาพจาก web/2.about us (มีคน) · ไม่พูด: กำหนดเสร็จของทุกโครงการ (Embassy One/Life/World มีวันที่ในระบบขาย — ห้าม), 'ขายหมดทุกโครงการ/ส่งมอบก่อนกำหนด' (คำเซลส์ ไม่มีหลักฐาน รายงาน 2.8 ข้อ 9), ชื่อผู้บริหาร, นิติบุคคลผู้ขาย/ที่อยู่บริษัท (ที่อยู่ไม่ใช่ที่ตั้งโครงการ), ความสัมพันธ์ทางกฎหมายของนิติบุคคล · ข้อให้เจ้าของตัดสิน: ภาพผนังรางวัลมีชื่อ 'Embassy' บนป้ายปี 2025 (รายงาน 2.8 ข้อ 6 ไม่รู้ว่าเป็นโครงการใด) ถ้ากลัวลูกค้าเข้าใจผิดให้ครอปเหลือแถวล่าง หรือเปลี่ยนเป็นภาพอื่น"
+   "notes_th": "แม่แบบ assembly ใช้เป็น 'โลโก้ → ตัวเลข → ผนังรางวัล' ไม่มีโฮโลแกรม: เฟรมเดียวคือโลโก้หัวสิงโต แล้ว final_mode fade + rise_line 5 ให้ภาพรางวัลรอบรรทัดรางวัล (ไม่มี ground_y/roof_y = ไม่มีขีดชั้นหรือเส้นวัด) · ลำดับบนจอ: (0) โลโก้ Empire Group ขึ้นในกรอบ (ครอปจากสไลด์อนุมัติ intro-002 เฉพาะโลโก้ ตัวเลขบนสไลด์ไม่เอา เพราะจอนับเลขเอง) · (1) 20+ Years of experience นับขึ้นใต้ภาพ · (2) 6,000+ Homes delivered · (3) 16 Successful developments · (4) ชิปชื่อผลงานเดิมสามโครงการ (ทั้งสามมีป้ายรางวัลของตัวเองบนภาพถัดไป) · (5) ผนังรางวัลสิบใบจาก intro-003 ค่อยๆ ซ้อนแทนโลโก้ + ชิป Awards 2011–2025 · ตัวเลขใช้ตาม facts/เด็ค: 16 (ไม่ใช่ 14 ของคลิปเสียงหรือ 15 ของ CFO), 6,000+ 'ที่อยู่อาศัย/homes' (รายงาน 2.2 ห้ามเปลี่ยนเป็น '6,000 ห้องคอนโด' และไม่ใช้ 5,400 ยูนิตของ Sales Kit Embassy Life) · รางวัล: Emma พูดว่า 'ผลงานของเรา(กลุ่ม)ได้รับรางวัล' ไม่ใช่ 'Embassy World ได้รับรางวัล' (รายงาน 2.5 ข้อ 1–2) ป้าย 'Embassy' ปี 2025 บนภาพไม่ใช่โครงการนี้ เธอไม่อ่านป้ายทีละใบ (Highly Commended ปี 2015 ไม่ใช่ผู้ชนะ — จึงไม่ไล่ชื่อรางวัล) · ไม่ใช้: รูปผู้บริหาร (2.10 มีรูป CEO/COO/GM/CFO — ห้ามคนเป็นตัวหลัก), เส้นขอบฟ้าอาคารใต้สไลด์ intro-002 (รายงาน 2.1: ไม่ได้ติดชื่อ ห้ามบอกว่าเป็น 16 โครงการของกลุ่ม), ภาพจาก web/2.about us (มีคน) · ไม่พูด: กำหนดเสร็จของทุกโครงการ (Embassy One/Life/World มีวันที่ในระบบขาย — ห้าม), 'ขายหมดทุกโครงการ/ส่งมอบก่อนกำหนด' (คำเซลส์ ไม่มีหลักฐาน รายงาน 2.8 ข้อ 9), ชื่อผู้บริหาร, นิติบุคคลผู้ขาย/ที่อยู่บริษัท (ที่อยู่ไม่ใช่ที่ตั้งโครงการ), ความสัมพันธ์ทางกฎหมายของนิติบุคคล · ข้อให้เจ้าของตัดสิน: ภาพผนังรางวัลมีชื่อ 'Embassy' บนป้ายปี 2025 (รายงาน 2.8 ข้อ 6 ไม่รู้ว่าเป็นโครงการใด) ถ้ากลัวลูกค้าเข้าใจผิดให้ครอปเหลือแถวล่าง หรือเปลี่ยนเป็นภาพอื่น · 25 พ.ย. (รีวิวการตลาด p0/p1): โลโก้เป็นไฟล์ของการตลาดเอง ขาวบนพื้นใส (n_prj_dev_logo) แทนครอปจาก intro-002 ที่เป็นกล่องขาวบนจอมืด — pad ให้เป็นสัดส่วนเดียวกับภาพรางวัล หน้าหุ่นจะได้ไม่ตัดหัวสิงโตตอนเฟรมแรก · ภาพรางวัลตัดใหม่ทั้งความกว้างสไลด์ (n_prj_dev_awards) ป้ายครบสิบใบพร้อมปี จอห้องแสดงทั้งภาพเต็มความกว้าง ไม่ซูม ไม่ครอป ('ไม่เต็มจอ ปรับเป็นแบบเต็มจอ อย่าครอปภาพ')"
   },
   {
    "id": "project_concept",
@@ -9595,24 +9611,28 @@
      {
       "label_en": "Miki Haim",
       "asset": "n_exec_ceo",
+      "wide_asset": "n_exec_ceo_seated",
       "note_en": "Chief Executive Officer",
       "line": 0
      },
      {
       "label_en": "Pudthachad Sucharitakul",
       "asset": "n_exec_coo",
+      "wide_asset": "n_exec_coo_seated",
       "note_en": "Chief Operating Officer",
       "line": 1
      },
      {
       "label_en": "Dor Haim",
       "asset": "n_exec_cfo",
+      "wide_asset": "n_exec_cfo_seated",
       "note_en": "Chief Financial Officer",
       "line": 2
      },
      {
       "label_en": "Moran S. Haim",
       "asset": "n_exec_gm",
+      "wide_asset": "n_exec_gm_seated",
       "note_en": "General Manager",
       "line": 3
      }
@@ -9637,7 +9657,8 @@
    ],
    "sources": [
     "report:02_developer.md#2.10.1 ทีมผู้บริหาร (CEO Miki Haim · COO Pudthachad Sucharitakul (พุทธชาด สุจริตกุล) · GM Moran S. Haim · CFO Dor Haim)",
-    "assets:saleskit/embassy_life_sales_kit_2.0.pdf p.1–2"
+    "assets:saleskit/embassy_life_sales_kit_2.0.pdf p.1–2",
+    "assets:marketing_1125/exec/exec_page.png (the seated portraits marketing sent 25 Nov, review p3: robot face head-and-shoulders n_exec_*, event screen seated n_exec_*_seated)"
    ],
    "notes_th": "เจ้าของ 15 ต.ค.: \"เปิดเผยชื่อได้\" และ \"ขอ motion\" ให้คำถามภาพผู้บริหาร — สั่งทับ FAQ 19 ของรายงาน (\"แชทบอทไม่เปิดเผยชื่อ ... ผู้บริหาร\") และข้อห้ามภาพคนเฉพาะภาพผู้บริหารชุดนี้ · ข้อมูลระดับกลุ่มจาก Sales Kit Embassy Life 2.0 (รายงาน 2.10) · ชื่อพนักงานขาย/ลูกค้ายังไม่เปิดเผยเหมือนเดิม · ลำดับ CEO → COO → CFO → GM (เจ้าของ 16 ต.ค. ถามว่าให้ CFO มาก่อน GM ไหม — ตำแหน่ง C-level ก่อนผู้จัดการทั่วไปตามธรรมเนียม ลำดับเดิมมาจากหน้า Sales Kit ไม่ใช่ลำดับตำแหน่ง)"
   },
@@ -9766,7 +9787,328 @@
       "tap": false
      }
     ],
-    "end_hint_en": "16 projects since 2006 · Embassy World is next"
+    "end_hint_en": "16 projects since 2006 · Embassy World is next",
+    "skyline": {
+     "title_en": "16 projects",
+     "sub_en": "Since 2006 · Pattaya",
+     "line": 0,
+     "next": {
+      "label_en": "Embassy World",
+      "sub_en": "Next",
+      "line": 4,
+      "cue_en": [
+       "Embassy World"
+      ],
+      "x": 1252.0,
+      "y": 340.0,
+      "x1": 1222.0,
+      "y1": 340.0,
+      "x2": 1282.0,
+      "y2": 462.0,
+      "at": 0.642
+     },
+     "x1": 80.0,
+     "x2": 1300.0,
+     "y2": 462.0,
+     "at": [
+      0.098,
+      0.162,
+      0.41,
+      0.054,
+      0.104
+     ],
+     "order_bottom_up": [
+      0,
+      3,
+      1,
+      4,
+      2,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      12,
+      11,
+      14,
+      13,
+      15
+     ],
+     "projects": [
+      {
+       "label_en": "Hyde Park I",
+       "sub_en": "2006 – 2008",
+       "asset": "n_dev_sky_hyde_park_1",
+       "line": 1,
+       "cue_en": [
+        "Hyde Park I"
+       ],
+       "side": "below",
+       "x": 123.8,
+       "y": 462.0,
+       "x1": 87.8,
+       "y1": 414.4,
+       "x2": 167.3,
+       "y2": 462.0,
+       "at": 0.162
+      },
+      {
+       "label_en": "Hyde Park II",
+       "sub_en": "2006 – 2008",
+       "asset": "n_dev_sky_hyde_park_2",
+       "line": 1,
+       "cue_en": [
+        "and II",
+        "Hyde Park II"
+       ],
+       "side": "below",
+       "x": 222.6,
+       "y": 462.0,
+       "x1": 190.1,
+       "y1": 419.8,
+       "x2": 266.5,
+       "y2": 462.0,
+       "at": 0.284
+      },
+      {
+       "label_en": "Sunset Boulevard I",
+       "sub_en": "2006 – 2008",
+       "asset": "n_dev_sky_sunset_boulevard_1",
+       "line": 1,
+       "cue_en": [
+        "Sunset Boulevard I"
+       ],
+       "side": "below",
+       "x": 357.9,
+       "y": 462.0,
+       "x1": 324.1,
+       "y1": 410.8,
+       "x2": 387.1,
+       "y2": 462.0,
+       "at": 0.351
+      },
+      {
+       "label_en": "Pattaya Heights",
+       "sub_en": "2007 – 2008",
+       "asset": "n_dev_sky_pattaya_heights",
+       "line": 1,
+       "cue_en": [
+        "Pattaya Heights"
+       ],
+       "side": "above",
+       "x": 171.2,
+       "y": 405.6,
+       "x1": 136.0,
+       "y1": 405.1,
+       "x2": 208.6,
+       "y2": 462.0,
+       "at": 0.568
+      },
+      {
+       "label_en": "Park Lane Jomtien",
+       "sub_en": "2009 – 2010",
+       "asset": "n_dev_sky_park_lane_jomtien",
+       "line": 1,
+       "cue_en": [
+        "Park Lane"
+       ],
+       "side": "above",
+       "x": 290.3,
+       "y": 441.1,
+       "x1": 241.4,
+       "y1": 416.8,
+       "x2": 347.9,
+       "y2": 462.0,
+       "at": 0.797
+      },
+      {
+       "label_en": "Sunset Boulevard II",
+       "sub_en": "2010 – 2013",
+       "asset": "n_dev_sky_sunset_boulevard_2",
+       "line": 2,
+       "cue_en": [
+        "Sunset Boulevard II"
+       ],
+       "side": "above",
+       "x": 413.3,
+       "y": 413.1,
+       "x1": 387.1,
+       "y1": 410.8,
+       "x2": 440.0,
+       "y2": 462.0,
+       "at": 0.066
+      },
+      {
+       "label_en": "View",
+       "sub_en": "2010 – 2014",
+       "asset": "n_dev_sky_view",
+       "line": 2,
+       "cue_en": [
+        "View"
+       ],
+       "side": "below",
+       "x": 460.5,
+       "y": 462.0,
+       "x1": 417.3,
+       "y1": 344.9,
+       "x2": 507.6,
+       "y2": 462.0,
+       "at": 0.344
+      },
+      {
+       "label_en": "Paradise Park",
+       "sub_en": "2010 – 2013",
+       "asset": "n_dev_sky_paradise_park",
+       "line": 2,
+       "cue_en": [
+        "Paradise Park"
+       ],
+       "side": "above",
+       "x": 519.2,
+       "y": 404.1,
+       "x1": 469.9,
+       "y1": 402.7,
+       "x2": 577.0,
+       "y2": 462.0,
+       "at": 0.41
+      },
+      {
+       "label_en": "Art on the Hill",
+       "sub_en": "2011 – 2014",
+       "asset": "n_dev_sky_art_on_the_hill",
+       "line": 2,
+       "cue_en": [
+        "Art on the Hill"
+       ],
+       "side": "below",
+       "x": 576.8,
+       "y": 462.0,
+       "x1": 535.1,
+       "y1": 390.5,
+       "x2": 631.2,
+       "y2": 462.0,
+       "at": 0.607
+      },
+      {
+       "label_en": "The Vision",
+       "sub_en": "2012 – 2015",
+       "asset": "n_dev_sky_the_vision",
+       "line": 2,
+       "cue_en": [
+        "Vision"
+       ],
+       "side": "above",
+       "x": 630.8,
+       "y": 331.7,
+       "x1": 607.2,
+       "y1": 326.6,
+       "x2": 773.1,
+       "y2": 462.0,
+       "at": 0.902
+      },
+      {
+       "label_en": "Amazon Residence",
+       "sub_en": "2013 – 2017",
+       "asset": "n_dev_sky_amazon_residence",
+       "line": 3,
+       "cue_en": [
+        "Amazon"
+       ],
+       "side": "below",
+       "x": 687.1,
+       "y": 462.0,
+       "x1": 653.9,
+       "y1": 396.7,
+       "x2": 734.5,
+       "y2": 462.0,
+       "at": 0.054
+      },
+      {
+       "label_en": "City Center Residence",
+       "sub_en": "2013 – 2017",
+       "asset": "n_dev_sky_city_center",
+       "line": 3,
+       "cue_en": [
+        "City Center"
+       ],
+       "side": "above",
+       "x": 779.1,
+       "y": 412.0,
+       "x1": 701.0,
+       "y1": 374.7,
+       "x2": 851.6,
+       "y2": 462.0,
+       "at": 0.257
+      },
+      {
+       "label_en": "The Orient Resort & Spa",
+       "sub_en": "2015 – 2018",
+       "asset": "n_dev_sky_the_orient",
+       "line": 3,
+       "cue_en": [
+        "Orient"
+       ],
+       "side": "below",
+       "x": 880.6,
+       "y": 462.0,
+       "x1": 851.3,
+       "y1": 401.6,
+       "x2": 946.5,
+       "y2": 462.0,
+       "at": 0.554
+      },
+      {
+       "label_en": "The Empire Tower",
+       "sub_en": "2019 – 2023",
+       "asset": "n_dev_sky_the_empire_tower",
+       "line": 3,
+       "cue_en": [
+        "Empire Tower"
+       ],
+       "side": "above",
+       "x": 951.0,
+       "y": 340.9,
+       "x1": 906.7,
+       "y1": 328.4,
+       "x2": 1013.7,
+       "y2": 462.0,
+       "at": 0.851
+      },
+      {
+       "label_en": "Embassy",
+       "asset": "n_dev_sky_embassy",
+       "line": 4,
+       "cue_en": [
+        "Embassy"
+       ],
+       "side": "below",
+       "x": 1035.7,
+       "y": 462.0,
+       "x1": 980.8,
+       "y1": 386.3,
+       "x2": 1114.4,
+       "y2": 462.0,
+       "at": 0.224
+      },
+      {
+       "label_en": "Embassy Life",
+       "asset": "n_dev_sky_embassy_life",
+       "line": 4,
+       "cue_en": [
+        "Embassy Life"
+       ],
+       "side": "above",
+       "x": 1137.0,
+       "y": 360.7,
+       "x1": 1064.1,
+       "y1": 356.7,
+       "x2": 1197.5,
+       "y2": 462.0,
+       "at": 0.373
+      }
+     ]
+    }
    },
    "taps": [
     {
@@ -9788,9 +10130,10 @@
     "report:02_developer.md#2.10.2 ผลงานและไทม์ไลน์โครงการ (16 โครงการ 2006–2027 จาก Embassy Life Sales Kit)",
     "report:19_faq.md (ขอดูรายชื่อโครงการเดิม ... — รายชื่อ 16 โครงการ)",
     "report:02_developer.md#2.10.2 (Embassy World เป็นโครงการถัดไปของกลุ่ม)",
-    "assets:saleskit/embassy_life_sales_kit_2.0.pdf p.3–4"
+    "assets:saleskit/embassy_life_sales_kit_2.0.pdf p.3–4",
+    "assets:marketing_1125/timeline/sales_kit.svg (marketing's Sales Kit timeline, 25 Nov review p2: the 16 buildings cut out one by one, scripts/cut_saleskit_skyline.py)"
    ],
-   "notes_th": "เจ้าของ 15 ต.ค. \"เช็คข้อมูลกับคำถามทั้งหมด อย่าให้หลุด\" — log หุ่น 12 ต.ค. \"ขอชื่อโครงการทั้ง 16 โครงการ\" ถูกส่งทีมขาย ทั้งที่รายงานมีรายชื่อ (ไม่มีคำค้นแบบไหนดึงขึ้นมาได้) · ภาพครอปใต้กล่องตัวเลขของ Sales Kit (5,400 ยูนิตขัดกับเด็ค 6,000+) · \"Embassy\" (2023–2027) พูดตามชื่อในไทม์ไลน์ · ทุกโครงการอยู่พัทยาตามคำตอบแนะนำของรายงาน"
+   "notes_th": "เจ้าของ 15 ต.ค. \"เช็คข้อมูลกับคำถามทั้งหมด อย่าให้หลุด\" — log หุ่น 12 ต.ค. \"ขอชื่อโครงการทั้ง 16 โครงการ\" ถูกส่งทีมขาย ทั้งที่รายงานมีรายชื่อ (ไม่มีคำค้นแบบไหนดึงขึ้นมาได้) · ภาพครอปใต้กล่องตัวเลขของ Sales Kit (5,400 ยูนิตขัดกับเด็ค 6,000+) · \"Embassy\" (2023–2027) พูดตามชื่อในไทม์ไลน์ · ทุกโครงการอยู่พัทยาตามคำตอบแนะนำของรายงาน · 25 พ.ย. (รีวิวการตลาด p2 \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"): จองานใช้ params.skyline — ตึก 16 หลังตัดจาก Sales Kit svg ทีละหลัง (n_dev_sky_*) วางตามตำแหน่งในไทม์ไลน์ของ kit ขึ้นทีละหลังตอนเธอเอ่ยชื่อ ชื่อ+ปีขึ้นบนเส้นนำ (ปีจากตารางรายงาน 2.10.2; Embassy กับ Embassy Life ไม่มีปีบนจอ: 2027 คือกำหนดเสร็จที่ระบบขายไม่ได้ใช้) จบที่เส้นขอบฟ้าทั้งเส้นกับแสงตรงที่ Embassy World 'Next' · กล่องตัวเลขของ kit ไม่เอา (5,400 ยูนิตขัด 6,000+, 430,000 ตร.ม. ไม่มีในข้อมูลอนุมัติ) · คนในภาพ: ตัดฐานตึก/inpaint ตามที่บอกใน recipe แต่ละตัว · หน้าหุ่นยังใช้ items สองภาพเดิม"
   },
   {
    "id": "views_collections",
@@ -11919,7 +12262,7 @@
    ],
    "sources": [
     "facts:แบบห้องและขนาด (1 ห้องนอน 33–35 ตร.ม.)",
-    "facts:โครงการ (1 ห้องนอน 801 of 1,066)",
+    "facts:โครงการ (1 ห้องนอน 801)",
     "report:14_units.md#14.1 line 19 (801 = 75%, the main type)",
     "report:14_units.md#14.1 line 25 (1 ห้องนอน + นั่งเล่น/ครัว)",
     "report:14_units.md#14.1 line 26 (ห้องน้ำ 1)",
@@ -13579,33 +13922,33 @@
   },
   "n_aqua1": {
    "file": "n_aqua1.webp",
-   "sha256": "21189ad6937923c67877594b5892ecae637a8f1afdaec9d496d88840fb04321d",
-   "bytes": 175534,
+   "sha256": "834163f838e7569de3af147eec6453f8b85ea5431d58e716fd70bc58a205d3cf",
+   "bytes": 179600,
    "w": 1920,
-   "h": 1070,
+   "h": 1080,
    "format": "webp",
-   "source": "final1118/aqua1.png",
+   "source": "marketing_1125/fac/basement.png",
    "crop": [
-    150,
-    0,
-    2250,
-    1170
+    1100,
+    200,
+    6000,
+    2956
    ],
    "alpha": false
   },
   "n_back_front": {
    "file": "n_back_front.webp",
-   "sha256": "24a285b10e46f0e9bd4cfab95195386a9eef8f2b739a5459113cbd380c6e5763",
-   "bytes": 270952,
+   "sha256": "875f05c2d746e7895f538664b3dbf83646fb6a7811cce241e3b2d8d23eff026d",
+   "bytes": 297506,
    "w": 1920,
    "h": 1080,
    "format": "webp",
-   "source": "final1118/entrance.png",
+   "source": "marketing_1125/ext/main_entrance_01.jpg",
    "crop": [
     0,
     0,
-    2560,
-    1440
+    7680,
+    4320
    ],
    "alpha": false
   },
@@ -13640,6 +13983,222 @@
     1536
    ],
    "alpha": false
+  },
+  "n_dev_sky_amazon_residence": {
+   "file": "n_dev_sky_amazon_residence.webp",
+   "sha256": "5031afa73b47e54a8612de1586006afd13235c8f7dcca24dce490899d9b3de3e",
+   "bytes": 50578,
+   "w": 437,
+   "h": 354,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/amazon_residence.png",
+   "crop": null,
+   "alpha": true
+  },
+  "n_dev_sky_art_on_the_hill": {
+   "file": "n_dev_sky_art_on_the_hill.webp",
+   "sha256": "35d0b7cddfe92a2bd2f6a5860c318ee1199af2090d0a44947d098fc42bd7460d",
+   "bytes": 45874,
+   "w": 532,
+   "h": 396,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/art_on_the_hill.png",
+   "crop": [
+    0,
+    0,
+    532,
+    396
+   ],
+   "alpha": true
+  },
+  "n_dev_sky_city_center": {
+   "file": "n_dev_sky_city_center.webp",
+   "sha256": "7347c181518e6ff1856c26a15ff1901289d01533f988e3bbd9ff4a57dc45d357",
+   "bytes": 73420,
+   "w": 759,
+   "h": 440,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/city_center.png",
+   "crop": null,
+   "alpha": true
+  },
+  "n_dev_sky_embassy": {
+   "file": "n_dev_sky_embassy.webp",
+   "sha256": "532ac11fc3b4dfea0d47ba3334eb31de74ea7c9ace119b370f4e7d638569f94d",
+   "bytes": 28958,
+   "w": 473,
+   "h": 268,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/embassy.png",
+   "crop": null,
+   "alpha": true
+  },
+  "n_dev_sky_embassy_life": {
+   "file": "n_dev_sky_embassy_life.webp",
+   "sha256": "1f703e8ec9e4a40704ce59771c4976cdd1f4a2eced93532e26322495465082d6",
+   "bytes": 165374,
+   "w": 973,
+   "h": 768,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/embassy_life.png",
+   "crop": null,
+   "alpha": true
+  },
+  "n_dev_sky_hyde_park_1": {
+   "file": "n_dev_sky_hyde_park_1.webp",
+   "sha256": "531f95d346a410ca23026febc92db07cd21f24a0eed7e51fd7563ebf7d710374",
+   "bytes": 28572,
+   "w": 404,
+   "h": 242,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/hyde_park_1.png",
+   "crop": [
+    0,
+    0,
+    404,
+    242
+   ],
+   "alpha": true
+  },
+  "n_dev_sky_hyde_park_2": {
+   "file": "n_dev_sky_hyde_park_2.webp",
+   "sha256": "93e8777bcce83c94823d6816072660d5ece3b234619dfc059412e077fbc299ad",
+   "bytes": 36510,
+   "w": 500,
+   "h": 276,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/hyde_park_2.png",
+   "crop": [
+    0,
+    0,
+    500,
+    276
+   ],
+   "alpha": true
+  },
+  "n_dev_sky_paradise_park": {
+   "file": "n_dev_sky_paradise_park.webp",
+   "sha256": "0f13685bb3d388185e00460a3a6ca1494ab29c87b10c3681486c83dd90c5b3b7",
+   "bytes": 117118,
+   "w": 819,
+   "h": 454,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/paradise_park.png",
+   "crop": null,
+   "alpha": true
+  },
+  "n_dev_sky_park_lane_jomtien": {
+   "file": "n_dev_sky_park_lane_jomtien.webp",
+   "sha256": "05ae550d23ff098733198a3b58ff3d651b3201dee03cef56a3149737607f1537",
+   "bytes": 38914,
+   "w": 560,
+   "h": 238,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/park_lane_jomtien.png",
+   "crop": [
+    0,
+    0,
+    560,
+    238
+   ],
+   "alpha": true
+  },
+  "n_dev_sky_pattaya_heights": {
+   "file": "n_dev_sky_pattaya_heights.webp",
+   "sha256": "e8e3aa1664e931566a2303968efe0de148be7f69b34e0d5f5cd497757523de8b",
+   "bytes": 57300,
+   "w": 462,
+   "h": 362,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/pattaya_heights.png",
+   "crop": null,
+   "alpha": true
+  },
+  "n_dev_sky_sunset_boulevard_1": {
+   "file": "n_dev_sky_sunset_boulevard_1.webp",
+   "sha256": "4b7f9096f66b25bfb8f010429552b9228298b78403d094f5787f282661f6420e",
+   "bytes": 20400,
+   "w": 330,
+   "h": 268,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/sunset_boulevard.png",
+   "crop": [
+    0,
+    0,
+    330,
+    268
+   ],
+   "alpha": true
+  },
+  "n_dev_sky_sunset_boulevard_2": {
+   "file": "n_dev_sky_sunset_boulevard_2.webp",
+   "sha256": "5d7a73da856450a42b6d979782d901130154d79b8f13f67e6b173112d6ba3572",
+   "bytes": 21168,
+   "w": 277,
+   "h": 268,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/sunset_boulevard.png",
+   "crop": [
+    330,
+    0,
+    607,
+    268
+   ],
+   "alpha": true
+  },
+  "n_dev_sky_the_empire_tower": {
+   "file": "n_dev_sky_the_empire_tower.webp",
+   "sha256": "a6b47894c3e226a9735197ab874aae3eca672925cdc254c273791799c9f6c620",
+   "bytes": 148470,
+   "w": 732,
+   "h": 914,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/the_empire_tower.png",
+   "crop": null,
+   "alpha": true
+  },
+  "n_dev_sky_the_orient": {
+   "file": "n_dev_sky_the_orient.webp",
+   "sha256": "732b3925bc804fe6627fcbd106b27eeda1d9d19b6ef6c364254bbc3be763916c",
+   "bytes": 53772,
+   "w": 528,
+   "h": 335,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/the_orient.png",
+   "crop": [
+    0,
+    0,
+    528,
+    335
+   ],
+   "alpha": true
+  },
+  "n_dev_sky_the_vision": {
+   "file": "n_dev_sky_the_vision.webp",
+   "sha256": "7450bc3b5579682c5e33818839ef6f8d7e8e2f8fd3645eb5c255db6e55343c12",
+   "bytes": 34214,
+   "w": 527,
+   "h": 430,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/the_vision.png",
+   "crop": null,
+   "alpha": true
+  },
+  "n_dev_sky_view": {
+   "file": "n_dev_sky_view.webp",
+   "sha256": "2133e2faeb18dee51fb949df65836d858bb959708f837b3f847ab2cd8acf30bf",
+   "bytes": 117192,
+   "w": 540,
+   "h": 700,
+   "format": "webp",
+   "source": "marketing_1125/timeline/skyline/view.png",
+   "crop": [
+    0,
+    0,
+    540,
+    700
+   ],
+   "alpha": true
   },
   "n_dev_timeline_early": {
    "file": "n_dev_timeline_early.webp",
@@ -13755,145 +14314,273 @@
   },
   "n_exec_ceo": {
    "file": "n_exec_ceo.webp",
-   "sha256": "38557341a28435623a790ab2f320252d989385d1d0ac87a1791da0bd09e443ec",
-   "bytes": 66520,
+   "sha256": "51a225dbdfdcb476bfdb8bc9700fe941ed8d33b58d74398462b091797899206b",
+   "bytes": 24404,
    "w": 900,
-   "h": 563,
+   "h": 720,
    "format": "webp",
-   "source": "saleskit/embassy_life_sales_kit_2.0.pdf",
+   "source": "marketing_1125/exec/exec_page.png",
    "crop": [
-    540,
-    495,
-    1920,
-    1359
+    288,
+    884,
+    1270,
+    1670
+   ],
+   "alpha": false
+  },
+  "n_exec_ceo_seated": {
+   "file": "n_exec_ceo_seated.webp",
+   "sha256": "71803514d878746407895247cf5493b6bb76f356bfa4904a57b361976b5a46dd",
+   "bytes": 40038,
+   "w": 860,
+   "h": 1506,
+   "format": "webp",
+   "source": "marketing_1125/exec/exec_page.png",
+   "crop": [
+    313,
+    871,
+    1244,
+    2501
    ],
    "alpha": false
   },
   "n_exec_cfo": {
    "file": "n_exec_cfo.webp",
-   "sha256": "702dee40581e1c7cd5587dd81690d571d68208a6f926c1de20af581003e34d07",
-   "bytes": 70808,
+   "sha256": "ee3976f99db42bf8b963f86276b821cc0b7a500754c267b1d59cfcfb6d3f6d78",
+   "bytes": 21076,
    "w": 900,
-   "h": 563,
+   "h": 720,
    "format": "webp",
-   "source": "saleskit/embassy_life_sales_kit_2.0.pdf",
+   "source": "marketing_1125/exec/exec_page.png",
    "crop": [
-    2490,
-    570,
-    3780,
-    1377
+    3324,
+    912,
+    4645,
+    1969
+   ],
+   "alpha": false
+  },
+  "n_exec_cfo_seated": {
+   "file": "n_exec_cfo_seated.webp",
+   "sha256": "95023df1961fcf037077e0acae6d8176d16994fe89d1be0fbc3e9745b1d94daf",
+   "bytes": 36660,
+   "w": 860,
+   "h": 1505,
+   "format": "webp",
+   "source": "marketing_1125/exec/exec_page.png",
+   "crop": [
+    3386,
+    895,
+    4639,
+    3088
    ],
    "alpha": false
   },
   "n_exec_coo": {
    "file": "n_exec_coo.webp",
-   "sha256": "c1a06637ba7867214ed46e2e1274bca77ca871fb5d1d0273356ecf04354f3629",
-   "bytes": 63932,
+   "sha256": "86571aeb94053fd79a89194982f7d4b0d13e53d443c954806b3ae1e723e65007",
+   "bytes": 15494,
    "w": 900,
-   "h": 561,
+   "h": 720,
    "format": "webp",
-   "source": "saleskit/embassy_life_sales_kit_2.0.pdf",
+   "source": "marketing_1125/exec/exec_page.png",
    "crop": [
-    2505,
-    1470,
-    3765,
-    2256
+    1635,
+    1807,
+    2887,
+    2809
+   ],
+   "alpha": false
+  },
+  "n_exec_coo_seated": {
+   "file": "n_exec_coo_seated.webp",
+   "sha256": "889bbf9230a04e804f7da1880e22f5beeaf428d58971a53116549961048bd933",
+   "bytes": 29600,
+   "w": 860,
+   "h": 1506,
+   "format": "webp",
+   "source": "marketing_1125/exec/exec_page.png",
+   "crop": [
+    1647,
+    1792,
+    2834,
+    3870
    ],
    "alpha": false
   },
   "n_exec_gm": {
    "file": "n_exec_gm.webp",
-   "sha256": "63ab29e60ab548534c5050b296eb6485685b772e4f9f407e00acd72283b9bab0",
-   "bytes": 71350,
+   "sha256": "e315d532d569a28bfa63abda9ffab4ca081d8a1113e54c9e9f706a02ad800998",
+   "bytes": 15480,
    "w": 900,
-   "h": 562,
+   "h": 720,
    "format": "webp",
-   "source": "saleskit/embassy_life_sales_kit_2.0.pdf",
+   "source": "marketing_1125/exec/exec_page.png",
    "crop": [
-    609,
-    1590,
-    1809,
-    2340
+    4803,
+    1847,
+    5953,
+    2767
+   ],
+   "alpha": false
+  },
+  "n_exec_gm_seated": {
+   "file": "n_exec_gm_seated.webp",
+   "sha256": "3157f31ff32a61326957d6104d00d54d60d66e37363cba61631bab9d7811613c",
+   "bytes": 28754,
+   "w": 860,
+   "h": 1505,
+   "format": "webp",
+   "source": "marketing_1125/exec/exec_page.png",
+   "crop": [
+    4833,
+    1832,
+    5923,
+    3739
+   ],
+   "alpha": false
+  },
+  "n_ext_court_aerial": {
+   "file": "n_ext_court_aerial.webp",
+   "sha256": "36beeeea548541c7380ac35b63c693138da36873a4af66bf8ab984f24b972ff3",
+   "bytes": 356792,
+   "w": 1920,
+   "h": 1080,
+   "format": "webp",
+   "source": "marketing_1125/ext/pool_courtyard_v7_op1.jpg",
+   "crop": [
+    0,
+    0,
+    7680,
+    4320
+   ],
+   "alpha": false
+  },
+  "n_ext_wings": {
+   "file": "n_ext_wings.webp",
+   "sha256": "41e7c620dd26e44bcea8fcc5ba972904e0841089dc0a3512cebcf07b97ae1018",
+   "bytes": 344554,
+   "w": 1920,
+   "h": 1080,
+   "format": "webp",
+   "source": "marketing_1125/ext/pool_courtyard_v5.jpg",
+   "crop": [
+    0,
+    0,
+    7680,
+    4320
    ],
    "alpha": false
   },
   "n_fac_3_common_sphere": {
    "file": "n_fac_3_common_sphere.webp",
-   "sha256": "889339b0d9a00dd7f5222459a1ba7449b6c221dd64163451cbc743b4e503d07a",
-   "bytes": 122242,
-   "w": 1920,
-   "h": 1079,
+   "sha256": "6a633efc49742964df701a2a6674562dca0f8203a960acbc5769edd196284a6c",
+   "bytes": 142250,
+   "w": 1672,
+   "h": 941,
    "format": "webp",
-   "source": "final1118/l3_10.png",
+   "source": "marketing_1125/fac/embassy_world_lounge_overlooking_sculpted_residences_2.png",
    "crop": [
-    195,
     0,
-    2205,
-    1130
+    0,
+    1672,
+    941
    ],
    "alpha": false
   },
   "n_fac_3_coworking": {
    "file": "n_fac_3_coworking.webp",
-   "sha256": "5a84d4a6f5ae5aae76a6e7aaae74ad4d0a26759a5582b77c6a19e584629ef987",
-   "bytes": 123416,
-   "w": 1920,
-   "h": 1079,
+   "sha256": "4b221b6cb5fed70c3d43844cacbcbce88cc14157220d29b4d613ce72625faef5",
+   "bytes": 167672,
+   "w": 1672,
+   "h": 941,
    "format": "webp",
-   "source": "final1118/l3_9.png",
+   "source": "marketing_1125/fac/luxury_lounge_overlooking_a_courtyard_pool_5.png",
    "crop": [
-    195,
     0,
-    2205,
-    1130
+    0,
+    1672,
+    941
+   ],
+   "alpha": false
+  },
+  "n_fac_3_coworking2": {
+   "file": "n_fac_3_coworking2.webp",
+   "sha256": "afb31523633e56c592fd5db5e832c02d30f189b1a557c6c00f4052f267a54e4b",
+   "bytes": 169236,
+   "w": 1672,
+   "h": 941,
+   "format": "webp",
+   "source": "marketing_1125/fac/luxury_lounge_overlooking_a_sculpted_courtyard_3.png",
+   "crop": [
+    0,
+    0,
+    1672,
+    941
    ],
    "alpha": false
   },
   "n_fac_3_sky_pool": {
    "file": "n_fac_3_sky_pool.webp",
-   "sha256": "cbf6c937c41b15032589fb9ee041dfcf679b877da259be5cfb575b7c2f5b35c3",
-   "bytes": 207084,
-   "w": 1920,
-   "h": 1079,
+   "sha256": "a3e203440ee0a327d7b1dd3b0cc27e9331e780acf3ae6d46fe6c50c9d7118edc",
+   "bytes": 153318,
+   "w": 1042,
+   "h": 586,
    "format": "webp",
-   "source": "final1118/l3_12.png",
+   "source": "marketing_1125/fac/sky_pool_courtyard_at_sunset_1.png",
    "crop": [
-    390,
-    0,
-    2400,
-    1130
+    630,
+    230,
+    1672,
+    816
    ],
    "alpha": false
   },
   "n_fac_3_social": {
    "file": "n_fac_3_social.webp",
-   "sha256": "2689e2a18db26193fdbd3c846d80ae15cfeac602b836ef1d817436c0aa55cf50",
-   "bytes": 168302,
+   "sha256": "e0d17d2c74035538f683a971d66cdd29b31389c34134479ae6efb5e14a6fc43d",
+   "bytes": 209982,
    "w": 1920,
-   "h": 1079,
+   "h": 1080,
    "format": "webp",
-   "source": "final1118/l3_11.png",
+   "source": "marketing_1125/fac/3rd_floor_6_.png",
    "crop": [
-    195,
     0,
-    2205,
-    1130
+    0,
+    6000,
+    3375
    ],
    "alpha": false
   },
   "n_fac_b_aqua_cinema": {
    "file": "n_fac_b_aqua_cinema.webp",
-   "sha256": "a3cd309ec360a6f345fff57a9a40c3be01a6859ccbcfec5e9992741d3851cea9",
-   "bytes": 127584,
-   "w": 1778,
-   "h": 1000,
+   "sha256": "7cdebdef4e1d9d5eec4d79270f4fba633b595bd4900a84399a4f6ca00bababb7",
+   "bytes": 123148,
+   "w": 1920,
+   "h": 1080,
    "format": "webp",
-   "source": "final1118/aqua2.jpg",
+   "source": "marketing_1125/fac/basement_1_.png",
    "crop": [
-    71,
+    1280,
+    360,
+    6000,
+    3015
+   ],
+   "alpha": false
+  },
+  "n_fac_b_aqua_to_mars": {
+   "file": "n_fac_b_aqua_to_mars.webp",
+   "sha256": "5745b5d249783890754a4daf33d3fd49041d56633856a9dd1d0a6a7c313d1c8e",
+   "bytes": 151190,
+   "w": 1920,
+   "h": 1080,
+   "format": "webp",
+   "source": "marketing_1125/fac/basement_5_.png",
+   "crop": [
     0,
-    1849,
-    1000
+    0,
+    6000,
+    3375
    ],
    "alpha": false
   },
@@ -13931,65 +14618,65 @@
   },
   "n_fac_b_ice_bath": {
    "file": "n_fac_b_ice_bath.webp",
-   "sha256": "4974c76b28621fcdb287f6bb90dd73df7d3c9b16370ed61802c321822b1c7549",
-   "bytes": 191788,
+   "sha256": "56be514195c55df646a2efbce32c2e2c496de55c3d5cae09fac044a9f385114c",
+   "bytes": 169010,
    "w": 1920,
-   "h": 1070,
+   "h": 1080,
    "format": "webp",
-   "source": "final1118/icebath.png",
+   "source": "marketing_1125/fac/basement_10_.png",
    "crop": [
-    150,
-    0,
-    2250,
-    1170
+    600,
+    675,
+    5400,
+    3375
    ],
    "alpha": false
   },
   "n_fac_b_journey_mars": {
    "file": "n_fac_b_journey_mars.webp",
-   "sha256": "708d800aa4594d13f54ad170293e01601f03c02371e9fbdb3d495e3987b87d0f",
-   "bytes": 255422,
+   "sha256": "25c97461638e2532dbe34e4564ebefccdd93b9df164012947c79ab3f6f4966ff",
+   "bytes": 212952,
    "w": 1920,
-   "h": 1070,
+   "h": 1080,
    "format": "webp",
-   "source": "final1118/mars.png",
+   "source": "marketing_1125/fac/basement_6_.png",
    "crop": [
-    150,
     0,
-    2250,
-    1170
+    0,
+    6000,
+    3375
    ],
    "alpha": false
   },
   "n_fac_b_salt_sauna": {
    "file": "n_fac_b_salt_sauna.webp",
-   "sha256": "4bdbd14530dbd7d7d8faaf0f774b5cfbd119f9ddfe7a1959477d4d8fc4e3bc27",
-   "bytes": 119432,
+   "sha256": "e0832fe6dc741a12a51b78dd7ae074742115faace7b73f09ddf06be94d067c11",
+   "bytes": 128452,
    "w": 1920,
-   "h": 1070,
+   "h": 1080,
    "format": "webp",
-   "source": "final1118/salt.png",
+   "source": "marketing_1125/fac/basement_8_.png",
    "crop": [
-    300,
-    0,
-    2400,
-    1170
+    1640,
+    395,
+    6000,
+    2847
    ],
    "alpha": false
   },
   "n_fac_b_swing_sauna": {
    "file": "n_fac_b_swing_sauna.webp",
-   "sha256": "8da470ea518ae669759dcadedcec0d5c5e14bbff0e375b0a93b2d74c660ab8ab",
-   "bytes": 135920,
+   "sha256": "813ee9b5260a87c8d514b827279d0da428af4c66fc8612c7eae59a6cb05eaa96",
+   "bytes": 129072,
    "w": 1920,
-   "h": 1070,
+   "h": 1080,
    "format": "webp",
-   "source": "final1118/swing.png",
+   "source": "marketing_1125/fac/basement_9_.png",
    "crop": [
-    270,
     0,
-    2370,
-    1170
+    0,
+    6000,
+    3375
    ],
    "alpha": false
   },
@@ -14107,12 +14794,12 @@
   },
   "n_lagoon_islands_aerial": {
    "file": "n_lagoon_islands_aerial.webp",
-   "sha256": "dd5698d7b2c43e71eda68c7c4801a578a0009357d49e56d4090f2c2dccc93083",
-   "bytes": 370786,
+   "sha256": "2157e75fa9315341225dc36841c3f140188c30defc3af9223a4da47e18612b1f",
+   "bytes": 389154,
    "w": 1920,
    "h": 1080,
    "format": "webp",
-   "source": "final1118/v2.jpg",
+   "source": "marketing_1125/ext/pool_courtyard_v2_op2.jpg",
    "crop": [
     0,
     0,
@@ -14123,12 +14810,12 @@
   },
   "n_liv_courtyard_top": {
    "file": "n_liv_courtyard_top.webp",
-   "sha256": "dd5698d7b2c43e71eda68c7c4801a578a0009357d49e56d4090f2c2dccc93083",
-   "bytes": 370786,
+   "sha256": "2157e75fa9315341225dc36841c3f140188c30defc3af9223a4da47e18612b1f",
+   "bytes": 389154,
    "w": 1920,
    "h": 1080,
    "format": "webp",
-   "source": "final1118/v2.jpg",
+   "source": "marketing_1125/ext/pool_courtyard_v2_op2.jpg",
    "crop": [
     0,
     0,
@@ -14139,15 +14826,15 @@
   },
   "n_liv_garden": {
    "file": "n_liv_garden.webp",
-   "sha256": "501bbf7601f64f4aab12804ed21156a8ef3a1c4b5c13a616abf969d0ae4465f2",
-   "bytes": 393594,
+   "sha256": "2e840f7c3dd980dc47584198b1fe71d7983a542bdfb98f32227f4c27eb7f3990",
+   "bytes": 425954,
    "w": 1920,
    "h": 1080,
    "format": "webp",
-   "source": "final1118/v4.jpg",
+   "source": "marketing_1125/ext/pool_courtyard_v4_op1.jpg",
    "crop": [
-    0,
-    0,
+    640,
+    360,
     7680,
     4320
    ],
@@ -14171,12 +14858,12 @@
   },
   "n_liv_lagoon_night": {
    "file": "n_liv_lagoon_night.webp",
-   "sha256": "ec7b930f9470d76a8050deb48dd49235f5a2806ff0fcce50185228c4bf7bac7e",
-   "bytes": 367002,
+   "sha256": "de607541a1446ba2f6c20ca68de9fda3740c6853592499c445fce67ad101edb6",
+   "bytes": 365238,
    "w": 1920,
    "h": 1080,
    "format": "webp",
-   "source": "final1118/v6.jpg",
+   "source": "marketing_1125/ext/pool_courtyard_v6_op1.jpg",
    "crop": [
     0,
     0,
@@ -14203,17 +14890,17 @@
   },
   "n_liv_park": {
    "file": "n_liv_park.webp",
-   "sha256": "811df4dea799aefba98c4897349a947eb72442196816ba7d0a835a63c34f658d",
-   "bytes": 297496,
+   "sha256": "6f8355c4f3bf241b61aa7cfca600db8360bba6636b067443564ae8a49f75cdc7",
+   "bytes": 296858,
    "w": 1920,
    "h": 1080,
    "format": "webp",
-   "source": "final1118/park.png",
+   "source": "marketing_1125/ext/public_park_01_op2.jpg",
    "crop": [
     0,
     0,
-    2560,
-    1440
+    7680,
+    4320
    ],
    "alpha": false
   },
@@ -14235,12 +14922,12 @@
   },
   "n_liv_trees": {
    "file": "n_liv_trees.webp",
-   "sha256": "65c5920a3ec77eea827e5a12cf2cedca686a3bc51d76c5952f2f352c679fe2f9",
-   "bytes": 335938,
+   "sha256": "8cda29fbd631b25fbbac2901123c002b0e3db7737610c5c34cc59261098bd276",
+   "bytes": 366300,
    "w": 1920,
    "h": 1080,
    "format": "webp",
-   "source": "final1118/v3.jpg",
+   "source": "marketing_1125/ext/pool_courtyard_v3.jpg",
    "crop": [
     0,
     400,
@@ -14267,35 +14954,51 @@
   },
   "n_mars2": {
    "file": "n_mars2.webp",
-   "sha256": "d7fbd16fdf89eb529df39384976f755b1623f4d6c77361b9c4a8e9438726ad5f",
-   "bytes": 111346,
+   "sha256": "ad0711b55b7e33a20d8265b1aa5ef52295336329e30bc10304aaf71c40e0fbad",
+   "bytes": 119138,
    "w": 1920,
-   "h": 1070,
+   "h": 1080,
    "format": "webp",
-   "source": "final1118/mars2.png",
+   "source": "marketing_1125/fac/basement_7_.png",
    "crop": [
-    150,
     0,
-    2250,
-    1170
+    0,
+    6000,
+    3375
    ],
    "alpha": false
   },
   "n_prj_dev_awards": {
    "file": "n_prj_dev_awards.webp",
-   "sha256": "f2835393114e57e81a4d3ee26f4283d79689790fb5586b6e03e966762ce801cc",
-   "bytes": 101254,
-   "w": 1540,
-   "h": 822,
+   "sha256": "51a4f4eaf6997137abbf681c5a144f9eed4ac9b0a714d54f462127f2b5151055",
+   "bytes": 107410,
+   "w": 1920,
+   "h": 920,
    "format": "webp",
    "source": "../../data/projects/embassy_world/presentations/slides/intro_003.jpg",
    "crop": [
-    190,
-    198,
-    1730,
-    1020
+    0,
+    160,
+    1920,
+    1080
    ],
    "alpha": false
+  },
+  "n_prj_dev_logo": {
+   "file": "n_prj_dev_logo.webp",
+   "sha256": "39443abb4403bf9ed6544aae4c9bf503c8548a3cbcdd808ae6abb2a8a3077960",
+   "bytes": 77848,
+   "w": 1600,
+   "h": 767,
+   "format": "webp",
+   "source": "marketing_1125/logo/empire_logo_black.png",
+   "crop": [
+    193,
+    34,
+    896,
+    1025
+   ],
+   "alpha": true
   },
   "n_rm_corridor": {
    "file": "n_rm_corridor.webp",
@@ -14439,22 +15142,6 @@
     198,
     1730,
     1020
-   ],
-   "alpha": false
-  },
-  "prj_dev_logo": {
-   "file": "prj_dev_logo.webp",
-   "sha256": "44e5f3e453e2f284bab518cc2d61126caca563a4c0dac3ec60f5f52e250bbe31",
-   "bytes": 11112,
-   "w": 531,
-   "h": 283,
-   "format": "webp",
-   "source": "../../data/projects/embassy_world/presentations/slides/intro_002.jpg",
-   "crop": [
-    695,
-    35,
-    1226,
-    318
    ],
    "alpha": false
   },
@@ -14855,12 +15542,12 @@
   },
   "units_campus": {
    "file": "units_campus.webp",
-   "sha256": "10c5d22f0d4a99ce085f8554c993b86a168ad8500c3363912345785becbece06",
-   "bytes": 354114,
+   "sha256": "51faadb7e25d4228640c2c48355b5450c51b1c9fd8438b52ff9a19a7e467ecce",
+   "bytes": 370956,
    "w": 1920,
    "h": 1080,
    "format": "webp",
-   "source": "final1118/v1.jpg",
+   "source": "marketing_1125/ext/pool_courtyard_v1_op2.jpg",
    "crop": [
     0,
     0,
@@ -14869,5 +15556,6 @@
    ],
    "alpha": false
   }
- }
+ },
+ "approval_note": "เจ้าของ 26 พ.ย. ~01:20: เซ็นเนื้อหาที่เหลือได้เลยนะ (ตอบยืนยันในแชท) · owner approved in chat 28 Nov: คุณมิกิขอจำนวนรวม 900 กว่ายูนิต (over 900) แทน 1,066 — แก้เฉพาะ unit_count, units_by_building (บรรทัดแรก + ตัวเลขบนจอ OVER 900) และหมายเหตุแหล่งของ unit_one_bedroom (บันทึกโดย Claude ตามคำสั่งเจ้าของ \"อนุมัติเลยตามที่เขาคุยกันแก้ให้หมดเลย โมชั่นด้วยนะ\")"
 }

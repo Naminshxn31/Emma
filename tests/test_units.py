@@ -252,7 +252,7 @@ LIVE_ROW = {
 def _live_on(monkeypatch, rows):
     calls = []
 
-    def fake_get(params):
+    def fake_get(params, **kw):          # (count=True: find_units' view answer)
         calls.append(params)
         return rows
 
@@ -400,7 +400,9 @@ def test_find_units_schema_tells_the_model_not_to_invent_filters():
     assert bedrooms["type"] == "integer" and bedrooms["minimum"] == 0
     assert "ห้ามอนุมานหรือเติม building/view เอง" in entry.description
     assert "ใส่เมื่อคำพูดลูกค้าระบุตึกเท่านั้น" in entry.parameters["properties"]["building"]["description"]
-    assert "ใส่เมื่อคำพูดลูกค้าระบุวิวเท่านั้น" in entry.parameters["properties"]["view_contains"]["description"]
+    # 29 Nov: a closed vocabulary instead of free text (the view filter tests below)
+    assert "view_contains" not in entry.parameters["properties"]
+    assert "ห้ามเดา" in entry.parameters["properties"]["view"]["description"]
 
 
 def test_compare_unit_types_result_leads_with_use_not_inventory_numbers(monkeypatch):
@@ -499,10 +501,13 @@ def test_a_capped_list_is_never_spoken_as_the_total(monkeypatch):
     assert "อาจมีมากกว่านี้" in full["instruction"]
 
     calls.clear()
-    monkeypatch.setattr(units, "_live_get", lambda p: [LIVE_ROW] * 3)
+    # three distinct rooms (three copies of one row are one room to the picker)
+    three = [_live_row("B-10%d" % i, 34.0, 3_000_000 + i) for i in range(3)]
+    monkeypatch.setattr(units, "_live_get", lambda p: list(three))
     few = units.find_units(max_price_thb=10_000_000)
     assert few["capped"] is False and few["total"] == 3
-    assert "ทั้งหมด 3 ห้องในงบ" in few["instruction"]
+    # every room, said in words: no number of rooms reaches the model (29 Nov)
+    assert "ทุกห้องในงบ" in few["instruction"] and "3 ห้อง" not in few["instruction"]
 
 
 def test_the_boot_banner_tells_the_truth_about_the_link(monkeypatch):
@@ -610,7 +615,7 @@ def test_a_full_page_stays_full_after_the_exclusions(monkeypatch):
     out = units.find_units(max_price_thb=10_000_000)
     assert len(calls) == 2, "a full page fetches the cheap end too"
     assert out["total"] is None and out["capped"] is True
-    assert "หลายสิบห้องในงบ" in out["instruction"] and "ทั้งหมด 43" not in out["instruction"]
+    assert "อาจมีมากกว่านี้" in out["instruction"] and "43" not in out["instruction"]
     assert not {u["room"] for u in out["units"]} & gone, "the excluded units still never show"
 
 
@@ -628,7 +633,8 @@ def test_a_short_budget_answer_reports_its_exact_total(monkeypatch):
 
     out = units.find_units(max_price_thb=10_000_000)
     assert out["total"] == 2
-    assert "ทั้งหมด 2 ห้องในงบ" in out["instruction"]
+    # the complete list is said complete -- in words, no count (29 Nov)
+    assert "ทุกห้องในงบ" in out["instruction"] and "2 ห้อง" not in out["instruction"]
 
 
 def test_no_budget_keeps_the_cheapest_first_default(monkeypatch):
@@ -756,7 +762,7 @@ def test_every_live_read_is_scoped_to_our_project(monkeypatch):
     dropping it — the floor-filter lesson, one level deeper)."""
     calls = []
 
-    def fake_get(params, table="units"):
+    def fake_get(params, table="units", **kw):
         calls.append((table, dict(params)))
         return []
 
@@ -772,6 +778,7 @@ def test_every_live_read_is_scoped_to_our_project(monkeypatch):
     units.show_unit("A1405")
     units.find_units()
     units.find_units(max_price_thb=5_000_000)
+    units.find_units(view="pool")
     units.show_plan(1)
     units.compare_unit_types()
     units.list_promotions()
@@ -940,3 +947,301 @@ def test_a_pool_access_label_carries_its_approved_meaning(monkeypatch):
     assert units.POOL_ACCESS_NOTE in units.show_unit_live("A101")["instruction"]
     assert units._pool_access_note("Pool Access") and units._pool_access_note("POOLACCESS")
     assert units._pool_access_note("POOLABC", "LAGOON", None) == ""
+
+
+# ============ the view filter (boss's list 29 Nov, item 6) ============
+#
+# "หากอยากได้ swimming pool view ตึกไหน ห้องไหนได้บ้าง". The free-text
+# view_contains matched nothing for its own example ("LAGOON" is a collection,
+# not a view) and the answer was the eight cheapest rooms of one building.
+# Labels below are the DB's own, read live on 29 Nov (our project).
+
+
+def _view_row(no, view, building, floor=2, option=None):
+    row = _live_row(no, 34.0, 3_100_000)
+    row.update({"view": view, "unit_option": option,
+                "floors": {"floor_number": floor, "buildings": {
+                    "code": building, "projects": {"slug": "embassy-world"}}}})
+    return row
+
+
+POOL_ROWS = [_view_row("D-302", "POOLDEF", "D", 3), _view_row("A-203", "POOLABC", "A"),
+             _view_row("A-204", "POOLABC", "A"), _view_row("A-206", "POOLABC", "A"),
+             _view_row("B-201", "POOLABC", "B"), _view_row("E-208", "POOLDEF", "E"),
+             _view_row("A-305", "POOLABC", "A", 3)]
+
+
+def test_the_view_filter_is_a_closed_vocabulary_of_the_dbs_own_labels(monkeypatch):
+    """The model picks a kind of view; the server owns the labels. Anything else
+    (sea, LAGOON, a code she read off a card) is refused before any read."""
+    from app.tools import registry
+
+    entry = registry.get("find_units")
+    assert entry.parameters["properties"]["view"]["enum"] == ["pool", "pool_access", "park"]
+    assert units._VIEWS == {"pool": ("POOLABC", "POOLDEF"), "pool_access": ("POOL ACCESS",),
+                            "park": ("PARK",)}
+    calls = _live_on(monkeypatch, POOL_ROWS)
+    for bad in ("sea", "LAGOON", "POOLABC"):
+        out = units.find_units(view=bad)
+        assert out["ok"] is False and out["error"] == "unknown view"
+        assert "ห้ามพูดว่าไม่มีข้อมูล" in out["instruction"]
+    assert calls == [], "a refused view never reaches the DB"
+
+
+def test_a_view_question_names_the_buildings_not_the_cheap_end_of_one(monkeypatch):
+    calls = _live_on(monkeypatch, POOL_ROWS)
+    out = units.find_units(view="pool")
+    p = calls[0]
+    assert p["view"] == 'in.("POOLABC","POOLDEF")'
+    assert p["status"] == "eq.available", "a view never widens past available"
+    assert p["order"] == "unit_no.asc" and p["limit"] == "1000"
+    assert out["ok"] is True and out["buildings"] == ["A", "B", "D", "E"]
+    # one room per building first, then the second of each
+    assert [u["room"] for u in out["units"]] == ["A-203", "B-201", "D-302", "E-208",
+                                                 "A-204", "A-206", "A-305"]
+    ins = out["instruction"]
+    assert "อาคาร A, B, D, E" in ins and "A-203 (อาคาร A ชั้น 2)" in ins
+    assert "ห้ามพูดจำนวนห้องที่เหลือ" in ins and "พบ" not in ins.split("ถ้าแนะนำ")[0]
+    assert out["total"] is None
+    # no price anywhere (UNITS_SHOW_PRICE off)
+    dumped = json.dumps(out, ensure_ascii=False)
+    assert "3100000" not in dumped and "price" not in json.dumps(out["units"])
+    assert units.POOL_ACCESS_NOTE not in ins
+
+
+def test_a_view_with_a_budget_keeps_the_budget_path(monkeypatch):
+    calls = _live_on(monkeypatch, POOL_ROWS[:2])
+    out = units.find_units(view="pool", max_price_thb=4_000_000)
+    assert calls[0]["order"] == "promo_price.desc" and calls[0]["limit"] == "48"
+    assert calls[0]["view"] == 'in.("POOLABC","POOLDEF")'
+    assert "buildings" not in out and "ทุกห้องในรายการอยู่ในงบที่ถาม" in out["instruction"]
+
+
+def test_no_view_answer_is_said_without_claiming_no_data(monkeypatch):
+    _live_on(monkeypatch, [])
+    out = units.find_units(view="park", building="c")
+    assert out["ok"] is True and out["units"] == [] and out["buildings"] == []
+    assert "ไม่พบห้อง" in out["instruction"] and "ห้ามพูดว่าไม่มีข้อมูล" in out["instruction"]
+
+
+def test_excluded_units_name_no_building_in_a_view_answer(monkeypatch):
+    """C-723..C-732 are in the sales system, not in the drawings: never shown,
+    and a building they alone would bring is not named either."""
+    rows = [_view_row("A-203", "POOLABC", "A"), _view_row("C-727", "POOLABC", "C", 7)]
+    monkeypatch.setattr(units, "_excluded_units", lambda: frozenset({"C-727"}))
+    _live_on(monkeypatch, [])
+    monkeypatch.setattr(units, "_live_get", lambda params, **kw: units._without_excluded(rows))
+    out = units.find_units(view="pool")
+    assert out["buildings"] == ["A"] and [u["room"] for u in out["units"]] == ["A-203"]
+    # ...and when the read did NOT drop it (a stand-in, another path), the view
+    # answer applies the exclusions itself before naming buildings
+    monkeypatch.setattr(units, "_live_get", lambda params, **kw: list(rows))
+    out = units.find_units(view="pool")
+    assert out["buildings"] == ["A"] and [u["room"] for u in out["units"]] == ["A-203"]
+
+
+def test_a_pool_access_room_in_a_list_carries_the_label_meaning(monkeypatch):
+    rows = [_view_row("B-105", "POOL ACCESS", "B", 1, option="POOL ACCESS")]
+    calls = _live_on(monkeypatch, rows)
+    out = units.find_units(view="pool_access")
+    assert calls[0]["view"] == 'in.("POOL ACCESS")'
+    assert out["instruction"].endswith(units.POOL_ACCESS_NOTE)
+    plain = _live_on(monkeypatch, [LIVE_ROW])
+    assert units.POOL_ACCESS_NOTE not in units.find_units()["instruction"]
+    assert plain
+
+
+# ---- review of the view filter, 29 Nov ----
+
+
+def _page(rows, server_total):
+    """A PostgREST page as _live_get(count=True) returns it."""
+    page = units._Page(list(rows), raw_len=len(rows))
+    page.server_total = server_total
+    return page
+
+
+def test_the_old_view_argument_is_mapped_or_refused_never_dropped(monkeypatch):
+    """The registry drops an argument the handler does not take with only a
+    warning: `find_units(view_contains="POOL")` (history, or invented) came
+    back ok with the cheapest rooms of the whole project, read as pool view."""
+    import asyncio
+
+    from app.tools import registry
+
+    calls = _live_on(monkeypatch, POOL_ROWS)
+    out = asyncio.run(registry.dispatch("find_units", {"view_contains": "POOL"}))
+    assert out["ok"] is True and calls[-1]["view"] == 'in.("POOLABC","POOLDEF")'
+    assert out["buildings"] == ["A", "B", "D", "E"]
+    for word, labels in (("PARK", 'in.("PARK")'), ("POOL ACCESS", 'in.("POOL ACCESS")'),
+                         ("pool_access", 'in.("POOL ACCESS")'), ("pool", 'in.("POOLABC","POOLDEF")')):
+        calls.clear()
+        units.find_units(view_contains=word)
+        assert calls[0]["view"] == labels, word
+    calls.clear()
+    for bad in ({"view_contains": "LAGOON"}, {"view_contains": "sea"}, {"view_contains": "POOLABC"},
+                {"view": "park", "view_contains": "POOL"}):
+        out = units.find_units(**bad)
+        assert out["ok"] is False and out["error"] == "unknown view", bad
+    assert calls == [], "an unmapped old view never reaches the DB unfiltered"
+    # still not offered to the model
+    assert "view_contains" not in registry.get("find_units").parameters["properties"]
+
+
+_COUNT = __import__("re").compile(r"\d[\d,]*\s*(?:ห้อง|ยูนิต|units?\b|rooms?\b)|ทั้งหมด\s*\d|พบ\s*\d")
+
+
+def test_no_number_of_rooms_reaches_the_model_on_any_path(monkeypatch):
+    """Owner 12 Oct: never how many are left. The budget path still said
+    "ทั้งหมด N ห้องในงบ", the plain one "พบ N ห้อง". Whether the list is every
+    room or a sample stays, in words; the numbers go to the screen only."""
+    from app.tools import registry
+
+    shapes = {
+        "plain_full": ([LIVE_ROW] * 8, {}),
+        "plain_short": ([LIVE_ROW] * 3, {}),
+        "budget_full": ([LIVE_ROW] * 48, {"max_price_thb": 9_000_000}),
+        "budget_short": ([LIVE_ROW] * 3, {"max_price_thb": 9_000_000}),
+        "view": (_page(POOL_ROWS, len(POOL_ROWS)), {"view": "pool"}),
+        "view_budget": (POOL_ROWS[:3], {"view": "pool", "max_price_thb": 9_000_000}),
+    }
+    for name, (rows, kwargs) in shapes.items():
+        _live_on(monkeypatch, rows)
+        out = units.find_units(**kwargs)
+        ins = out["instruction"]
+        assert not _COUNT.search(ins), (name, _COUNT.search(ins))
+        assert "ห้ามพูดจำนวนห้องที่เหลือหรือจำนวนห้องว่าง" in ins, name
+        seen = registry.model_view("find_units", out)
+        assert "total" not in seen and "count" not in seen, name
+        assert "total" in out and "count" in out, "the screen still gets them"
+    _live_on(monkeypatch, [LIVE_ROW] * 3)
+    assert "ทุกห้องตามเงื่อนไข" in units.find_units()["instruction"]
+    _live_on(monkeypatch, [LIVE_ROW] * 8)
+    assert "อาจมีมากกว่านี้" in units.find_units()["instruction"]
+
+
+def test_a_view_answer_says_every_room_only_when_it_is(monkeypatch):
+    few = POOL_ROWS[:3]
+    _live_on(monkeypatch, _page(few, 3))
+    out = units.find_units(view="pool")
+    assert "มีเท่าที่อยู่ในรายการ" in out["instruction"] and "ยังมีห้องอื่นอีก" not in out["instruction"]
+    assert "อาจมีอาคารอื่นอีก" not in out["instruction"] and out["capped"] is False
+    # every room read, more than the examples
+    many = [_view_row("A-%d" % (200 + i), "POOLABC", "A") for i in range(12)]
+    _live_on(monkeypatch, _page(many, 12))
+    out = units.find_units(view="pool")
+    assert "ยังมีห้องอื่นอีก" in out["instruction"] and "อาจมีอาคารอื่นอีก" not in out["instruction"]
+    assert out["capped"] is True and len(out["units"]) == 8
+
+
+def test_the_maybe_other_buildings_hedge_reads_the_servers_count(monkeypatch):
+    """Not `page >= 1000`: the server's max-rows decides how many come back. Its
+    Content-Range total says whether every matching room is in hand."""
+    rows = POOL_ROWS[:3]
+    for total, hedged in ((3, False), (500, True), (None, True)):
+        _live_on(monkeypatch, _page(rows, total))
+        out = units.find_units(view="pool")
+        assert ("อาจมีอาคารอื่นอีก" in out["instruction"]) is hedged, total
+
+
+def test_content_range_is_read_and_asked_for(monkeypatch):
+    import httpx
+
+    from app import inventory_auth
+
+    class Resp:
+        def __init__(self, cr):
+            self.headers = {"content-range": cr} if cr is not None else {}
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [dict(LIVE_ROW)]
+
+    for cr, total in (("0-999/1082", 1082), ("*/0", 0), ("0-2/*", None), (None, None)):
+        assert units._with_server_total([], Resp(cr)).server_total == total, cr
+    sent = []
+    monkeypatch.setattr(inventory_auth, "configured", lambda: False)
+    monkeypatch.setattr(settings, "inventory_url", "https://x.supabase.co")
+    monkeypatch.setattr(settings, "inventory_key", "k")
+    monkeypatch.setattr(httpx, "get", lambda url, params, headers, timeout: (
+        sent.append(headers), Resp("0-0/7"))[1])
+    rows = units._live_get({"select": "id"}, count=True)
+    assert sent[-1].get("Prefer") == "count=exact" and units._server_total(rows) == 7
+    units._live_get({"select": "id"})
+    assert "Prefer" not in sent[-1], "only the view answer asks for a count"
+
+
+def test_the_building_list_passes_the_checks_the_cards_pass(monkeypatch):
+    """Review 29 Nov: `buildings` was read off raw rows, past the status check
+    and the inventory policy the eight shown cards go through."""
+    many = [_view_row("A-%d" % (200 + i), "POOLABC", "A") for i in range(10)]
+    # the last A room by number: never among the eight examples, only in what
+    # the building list is read from
+    foreign = _view_row("A-999", "POOLABC", "A")
+    foreign["floors"]["buildings"]["projects"]["slug"] = "embassy-life"
+    sold = _view_row("A-998", "POOLABC", "A")
+    sold["status"] = "sold"
+    assert "A-999" not in [r["unit_no"] for r in units._spread_by_building(many + [foreign])]
+    for bad, error in ((foreign, "inventory policy blocked"), (sold, "inventory policy blocked")):
+        _live_on(monkeypatch, _page(many + [bad], 11))
+        out = units.find_units(view="pool")
+        assert out["ok"] is False and out["error"] == error, bad["unit_no"]
+        assert "buildings" not in out
+
+
+def test_the_view_description_keeps_the_guests_other_conditions():
+    """"ให้ใส่ view อย่างเดียว" could make the model drop a bedroom count or a
+    building the guest said in the same breath."""
+    from app.tools import registry
+
+    desc = registry.get("find_units").description
+    assert "view อย่างเดียว" not in desc
+    assert "คู่กับเงื่อนไขอื่นที่ลูกค้าพูดเองด้วย" in desc
+
+
+def test_the_desk_unit_list_shows_no_number_of_rooms():
+    """The stage card is read by whoever stands at it: "ห้องว่าง N ห้อง" was the
+    count the owner does not want said, on screen."""
+    from pathlib import Path
+
+    src = (Path(__file__).parent.parent / "client" / "index.html").read_text(encoding="utf-8")
+    fn = src[src.index("function showUnitList"):]
+    fn = fn[:fn.index("\nfunction ", 10)]
+    assert "r.total" not in fn and "r.count" not in fn
+    assert "'ห้องว่างตอนนี้'" in fn
+
+
+def test_the_view_filter_never_reads_as_the_project_having_no_sea_view():
+    """Robot 1 Dec: "วิวทะเล ไม่มีในตัวกรองนี้" was read as the project having none, and a buyer asking for a partial
+    sea view was told so twice. The approved view story says floors 7 and 8 see the sea."""
+    from app.tools import registry
+
+    view = registry.get("find_units").parameters["properties"]["view"]["description"]
+    assert "วิวทะเล ไม่มี" not in view
+    # a lookup, and its scope: some floors, some buildings -- never a yes for any room either (review 4 Dec)
+    assert "search_condo_info" in view and "ห้ามตอบจากความจำ" in view
+    assert "บางชั้นบางอาคาร" in view and "ห้ามบอกว่าทั้งโครงการไม่มี" in view
+
+
+def test_a_sea_view_asked_of_the_filter_is_sent_to_the_project_data_not_denied(monkeypatch):
+    monkeypatch.setattr(units, "live_configured", lambda: True)
+    out = units.find_units(view="sea")
+    text = out["instruction"]
+    assert out["ok"] is False and "วิวทะเล: โครงการมีห้องที่เห็นทะเลบางชั้นบางอาคาร ค้น search_condo_info ก่อน" in text
+    assert "ห้ามบอกว่าทั้งโครงการไม่มี" in text
+    assert "ห้ามบอกว่าห้อง ชั้น หรืออาคารที่ผลไม่ได้เอ่ยถึงเห็นทะเล" in text
+
+
+def test_a_budget_is_baht_in_every_language(monkeypatch):
+    """Robot 1 Dec: "7 milliót" in a Hungarian call was searched as baht and said back as seven million forint."""
+    from app.tools import registry
+
+    for key in ("max_price_thb", "min_price_thb"):
+        price = registry.get("find_units").parameters["properties"][key]["description"]
+        assert "= บาท" in price and "ให้ถามงบเป็นบาทก่อน" in price, key
+    monkeypatch.setattr(units, "live_configured", lambda: True)
+    monkeypatch.setattr(units, "_live_get", lambda *a, **k: [])
+    assert "พูดว่าบาททุกภาษา" in units.find_units(max_price_thb=7_000_000)["instruction"]
+    assert "พูดว่าบาททุกภาษา" not in units.find_units(bedrooms=1)["instruction"]

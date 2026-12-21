@@ -170,14 +170,16 @@ def test_only_the_exact_prompt_strings_of_the_design_reach_window_prompt():
                            "emma-nav:activity:call_start", "emma-nav:activity:call_end",
                            "emma-nav:activity:speech", "emma-face:mic", "emma-face:mic:release",
                            "emma-face:mic:hold", "emma-face:mic:hold:deaf", "emma-face:mic:free",
-                           "emma-face:open:event")]
+                           "emma-face:open:event",
+                           # ...and Emma Event opens Emma Ceremony (26 Nov, the cards page's button)
+                           "emma-face:open:ceremony")]
     # the page can never start the app's own walk: no go with origin auto
     refused = ["emma-arm:greet:6", "emma-body:dance", "emma-body:Nod", "emma-body:nod\n",
                "emma-body:nod:x", "emma-nav:go:big_room:pc", "emma-nav:go:big_room", "emma-nav:go:../x:tap",
                "emma-nav:go:ห้อง:tap", "emma-nav:go:big_room:tap\n", "emma-nav:reap", "emma-face:secret", "", None,
                "emma-nav:go:dock:auto", "emma-nav:auto:go", "emma-nav:activity:touch", "emma-nav:activity:",
                "emma-nav:auto:stay\n", "emma-face:mic:take", "emma-face:mic:release\n", "emma-face:micx",
-               "emma-face:open:control", "emma-face:open:ceremony", "emma-face:open:event\n", "emma-face:open:",
+               "emma-face:open:control", "emma-face:open:ceremony\n", "emma-face:open:event\n", "emma-face:open:",
                "emma-face:open:com.emma.robot.event", "emma-face:open:Event"]
     out = _model(*[{"fn": "allowedMessage", "args": [m]} for m in allowed + refused])
     assert out[:len(allowed)] == [True] * len(allowed)
@@ -676,8 +678,9 @@ def test_body_caps_carry_look_only_when_the_app_says_so():
 
 def test_a_head_look_is_relayed_and_is_not_counted_as_her_answer():
     page = PAGE.read_text(encoding="utf-8")
-    assert ("if (evt.type !== 'attention' && evt.type !== 'lang_pinned' && evt.type !== 'head_look') "
-            "serverSeq++;") in page
+    # (robot_voice joined 30 Nov: the hall-voice switch silencing the robot's speaker is not her answer either)
+    assert ("if (evt.type !== 'attention' && evt.type !== 'lang_pinned' && evt.type !== 'head_look' "
+            "&& evt.type !== 'robot_voice') serverSeq++;") in page
     case = page[page.index("        case 'head_look':"):page.index("        case 'body_command':")]
     assert "window.EmmaRobotBridge.look(evt)" in case and "break;" in case
     bridge = page[page.index("window.EmmaRobotBridge = Object.freeze({"):]

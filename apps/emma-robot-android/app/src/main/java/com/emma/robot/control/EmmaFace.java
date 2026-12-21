@@ -272,6 +272,14 @@ final class EmmaFace {
         }
     }
 
+    /** The staff code was typed (MainActivity.unlockApp, AppLock). A permission dialog of ours that came up over the
+     *  keypad swallowed a pause, and the locked onResume never cleared it: a plain onActivityResume would clear the
+     *  flag and return -- the page paused and deaf after a right code (review 7 Dec). The page is resumed here. */
+    void onUnlocked() {
+        pauseSwallowed = false;
+        onActivityResume();
+    }
+
     void onActivityPause() {
         if (dialogPauseExpected) {  // the pause our own permission dialog causes
             dialogPauseExpected = false;
@@ -727,6 +735,8 @@ final class EmmaFace {
                 return bridge.micFree();
             case "emma-face:open:event":
                 return bridge.openApp("event");
+            case "emma-face:open:ceremony":
+                return bridge.openApp("ceremony");
             // the debut's pageant (owner 9 Nov): two fixed messages; BodyController refuses them
             // in every app but Emma Event and Emma Ceremony (not_event_app; 23 Nov: the ceremony's own)
             case "emma-body:pageant:event":

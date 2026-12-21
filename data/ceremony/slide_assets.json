@@ -716,14 +716,6 @@
       "about": [],
       "text": "award names, EMPIRE GROUP"
     },
-    "prj_dev_logo": {
-      "ok": false,
-      "why": "no ceremony line is about the developer",
-      "kind": "other",
-      "shows": "The developer's awards / logo",
-      "about": [],
-      "text": "award names, EMPIRE GROUP"
-    },
     "prj_life_fitness": {
       "ok": true,
       "kind": "render",
@@ -1046,6 +1038,134 @@
       "text": "",
       "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
     },
+    "n_dev_sky_hyde_park_1": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Hyde Park I",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_hyde_park_2": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Hyde Park II",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_sunset_boulevard_1": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Sunset Boulevard I",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_pattaya_heights": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Pattaya Heights",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_park_lane_jomtien": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Park Lane Jomtien",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_sunset_boulevard_2": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Sunset Boulevard II",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_view": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: View",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_paradise_park": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Paradise Park",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_art_on_the_hill": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Art on the Hill",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_the_vision": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: The Vision",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_amazon_residence": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Amazon Residence",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_city_center": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: City Center Residence",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_the_orient": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: The Orient Resort & Spa",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_the_empire_tower": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: The Empire Tower",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_embassy": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Embassy",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
+    "n_dev_sky_embassy_life": {
+      "ok": false,
+      "kind": "render",
+      "shows": "One of the developer's earlier buildings cut out of the Sales Kit skyline: Embassy Life",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (developer_projects' hall-screen skyline, 25 Nov): the film has its own files of the owner's pictures"
+    },
     "n_exec_ceo": {
       "ok": false,
       "kind": "render",
@@ -1078,13 +1198,45 @@
       "text": "",
       "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
     },
+    "n_exec_ceo_seated": {
+      "ok": false,
+      "kind": "render",
+      "shows": "An executive's portrait photo, seated, head to lap, grey studio backdrop",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (25 Nov marketing set, hall size): a photo of a person, only for the executives story"
+    },
+    "n_exec_cfo_seated": {
+      "ok": false,
+      "kind": "render",
+      "shows": "An executive's portrait photo, seated, head to lap, grey studio backdrop",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (25 Nov marketing set, hall size): a photo of a person, only for the executives story"
+    },
+    "n_exec_coo_seated": {
+      "ok": false,
+      "kind": "render",
+      "shows": "An executive's portrait photo, seated, head to lap, grey studio backdrop",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (25 Nov marketing set, hall size): a photo of a person, only for the executives story"
+    },
+    "n_exec_gm_seated": {
+      "ok": false,
+      "kind": "render",
+      "shows": "An executive's portrait photo, seated, head to lap, grey studio backdrop",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (25 Nov marketing set, hall size): a photo of a person, only for the executives story"
+    },
     "n_fac_3_common_sphere": {
       "ok": false,
       "kind": "render",
-      "shows": "Level 3 Common Sphere: round meeting lounge, blue chairs",
+      "shows": "Level 3 Common Sphere: round meeting table behind curved glass, blue chairs",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_fac_3_coworking": {
       "ok": false,
@@ -1092,15 +1244,15 @@
       "shows": "Level 3 Co-working Lounge: cream sofas, curved ceiling",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_fac_3_sky_pool": {
       "ok": false,
       "kind": "render",
-      "shows": "Level 3 Sky Pool at sunset with the bay behind (level 3 -- NOT a roof: never caption it as one)",
+      "shows": "Level 3 Sky Pool at sunset, the buildings behind (level 3 -- NOT a roof: never caption it as one)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_fac_3_social": {
       "ok": false,
@@ -1108,15 +1260,15 @@
       "shows": "Level 3 Social Lounge: bar under a moon dome (a robot bartender in the picture)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_fac_b_aqua_cinema": {
       "ok": false,
       "kind": "render",
-      "shows": "Basement Aqua Cinema: indoor pool with loungers under arches",
+      "shows": "Basement Aqua Cinema: indoor pool along a big movie screen, loungers under arches",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_fac_b_crystal_sauna": {
       "ok": false,
@@ -1137,18 +1289,18 @@
     "n_fac_b_ice_bath": {
       "ok": false,
       "kind": "render",
-      "shows": "Basement Ice Bath: blue room, water column",
+      "shows": "Basement Ice Bath: blue room, round plunge tubs",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_fac_b_journey_mars": {
       "ok": false,
       "kind": "render",
-      "shows": "Basement Journey to Mars: water tunnel under a projected dome",
+      "shows": "Basement Journey to Mars: water tunnel under a starry galaxy arch",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_fac_b_salt_sauna": {
       "ok": false,
@@ -1156,7 +1308,7 @@
       "shows": "Basement Himalayan Salt Sauna: glowing orange salt wall",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_fac_b_swing_sauna": {
       "ok": false,
@@ -1164,7 +1316,7 @@
       "shows": "Basement Floating Swing Sauna: hanging seats",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_fac_g_biogenesis": {
       "ok": false,
@@ -1217,26 +1369,26 @@
     "n_lagoon_islands_aerial": {
       "ok": false,
       "kind": "render",
-      "shows": "Water Lagoon from above: islands, bridges, the egg pavilion",
+      "shows": "Water Lagoon from above: islands, bridges, the waterfall ring, the buildings round the courtyard at dusk (marketing set of 25 Nov, Pool Courtyard V2 OP2)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_liv_courtyard_top": {
       "ok": false,
       "kind": "render",
-      "shows": "Curved balconies above the lagoon, steep aerial",
+      "shows": "The courtyard from above at dusk: the lagoon, the glass drum, the buildings around it (marketing set of 25 Nov, Pool Courtyard V2 OP2)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_liv_garden": {
       "ok": false,
       "kind": "render",
-      "shows": "Garden path between the pools, buildings behind",
+      "shows": "Garden path between the pools, the egg pavilion, buildings behind (marketing set of 25 Nov, Pool Courtyard V4 OP1)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_liv_kid_pool": {
       "ok": false,
@@ -1249,10 +1401,10 @@
     "n_liv_lagoon_night": {
       "ok": false,
       "kind": "render",
-      "shows": "Water Lagoon at night from above",
+      "shows": "A pool terrace at dusk under a curved column, two loungers, the waterfall ring and the lagoon (marketing set of 25 Nov, Pool Courtyard V6 OP1)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_liv_lawn": {
       "ok": false,
@@ -1265,10 +1417,10 @@
     "n_liv_park": {
       "ok": false,
       "kind": "render",
-      "shows": "The public park next door at sunset (a photograph, no people)",
+      "shows": "The public park next door at sunset: its lake and fountain, the project behind the palms (a render, no people; marketing set of 25 Nov, Public Park 01 OP2)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_liv_playscape": {
       "ok": false,
@@ -1281,10 +1433,10 @@
     "n_liv_trees": {
       "ok": false,
       "kind": "render",
-      "shows": "Pools, trees and the buildings at eye level -- an establishing view",
+      "shows": "Pools, trees and the buildings at eye level -- an establishing view (marketing set of 25 Nov, Pool Courtyard V3)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_prj_dev_awards": {
       "ok": false,
@@ -1293,6 +1445,14 @@
       "about": [],
       "text": "",
       "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+    },
+    "n_prj_dev_logo": {
+      "ok": false,
+      "kind": "other",
+      "shows": "The developer's logo, a lion's head, white on transparent",
+      "about": [],
+      "text": "EMPIRE GROUP",
+      "why": "a story's picture only (25 Nov marketing set, hall size): no ceremony line is about the developer"
     },
     "n_rm_corridor": {
       "ok": false,
@@ -1337,18 +1497,34 @@
     "units_campus": {
       "ok": false,
       "kind": "render",
-      "shows": "the owner's final picture of 18 Nov: units campus",
+      "shows": "Building A's front over the lagoon at dusk, the glass drum and the waterfall ring, buildings either side (marketing set of 25 Nov, Pool Courtyard V1 OP2; a reflection in one window smoothed)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
+    },
+    "n_ext_wings": {
+      "ok": false,
+      "kind": "render",
+      "shows": "Two building wings either side of the long lagoon and the level-3 Sky Pool with its glass floor, at dusk (marketing set of 25 Nov, Pool Courtyard V5)",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (25 Nov marketing set, hall size): units_by_building's second picture"
+    },
+    "n_ext_court_aerial": {
+      "ok": false,
+      "kind": "render",
+      "shows": "Looking down into the courtyard between two building wings: garden paths, loungers, the lagoon and the egg pavilion (marketing set of 25 Nov, Pool Courtyard V7 OP1)",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (25 Nov marketing set, hall size): units_by_building's third picture"
     },
     "n_aqua1": {
       "ok": false,
       "kind": "render",
-      "shows": "the owner's final picture of 18 Nov: aqua1",
+      "shows": "Basement Aqua Cinema: pool under a spiral stair and a skylight",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_bio2": {
       "ok": false,
@@ -1385,18 +1561,18 @@
     "n_mars2": {
       "ok": false,
       "kind": "render",
-      "shows": "the owner's final picture of 18 Nov: mars2",
+      "shows": "Basement Journey to Mars: pool round a red pillar, Mars desert view",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_back_front": {
       "ok": false,
       "kind": "render",
-      "shows": "the owner's final picture of 18 Nov: back front",
+      "shows": "The project's front from the road at dusk: the entrance court and its fountain with the EMBASSY WORLD mark, one car (marketing set of 25 Nov, Main Entrance 01)",
       "about": [],
       "text": "",
-      "why": "a story's picture only (18 Nov set, hall size): the film has its own files of the owner's pictures"
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     },
     "n_env_weather_court": {
       "ok": false,
@@ -1437,6 +1613,22 @@
       "about": [],
       "text": "",
       "why": "a story's picture only (25 Nov, the owner's smart-environment pictures): the extra line x_smart_environment has its own film"
+    },
+    "n_fac_b_aqua_to_mars": {
+      "ok": false,
+      "kind": "render",
+      "shows": "Basement Aqua Cinema pool flowing into the Journey to Mars galaxy arch",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
+    },
+    "n_fac_3_coworking2": {
+      "ok": false,
+      "kind": "render",
+      "shows": "Level 3 Co-working Lounge: cream sofas by the glass wall, a sculpture beyond",
+      "about": [],
+      "text": "",
+      "why": "a story's picture only (25 Nov marketing set, hall size): the film has its own files of the owner's pictures"
     }
   }
 }

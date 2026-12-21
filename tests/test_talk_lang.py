@@ -186,3 +186,151 @@ def test_the_recognisers_words_feed_it(provider, monkeypatch):
     assert "self._talk.guest(text)" in src
     assert "self._talk.emma(shown)" in inspect.getsource(gemini.GeminiProvider)   # her words, markup stripped (27 Oct)
     assert "_with_talk_language(" in inspect.getsource(gemini.GeminiProvider)
+
+
+def test_people_in_general_speaking_a_language_is_no_request():
+    """Robot 28 Nov (Emma Event, a tester complaining): "It's uh people talk Thai
+    and don't give me answer." pinned the call to Thai -- "people" had no
+    possessive and was not a subject the third-person rule knew."""
+    line = "I don't understand. Listen. Not normally. It's uh people talk Thai and don't give me answer."
+    assert tl.asked_for(line) == (None, False)
+    for other in ("Many people speak Russian here", "Can people speak Chinese here?",
+                  "Everybody can speak English", "the guests speak Japanese"):
+        assert tl.asked_for(other)[0] is None, other
+    # ...and a vocative is still the guest asking her
+    assert tl.asked_for("Everyone, please speak English.")[0] == "en"
+    assert tl.asked_for("everyone please speak English")[0] == "en"
+    assert tl.asked_for("Emma, can you change to Thai language?")[0] == "th"
+    assert tl.asked_for("Please speak Thai")[0] == "th"
+    # review 28 Nov: "guys" (and anyone right after "you") is the guest addressing her --
+    # requests before "people" joined the list, and requests still
+    assert tl.asked_for("you guys speak English please")[0] == "en"
+    assert tl.asked_for("Hi guys speak English please")[0] == "en"
+    assert tl.asked_for("You people speak English please")[0] == "en"
+
+
+# --- Robot 29 Nov, Emma Event: a German, then a Spanish talk (lines as the recogniser heard them) -----------------
+
+def test_the_german_then_spanish_talk_of_29_nov_is_followed():
+    """The lists knew 16 Spanish words: "Me gusta conocer más. Sobre Embassy World." counted English, the talk was
+    English when the guest asked about the project, and the facilities story was told in English. The German half
+    went English the same way on "Vielen Dank für diese Hilfe." / "Nein, vielen Dank."."""
+    _, seen = _talk("Emma, hello.", "Emma, can you speak German?", "Ja, das ist sehr gut.",
+                    "Ich möchte diesem Projekt lernen", "Ich möchte alles sehen.", "Können wir ein Stockwerk starten?",
+                    "Welche einige sagen kannst du über diesem Projekt sagen?", "Vielen Dank für diese Hilfe.",
+                    "Nein, vielen Dank.", "Ich wünsche Ihnen einen schönen Tag.",
+                    "Emma, hola, ¿cómo estás?", "Me gustó conocer la información.",
+                    "Me gusta conocer más. Sobre Embassy World.")
+    assert seen == ["en"] * 3 + ["de"] * 8 + ["es"] * 2
+
+
+@pytest.mark.parametrize("line, code", [
+    ("Muchas gracias.", "es"), ("Me gusta conocer más.", "es"), ("Vielen Dank für diese Hilfe.", "de"),
+    ("Nein, vielen Dank.", "de"), ("Merci beaucoup", "fr"), ("Grazie mille", "it"),
+])
+def test_a_guests_everyday_line_tells_its_language(line, code):
+    assert tl.detect(line) == code
+
+
+def test_a_letter_only_one_language_writes_counts():
+    assert tl.detect("Niño pequeño") == "es"             # no listed word: the ñ says it
+    assert tl.detect("Grüß Gott") == "de"
+
+
+def test_a_tie_inside_latin_stays_with_the_talk():
+    assert tl.detect("piscina piscina piscina", prefer="it") == "it"      # a word two lists share
+    assert tl.detect("piscina piscina piscina", prefer="es") == "es"
+    # the talk passes itself: in a Spanish talk "la información" is Spanish, not French
+    _, seen = _talk("Me gusta conocer más.", "la información")
+    assert seen == ["es", "es"]
+
+
+def test_names_only_are_no_vote_inside_a_talk():
+    # before, they counted English: two in a row moved a Spanish talk, one moved a Thai talk at once
+    # (robot 23 Nov, a Thai talk: "Crystal Stone Sauna" -> the story was told in English)
+    assert tl.detect("Embassy World Water Lagoon", prefer="es") is None
+    assert tl.detect("Embassy World Water Lagoon") == "en"                # a talk's first line: English, as before
+    _, seen = _talk("Me gusta conocer más.", "Embassy World Water Lagoon", "Sky Pool Junior World")
+    assert seen == ["es"] * 3
+    _, seen = _talk("อยากดูซาวน่าค่ะ", "Crystal Stone Sauna")
+    assert seen == ["th", "th"]
+    # ...and they do not reset a run either (review 29 Nov): a wrong first pick does not stick on them
+    _, seen = _talk("Gibt es einen Pool?", "Where is the gym?", "Sea view, high floor?", "Is there a sauna?")
+    assert seen == ["de", "de", "de", "en"]
+
+
+@pytest.mark.parametrize("line", ["Price per square meter?", "Common fee per month?", "Building C sea view?"])
+def test_a_sales_lobby_english_line_reads_english(line):
+    # review 29 Nov: "per" read Italian, "c" French
+    assert tl.detect(line) == "en"
+
+
+def test_sharp_s_stays_inside_its_word():
+    # split at ß, "heißt" left an English "t" that tied the German mark
+    assert tl.detect("Heißt Lagoon Sauna") == "de"
+    assert tl.detect("Wie heißt das Projekt?") == "de"
+
+
+@pytest.mark.parametrize("line, code", [
+    ("Emma, can you talk about facilities of Project Embassy World in Spanish?", "es"),
+    ("Emma, can you speak? In Spanish to explain the whole project of Embassy World.", "es"),
+    ("Yes, please explain in Chinese language about the project.", "zh"),      # robot 28 Nov: she did
+    ("Please tell us about the pool in German.", "de"),
+    ("Can you explain it in Thai please?", "th"), ("Tell me in Spanish, please.", "es"),
+    # review 29 Nov: the earliest wins and "not in X" asks for nothing (en was tried first and won)
+    ("Can you explain in Thai, not in English?", "th"),
+    ("Can you talk about the pool in Spanish, not in English?", "es"),
+    ("Can you explain in Thai, and later in English?", "th"),        # a verb's gap stops at its own language
+    ("Explain it in English. No wait, tell me in Spanish.", "es"),   # the last one: she corrected herself
+    # ...and a request still counts after a question about her
+    ("Can you speak Spanish? Tell me about the pool in Spanish.", "es"),
+])
+def test_a_verb_of_telling_with_the_language_at_the_end_is_a_request(line, code):
+    assert tl.asked_for(line) == (code, False)
+
+
+@pytest.mark.parametrize("line", [
+    "How do you say swimming pool in Spanish?", "Can you tell me what the gym is called in Spanish?",
+    "Tell me the word for pool in Spanish", "What is it called in English?",
+    "I don't want you to explain it in Spanish", "My wife can talk with you in Spanish",
+    "The menu it is available in Spanish?",
+    # review 29 Nov: the language as an adjective, a word asked for, the guest or somebody else telling
+    "Can you tell me the price in Thai baht?", "Tell me about the promotion in Chinese New Year",
+    "Can you describe the onsen in Japanese style?", "Can you tell me what hello is in Thai?",
+    "Can you tell me how to pronounce it in Thai?", "Tell me what thank you is in Russian",
+    "Let me explain to my wife in Thai", "Don't worry, I'll tell my wife in Thai",
+    "The sales agent will explain in Thai", "Tell me about the gym, not in English",
+])
+def test_a_word_in_a_language_a_refusal_or_somebody_else_is_still_no_request(line):
+    assert tl.asked_for(line) == (None, False)
+
+
+def test_an_adjective_never_moves_a_picked_language():
+    # review 29 Nov: in a menu-picked English talk "price in Thai baht" moved the pick to Thai for good
+    t = tl.TalkLanguage()
+    t.pin("en")
+    for line in ("Can you tell me the price in Thai baht?", "Is there a gym?", "How far is the beach?"):
+        t.guest(line)
+        t.emma("(reply)")
+    assert t.language() == "en"
+    t = tl.TalkLanguage()
+    t.pin("th")
+    for line in ("Can you explain in Thai, not in English?", "ฟิตเนสอยู่ไหนคะ"):
+        t.guest(line)
+        t.emma("(reply)")
+    assert t.language() == "th"
+
+
+def test_the_spanish_request_holds_the_facilities_story_in_spanish():
+    t = tl.TalkLanguage()
+    for line in ("Where is the project?", "How far is the beach?",
+                 "Emma, can you talk about facilities of Project Embassy World in Spanish?"):
+        t.guest(line)
+        t.emma("(reply)")
+    assert "ภาษาสเปน" in t.note()
+
+
+def test_english_talks_with_words_other_lists_share_stay_english():
+    _, seen = _talk("Where is the project?", "Come with me, please.", "My son likes the pool.", "Is there a sauna?",
+                    "What was the size of it?")
+    assert seen == ["en"] * 5

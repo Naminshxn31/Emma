@@ -8,11 +8,32 @@ those frames had put in.
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import pytest
 
 from scripts import walk_sim as ws
-from tests.test_floor_sim import fs, today  # noqa: F401 -- `today` is a fixture, used by name
+from tests.test_floor_sim import _NIGHT_SKIP, _east_dock_today, fs
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def today(tmp_path, monkeypatch):
+    """The lobby these glides were written in: 16 Nov's furniture with the dock of 27 Nov (test_floor_sim._east_dock_today).
+
+    29 Nov: `today` became 29 Nov's night (the dock in the SW box, the board's map the 27 Nov SLAM map). These tests are
+    the walker's own logic -- a straight glide, a pose jump the lidar tells apart, a lost pose, the round's end -- in the
+    middle of the lobby, and three of them turned red there (a heading 4.1 deg off for 4.0, ended 0.50 m off for 0.35,
+    the pre-28-Nov plan of the round's end no longer showing its settle): their places are where that map does not hold
+    the lidar (fit 0.11-0.23 on the robot's own looks that night), so what tells a board's jump from the truth is not
+    there to tell it. That is a finding about the map (said where the guests' start gate is), not about these walks: they
+    keep the lobby whose map fits."""
+    lay = _east_dock_today(tmp_path, monkeypatch, ROOT / "data" / "events" / "floor1_event.json")
+    if lay is None:
+        pytest.skip(_NIGHT_SKIP)
+    return lay
+
 
 DOC = {"dock": {"pose": [-7.1, -6.84, 168.0]}, "events": True, "patience_s": 6, "min_quality": 40}
 
@@ -249,6 +270,54 @@ def test_a_glide_marked_settle_false_does_not_move_on_after_it_is_there(today, m
     end, reason, said, _ = _walk(w, [step])
     assert end == "done", (reason, said)
     assert bool(asked) is settle, (asked, said)
+
+
+@pytest.mark.parametrize("planned", [True, False])
+def test_the_rounds_end_walk_stops_once_with_the_board_0_2_m_off_the_wheels(today, monkeypatch, planned):  # noqa: F811
+    """Rehearsal 28 Nov 01:25:47, card 1's last walk to the multimedia room door where card 2 talks: at the point by the
+    wheels the board, standing, read 0.14 m off ("puts her 0.14 m from the wheels -- on from it"), the settle re-aimed and
+    crept on 6 s, then the turn (27 Nov: 0.22, 0.27 m) -- owner: "มีจังหวะสะดุดที่หน้าห้องมีเดียที่การ์ด 2 จะพูด". The round's
+    end walk as event_tour plans it now (`settle: false`) stops once; the plan before 28 Nov (`planned=False`) settles on --
+    with the lidar's veto taken out, as on the robot (its fit did not hold it back there)."""
+    import json
+    from pathlib import Path
+
+    from app import event_host, event_tour
+
+    spots = event_host._normalise(json.loads((Path(__file__).resolve().parents[1] / "data" / "events" /
+                                              "floor1_event.json").read_text(encoding="utf-8")), {})["spots"]
+    here = (-8.88, -1.91, 100.0)                               # the arc's middle spot, guest 2's heading
+    steps = event_tour.leg_steps(spots["screen_end"], here, None, glide=0.6, end=True)
+    glide = next(s for s in steps if s.get("glide"))
+    assert glide["settle"] is False and glide.get("face") is not None, glide
+    if not planned:
+        glide.pop("settle")
+    load = fs.ws.load_board_walk
+
+    def loaded():
+        mod = load()
+        mod.FIT_HOLD_MARGIN = 99.0                             # the board's word at the point, as it was on the robot
+        return mod
+
+    monkeypatch.setattr(fs.ws, "load_board_walk", loaded)
+    w = _world(today, here)
+    tx, ty = glide["glide"][-1]
+    real = w.pose
+    off = {"on": False}
+
+    def pose():                                                # standing at the point the board reads 0.2 m short
+        x, y, h = real()
+        if off["on"] or math.hypot(w.base.x - tx, w.base.y - ty) < 0.4:
+            off["on"] = True
+            return x + 0.2 * math.cos(h + math.pi), y + 0.2 * math.sin(h + math.pi), h
+        return x, y, h
+
+    w.pose = pose
+    end, reason, said, _ = _walk(w, steps)
+    assert end == "done", (reason, said)
+    assert off["on"], said
+    puts = [s for s in said if "puts her" in s]
+    assert bool(puts) is (not planned), (puts, said)
 
 
 def test_without_wheels_it_goes_by_the_board_as_before(today, monkeypatch):  # noqa: F811

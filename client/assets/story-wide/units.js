@@ -59,12 +59,32 @@
 
   SW.scenes.assembly = function (S, p) {
     var frames = p.frames || [], mark = frames[0] || null, fin = p.final_asset || null;
-    var awards = fin ? SW.shot(S, fin, { move: 'pull', lift: 0, secs: 12 }) : null;
+    // the developer's awards wall (marketing 25 Nov: "ไม่เต็มจอ ปรับเป็นแบบเต็มจอ อย่าครอปภาพ"): the whole picture across
+    // the full width, from the top, standing still -- a cover cut and the camera's pull lost the year labels and an
+    // edge. Every plaque stands above the subtitle; under the picture the screen's foot is dark. (The campus's real
+    // render, the same template, keeps its full-screen pull.)
+    var whole = S.data.id === 'developer' && fin && fin.w > 0 && fin.h > 0;
+    var awards = fin ? SW.shot(S, fin, whole ? { move: '', fit: 'contain', lift: 0 } : { move: 'pull', lift: 0, secs: 12 }) : null;
     if (awards) awards.classList.add('un-awards');
+    if (whole) {
+      // under it (the screen is taller than the picture), the wall's own reflection on a dark floor fading out: the
+      // screen is filled and the subtitle stands on it, nothing of the picture moved or cut
+      awards.classList.add('un-whole');
+      var ph = Math.round(Math.min(S.LH, S.LW * fin.h / fin.w));
+      if (S.LH - ph > 2) {
+        var floor = awards.appendChild(SW.el('div', 'un-floor'));
+        floor.style.top = ph + 'px';
+        var mirror = floor.appendChild(S.img(fin, 'un-mirror'));
+        mirror.style.height = ph + 'px';
+        floor.appendChild(SW.el('i', 'un-floor-dim'));
+      }
+    }
     var board = S.add(SW.el('div', 'un-board'));
     board.style.bottom = (S.LH - S.TF) + 'px';
     var logo = mark ? board.appendChild(SW.el('div', 'un-logo')) : null;
     if (logo) logo.appendChild(S.img(mark));
+    // a mark on transparent (marketing's logo file, 25 Nov) stands on the dark stage itself, larger, in a pool of light
+    if (logo && mark.alpha) logo.classList.add('un-alpha');
     var row = board.appendChild(SW.el('div', 'un-figs'));
     var figs = (p.counters || []).map(function (c) {
       var f = row.appendChild(SW.el('div', 'un-fig'));
@@ -96,7 +116,11 @@
       up = awards;
       board.classList.add('away');
       SW.cut(S, awards, null);
-      if (last) slot.say(last.c.label_en || '', { secs: 0.8 });
+      if (last) {
+        slot.say(last.c.label_en || '', { secs: 0.8 });
+        // over the wall only while it comes up: then every plaque is clear again (its years say the same)
+        if (whole) S.later(3200, function () { slot.clear(); });
+      }
     }
     return {
       beat: function (i) {

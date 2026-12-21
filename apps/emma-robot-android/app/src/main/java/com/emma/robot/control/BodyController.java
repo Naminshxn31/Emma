@@ -333,7 +333,13 @@ final class BodyController {
         }
         if (reason != null) return ack(false, id, reason, status, -1);
         if (!busy.compareAndSet(false, true)) return ack(false, id, "busy", status, -1);
-        int est = begin(id, now, false);
+        // A speech beat holding the arm out frees busy (review 8 Dec): its pending rest found the
+        // phase "running" and did nothing, and a head gesture's frames rest nothing -- the arm stayed
+        // out until her next beat. Since 8 Dec every head gesture is verified, so a guest's
+        // "ส่ายหน้า" right after she spoke reached this. The gesture takes the rest over.
+        boolean armOut = "holding".equals(phase);
+        if (armOut) ui.removeCallbacksAndMessages(TIMERS);
+        int est = begin(id, now, false, armOut);
         return ack(true, id, null, status, est);
     }
 
@@ -634,6 +640,10 @@ final class BodyController {
                             : HeadLook.durationMs(true, at[0], at[1], toPan, toTilt));
                     String line = HeadLook.command(toPan, toTilt, ms);
                     if (line == null) return;
+                    // From here the head is where THIS move takes it (headPosition), no longer at the
+                    // centre a head gesture left it: a head gesture's prefix reads which (8 Dec --
+                    // headKnown used to stay true through every look after a head gesture).
+                    headKnown = false;
                     arm.writeLine(line);
                     synchronized (lookLock) {
                         moveFromKnown = at != null;
@@ -688,12 +698,17 @@ final class BodyController {
         }
     }
 
-    /** A recorded arm pose comes back down slowly (owner 6 Nov: "ให้ขยับลงช้าๆ"):
-     *  every reader -- the gates, the estimate, the watchdog, the play -- sees
-     *  the same stretched frames. */
+    /** A recorded arm pose goes up quicker (owner 28 Nov: "เร็วขึ้น", BodyGestures.quicker -- its
+     *  frames but the last at ARM_PLAY_PCT) and comes back down slowly (owner 6 Nov: "ให้ขยับลงช้าๆ"):
+     *  every reader -- the gates, the estimate, the watchdog, the play -- sees the same frames. */
     private List<BodyGestures.Frame> framesFor(String id) {
         BodyPoseStore.Pose pose = poses.get(id);
-        if (pose != null) return BodyGestures.lowerLastSlowly(pose.frames);
+        // A pose saved while an id was needs_mapping/direction_known is not what plays once it is
+        // verified (review 8 Dec: head_left/right recorded under the old "ch7 + is image-right"
+        // belief would turn the wrong way forever -- checkSave refuses to overwrite a verified id).
+        if (pose != null && !BodyGestures.VERIFIED.equals(BodyGestures.builtInStatus(id))) {
+            return BodyGestures.lowerLastSlowly(BodyGestures.quicker(pose.frames));
+        }
         return BodyGestures.builtInFrames(id);
     }
 
@@ -709,6 +724,11 @@ final class BodyController {
 
     /** busy is already held. Returns the estimate in ms, or -1 for none. */
     private int begin(String id, long now, boolean speech) {
+        return begin(id, now, speech, false);
+    }
+
+    /** `armOut`: a speech beat left the arm out (request) -- these frames end in the rest. */
+    private int begin(String id, long now, boolean speech, boolean armOut) {
         attempts.incrementAndGet();
         (speech ? speechStarts : starts).addLast(now);
         phase = "running";
@@ -718,15 +738,24 @@ final class BodyController {
         final List<BodyGestures.Frame> frames = framesFor(id);
         int est = -1;
         if ("handshake".equals(id)) est = BodyGestures.HANDSHAKE_EST_MS;
-        else if (frames != null) est = BodyGestures.totalMs(frames)
-                + (headKnown || !BodyGestures.isHead(id) ? 0 : BodyGestures.HEAD_PREFIX_MS);
+        else if (frames != null) {
+            BodyGestures.Frame prefix = BodyGestures.isHead(id) ? headPrefixNow() : null;
+            est = BodyGestures.totalMs(frames) + (prefix == null ? 0 : prefix.durationMs);
+        }
         host.changed();
-        io.execute(() -> play(id, gen, frames, speech));
+        io.execute(() -> play(id, gen, frames, speech, armOut));
         return est;
     }
 
+    /** A head gesture's way to centre before its own frames (BodyGestures.headPrefixFrom): from
+     *  the last look's known move, nothing when a head gesture left it at centre and no look came
+     *  since (headKnown), the blind slow one otherwise. */
+    private BodyGestures.Frame headPrefixNow() {
+        return BodyGestures.headPrefixFrom(headPosition(SystemClock.elapsedRealtime()), headKnown);
+    }
+
     /** On io. Everything queued before a stop re-checks before it moves. */
-    private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech) {
+    private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech, boolean armOut) {
         if (stale(gen)) return;
         try {
             host.ensureArm();
@@ -784,9 +813,14 @@ final class BodyController {
                 return;
             }
             final boolean head = BodyGestures.isHead(id);
-            final boolean restAfter = BodyGestures.restAfter(frames);
+            final boolean restAfter = armOut || BodyGestures.restAfter(frames);
+            // Any frames on ch7/ch8 move the head -- a recorded speech pose can (review 8 Dec): the
+            // head is unknown from here until they end, back at centre (withHeadReturn).
+            final boolean movesHead = head || BodyGestures.touchesHead(frames);
             ArrayList<BodyGestures.Frame> sequence = new ArrayList<>();
-            if (head && !headKnown) sequence.add(BodyGestures.headPrefix());
+            // (looks wait: headBusy() is true from begin() on, and io runs them in order)
+            BodyGestures.Frame prefix = head ? headPrefixNow() : null;
+            if (prefix != null) sequence.add(prefix);
             sequence.addAll(BodyGestures.withHeadReturn(frames));
             ArrayList<ArmController.PoseFrame> poseFrames = new ArrayList<>();
             for (BodyGestures.Frame frame : sequence) {
@@ -809,10 +843,12 @@ final class BodyController {
                 // centre frame never ran, and the next head gesture skipped
                 // the slow HEAD_PREFIX_MS from an unknown pose (ch8 stalled and
                 // burned on 12 Sep).
-                if (head) headKnown = false;
-                if (head) headLost();          // a look's position is gone with it
+                if (movesHead) headKnown = false;
+                if (movesHead) headLost();     // a look's position is gone with it
                 arm.playFrames(poseFrames, () -> gen == generation.get() && !latched(), () -> {
                     if (gen != generation.get()) return;
+                    // centred: a head gesture's prefix put ch7 AND ch8 at centre and its frames end
+                    // there; a pose's return brings back only the channels it touched (second review)
                     if (head) headKnown = true;
                     if (speech) hold(gen, id);
                     else if (restAfter) later(gen, () -> restReturn(gen, "after frames"), BodyGestures.REST_AFTER_FRAMES_MS);

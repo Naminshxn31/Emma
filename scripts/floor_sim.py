@@ -43,6 +43,9 @@ every path and every event walk many seeded times.
     python scripts/floor_sim.py event-day [--runs N]   # the owner's event day (20 Nov) in one world + a picture
                                                        # a way home: .tmp/floor1-sim/event_sequence_20261121_*.png
     python scripts/floor_sim.py profile [--profile serving_example|emma|FILE.json] [--package DIR] [--spots F]
+    python scripts/floor_sim.py ceremony [--runs N] [--spots F] [--guests-standing] [--plain]
+        # the ceremony's walking in ONE world (26 Nov): card 1 > card 3 > home, built by the server's own builders,
+        # seconds per leg against CEREMONY_BUDGET_S (over = WARN); exit 1 = a leg did not arrive / touched / NEW
 
 The dock (20 Nov) is where TODAY's files put it -- floor1.json's, or the pose re-learnt at the
 robot ("วัดแท่นใหม่", the event's spots file; `--spots` a copy pulled from the robot) -- not
@@ -100,6 +103,22 @@ ARRIVE_M = (0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.03, 0.04, 0.04, 0.04, 0.04, 0.
 ARRIVE_DEG = 2.5
 #: The pose slid 0.38-0.46 m facing the nook and came back as a turn ended.
 #: The roll offset (walk_sim.ROLL_OFF_DEG) is the base's.
+#: 26 Nov 00:46-00:55, the dock and its box turned to ~181 deg: backing in from 1.9 m, the board's pose jumped 0.17-0.19 m /
+#: 0-1° 0.5-1.1 m out (four ways home of eight stopped on it; the wheels did not jump; which way it jumped the logs do
+#: not say -- 23 Nov's flips in the box went deeper, 13-17 cm). Every pre-flight walk home that reverses from
+#: `back_from_m` is also walked with it (FloorWorld `box_jump`) and must dock: board_walk DOCK_BY_WHEELS rides it.
+#: TODAY's dock stands in the stage box (since 23 Nov), and the box is in no truth here (NOT_SHOWN). The arms are judged
+#: once her centre is this far out of TODAY's dock (on another night's layout, 0.30 as ever: "on the dock she is against
+#: it by design"); between, the least gap is kept apart (`min_box_arm_gap`) and printed, not judged. Why (26 Nov ~01:20,
+#: the coordinator: every card-1 pre-flight red on "arms -0.04 m at (-7.17, -6.75)"): since the dock moved ~0.25 m east of
+#: 16 Nov's (25 Nov 19:35; re-measured 172 -> 163 -> 181 -> 174 deg by 26 Nov 00:57), 16 Nov's nook cells lie 0.36-0.44 m
+#: aside of its line 0.1 m out -- beside the base, at the arms' reach (0.39) -- and the arms leaving it read -0.04..+0.004
+#: (scratchpad dockfix_boxgap.py: -0.037 at 172.4, 0.004 at 173.9) on EVERY walk out; under the base they are gone
+#: (`clear_dock_way`). On the robot she walks out of that box with the arms down at every card-1 rehearsal (25-26 Nov) and
+#: nobody has seen an arm touch it. 0.46: her centre there = the arms' rear 0.16 m out, 7 cm past those cells. A figure
+#: pinned to coordinates would go stale with the next push of the dock; this follows the dock.
+BOX_EXIT_M = 0.46
+BOX_JUMP = {"m": 0.18, "deg": 1.0, "within_m": 1.1, "source": "26 Nov 00:46-00:55 dock logs (scratchpad dock_0050_*, home_0046_1)"}
 
 # ---- assumed (no measurement: named, conservative, listed by `assumptions()`) ------------
 #: The board will not take a target nearer than this to something it knows. Bounded from what
@@ -179,6 +198,12 @@ TIGHT_M = 0.50
 # ---- the pre-flight's bounds ---------------------------------------------------------
 #: The arms' rectangle may not come nearer than this to anything solid (a touch is 0).
 MIN_ARM_GAP_M = 0.05
+#: The dock's exemptions -- the arms not judged ON the dock (0.30 m) and in today's box (BOX_EXIT_M), the base let through
+#: what it stands against there -- hold only within this of the dock's line (event_host._DOCK_LANE_HALF_M, the dock's own
+#: lane). 26 Nov (the ceremony's rehearsal): they went by her distance ALONG the dock's line alone, and with the dock
+#: turned to 174 deg every place east of x ~ -7.0 projects under 0.46 m -- card 3's arrival at the globe (-6.52, 0.37)
+#: (0.41 m "out", 7.2 m aside) and the walk home's start there: 171 + 41 poses of one run, the arms judged nowhere.
+DOCK_LANE_HALF_M = 0.7
 #: The centre keeps the event file's own radius off a floor hazard (its `radius_m`).
 #: A walk that is meant to arrive must arrive in this share of plain runs.
 MIN_REACHED = 0.95
@@ -199,13 +224,16 @@ ADVERSE_TOUCH_SETS_EXIT = False
 #: OTHER walk outside the bounds fails the pre-flight, and a walk listed here that is inside
 #: them again is said so (take it off the list).
 KNOWN_OUTSIDE = {
-    "event dock -> beside_globe": (
-        "since 25 Nov ~05:20: card 3's walk to the globe is our own glide from where she stands (owner: \"ไปไว ไม่สะดุด ไม่รอนาน\"); "
-        "from the dock its straight line meets something ahead and she stops there (a stop, not a touch). The ceremony walks "
-        "it from card 1's end point (20/20); a fourth point west of the counter fixed the dock but sent every walk from the "
-        "guests back south first.",
-        (r"^arrived \d+ of \d+ \(something ahead x\d+\)$",),
-        {"min_arrived": 0.0}),                              # it stops, it does not touch: no count is worse
+    "event dock -> lobby_west": (
+        "since 29 Nov (the board's map = the event map it holds, the 27 Nov SLAM map): the after-ceremony roam's stop "
+        "lobby_west (-10.5, -2.5) lies 0.23 m from a thing on that map at (-10.72, -2.47) -- the model table's east face "
+        "as the 27 Nov map has it (29 Nov's lidar saw that face at x ~ -11.07, 0.58 m from the spot) -- under REFUSE_MAP_M, "
+        "so the board gives the MoveTo up before she sets out: a refusal, not a touch. Not the dock's: every walk TO "
+        "lobby_west does the same (those stay NEW in the full pre-flight); this one is listed because the walks out of "
+        "the dock are a test of their own. A person: re-mark lobby_west >= 0.5 m from the board's map, or refresh the "
+        "map -- then take this off the list.",
+        (r"^arrived 0 of \d+ \(board gave up x\d+\)$",),
+        {"min_arrived": 0.0}),                              # it arrives at none: no count is worse
     "path lobby_survey": (
         "since 17 Nov (first run): its stop P7 (-7.6, -0.6) is 0.33 m from a cell of the board's own "
         "map of 9 Nov (the thing the 4 Nov survey itself wrote in) -- under REFUSE_MAP_M; and with a full "
@@ -246,13 +274,15 @@ def _why(entry) -> str:
 
 #: Printed at the top of every pre-flight: what a clean report does NOT say.
 NOT_SHOWN = (
-    "the truth is the furniture of the night of 16 Nov at the lidar's plane, plus the reception counter's top at arm "
+    "the truth is the furniture of the newest night measured at the lidar's plane (CURRENT: 29 Nov when its files are "
+    "on this machine -- 16 Nov's, brought up to date only where 29 Nov's twelve lidar looks reached, in front of her "
+    "(scripts/floor_sim_night.py); else 16 Nov's), plus the reception counter's top at arm "
     "height (ABOVE_LIDAR, its overhang from the owner's 10-15 cm): any OTHER table top that overhangs is not in it -- "
     "every other arm gap here is an upper bound, and the event's own tables are not in it at all",
     "the pageant arm (0.25 m past the base's right edge) and the handshake's reach (0.30 m past the front) are "
     "ASSUMED sizes -- nobody has measured either; since 23 Nov the debut raises it only where its walk out of the box "
-    "arrived (standing WAVE_STAND_S) -- the box itself is in no truth here: forward_m against its real depth is the "
-    "venue's to measure",
+    "arrived (standing WAVE_STAND_S) -- of the box itself the truth holds at most its sides as the lidar on the dock "
+    "saw them (29 Nov): forward_m against its real depth is the venue's to measure",
     "the board's pose is taken as exact everywhere but the dock's nook (the one place it was checked, and wrong by 0.4 m)",
     "MoveTo's misses, Q and how much of the furniture returns were fitted on 16 Nov and checked on 16 Nov (circular); "
     "4 Nov is not reproduced; 28 Oct has no record here",
@@ -271,10 +301,16 @@ NOT_SHOWN = (
     "MoveTo's start or end) are the same blind turn as card 3's -- checked only that one of ours (watched, slow) makes "
     "them (event_tour.rear_turns), not who stands behind her",
     "not simulated: go_home's reverse along a back line, walks up to guests (face_approach), the pageant's arm WAVING "
-    "(it is a fixed box here), the multimedia room's door and everything behind it; within 1.2 m of the dock, in the "
-    "lidar's arc, the 16 Nov truth is taken out (SEEN_EMPTY: the 20 Nov scans on the dock saw nothing there) -- the box "
-    "she comes out of has sides below the lidar's plane or none, nobody knows which; behind her it is 16 Nov's",
-    "simulated docking (0.2-0.4 cm aside) rests on ONE real 1.95 m reverse that sat ~4 cm aside and 1.9 deg crooked",
+    "(it is a fixed box here), the multimedia room's door and everything behind it; on 16 Nov's night, within 1.2 m of "
+    "the 20 Nov dock in the lidar's arc, the 16 Nov truth is taken out (SEEN_EMPTY: the 20 Nov scans on the dock saw "
+    "nothing there; 29 Nov's night has its own looks instead) -- the box "
+    "she comes out of has sides below the lidar's plane or none, nobody knows which; behind her it is 16 Nov's; under "
+    "the base on TODAY's dock and along its line the 16 Nov cells are taken out (clear_dock_way, 26 Nov), beside the base "
+    "they stay, and the arms are not judged until her centre is BOX_EXIT_M out of today's dock (the least gap there "
+    "is printed apart)",
+    "simulated docking (0.2-0.4 cm aside) rests on ONE real 1.95 m reverse that sat ~4 cm aside and 1.9 deg crooked; "
+    "since 26 Nov that reverse goes by the wheels (board_walk DOCK_BY_WHEELS) and the wheels here are exact but for "
+    "their scale (WHEEL_SCALE/WHEEL_TURN) -- the real wheels' drift over 1.9 m backwards has not been measured",
 )
 
 FOOT_L, FOOT_W_BASE, FOOT_W_ARMS = rl.ROBOT_BASE_LENGTH, rl.ROBOT_BASE_WIDTH, rl.ROBOT_WIDTH
@@ -295,7 +331,8 @@ def assumptions() -> list[str]:
         "the board's path between two points: straight when its own map is clear, else a shortest path -- its real "
         "planner's shapes were never recorded",
         "people and low things exist only in the adverse cases; chair and table legs under the lidar plane are not in the truth",
-        "the truth is the furniture of the night of 16 Nov (4 Nov for the survey replays), not the event's layout",
+        "the truth is the furniture of the night %s (16 Nov's, brought up to date where 29 Nov's lidar looks reached, "
+        "when 29 Nov's files are here; 4 Nov for the survey replays), not the event's layout" % CURRENT,
         "the counter's top (ABOVE_LIDAR %s): its west edge at its widest (the legs + 15 cm); the arms meet it, the lidar "
         "and the base do not" % (ABOVE_LIDAR[0]["box"],),
         "the pageant arm: a box %.2f..%.2f m along, %.2f..%.2f m to the right of the centre at shoulder height (never "
@@ -416,9 +453,42 @@ LAYOUTS = {
                  "board": ".tmp/walk-frames/survey1/map.bin",
                  "findings": ".tmp/map-check/20261104-floor1-b/findings.json",
                  "dock": (-7.324, -6.191, 168.8)},
+    # 29 Nov (the dock moved to the SW of the lobby, in a fabric box in front of the multimedia room; owner: "ทางที่หุ่น
+    # เดินไม่มีอะไรวางอยู่แล้ว"): 16 Nov's truth brought up to date by ray-casting tonight's twelve lidar looks along
+    # card 1 -> card 3 -> home (`.tmp/dockmove-1128/`), the board's map = the event map it held tonight (the 27 Nov SLAM
+    # map aligned into the old frame). Built by `python scripts/floor_sim_night.py 20261129` (its rules and reasons are
+    # there, and in build.json beside the truth). It keeps 16 Nov's grid, so 16 Nov's glass (findings) still lines up.
+    # Why a new night: on 16 Nov's furniture a wall fragment and the multimedia room's old line stood where the box
+    # stands now -- every walk out of the new dock stopped at once ("undock: something 0.08 m ahead").
+    "20261129": {"truth": ".tmp/floor1-20261129/truth.bin",
+                 "board": ".tmp/floor1-20261129/board.bin",
+                 "findings": ".tmp/map-check/20261116-floor1-dock/findings.json",
+                 "dock": (-12.70, -6.58, -17.7)},
 }
-#: The night whose furniture the pre-flight walks today's files in (the newest one measured).
-CURRENT = "20261116"
+#: Taken out of a night's truth when it is TODAY's (load_layout): SEEN_EMPTY belongs to 16 Nov's furniture (the 20 Nov
+#: scans on the then dock); 29 Nov's own looks overwrite that corner where they reached it, and where they did not
+#: nobody has looked since 20 Nov either -- but the 20 Nov empty is not 29 Nov's to claim.
+LAYOUTS["20261116"]["seen_empty"] = SEEN_EMPTY
+#: The night whose furniture the pre-flight walks today's files in (the newest one measured): 29 Nov ONLY when its
+#: files are on this machine (gitignored, built by scripts/floor_sim_night.py from the look dirs pulled that night); a
+#: machine without them keeps 16 Nov -- whose furniture stands where the dock's box is now, so there every walk out of
+#: today's dock stops in its first centimetres (the tests that walk "today" say so rather than pass).
+CURRENT = ("20261129" if all((ROOT / LAYOUTS["20261129"][k]).is_file() for k in ("truth", "board", "findings"))
+           else "20261116")
+
+
+def no_layout_words() -> str:
+    """Said when the CURRENT night's files are not on this machine (they are gitignored)."""
+    spec = LAYOUTS[CURRENT]
+    return "the %s layout is not on this machine (%s, %s): nothing to walk in" % (CURRENT, spec["truth"], spec["board"])
+
+
+def box_words(layout: "Layout") -> str:
+    """What the arms' least gap in today's box (not judged, BOX_EXIT_M) is a gap to, on this layout's night."""
+    if layout.name == "20261129":
+        return ("the box's sides and front posts as the lidar on the dock saw them on 29 Nov (0.47 / 0.53 m from her "
+                "centre); what stands behind them nobody has seen")
+    return "16 Nov's nook cells beside the dock; the box itself is in no truth"
 
 
 def event_hazards() -> list[dict]:
@@ -471,6 +541,17 @@ def todays_dock(spots_file=None) -> dict:
     # leaves the robot's own beside the event file to say
     learnt = (relearnt_dock(spots_file) if spots_file else None) or relearnt_dock()
     if learnt:
+        # 29 Nov: the server's dock_doc leaves out a re-learnt pose more than RELEARNT_MAX_M / RELEARNT_MAX_DEG from
+        # the file's (the old east box (-6.93, -6.91) left in the robot's spots file after the box moved 5.8 m to the
+        # multimedia door) -- the walks then dock by floor1.json, the room's dock is the new box: the sim does the same
+        from app import event_host as eh
+
+        off, turn = eh.relearnt_off(learnt["pose"], file_pose)
+        if off > eh.RELEARNT_MAX_M or turn > eh.RELEARNT_MAX_DEG:
+            return {"pose": file_pose,
+                    "from": "floor1.json (%s) -- the re-learnt %s (%s) is %.2f m / %.1f deg away: left out, as dock_doc does"
+                            % (ROUTE_FILE.name, learnt.get("recorded_at") or "?", learnt["source"], off, turn),
+                    "file_pose": file_pose, "relearnt": None}
         return {"pose": learnt["pose"], "from": "re-learnt at the robot %s (%s)" % (learnt.get("recorded_at") or "?", learnt["source"]),
                 "file_pose": file_pose, "relearnt": learnt["pose"]}
     return {"pose": file_pose, "from": "floor1.json (%s)" % ROUTE_FILE.name, "file_pose": file_pose, "relearnt": None}
@@ -503,6 +584,35 @@ def clear_seen_empty(truth: Grid, parts) -> int:
     return n
 
 
+def clear_dock_way(truth: Grid, dock, far_m: float, *, roll_off_deg: float = ws.ROLL_OFF_DEG,
+                   profile: rp.RobotProfile | None = None) -> int:
+    """Take out of the truth what TODAY's dock pose says the base itself stands on and rolls through: its footprint ON
+    the dock and the strip of its width along the dock's line out to `far_m` (where every way home turns and backs in
+    from, `back_from_m`; the line is the base's true axis there, the dock's heading turned by `roll_off_deg`). Cells
+    whose centre lies under the base -- not the arms' wider reach, which no one has seen against the box's sides.
+    -> how many cells.
+
+    Why (26 Nov ~01:20, the coordinator: every card-1 pre-flight exited 1 on "arms -0.04 m at (-7.17, -6.75)"): the
+    dock moved ~0.25 m east of 16 Nov's (to (-6.87, -6.78) 172.4 at 19:35 on 25 Nov; (-6.856, -6.788) 173.9 re-measured
+    at 00:57 on 26 Nov) and 16 Nov's nook furniture behind the OLD dock -- in SEEN_EMPTY's blind spot, behind her on 20
+    Nov -- now lies under the base ON the new dock (cells at 0.27-0.34 m aside of its line, 0.02 m from the dock pose,
+    inside the 0.35 m half-width). A base cannot stand in a table: on 25 Nov 22:48-23:55 she backed in along that line
+    and charged four times at (-6.87, -6.78) 172.4 (0.4-2.3 cm aside), and walked out of the box along it every card-1
+    rehearsal. Beside the base (the arms' 4 cm each side of it) the 16 Nov cells stay: what stands beside her in the
+    box is not known."""
+    p = profile or rp.EMMA
+    x, y, deg = (float(v) for v in dock[:3])
+    a = math.radians(deg + roll_off_deg)
+    ux, uy = math.cos(a), math.sin(a)
+    rows, cols = np.nonzero(truth.occ)
+    px_, py_ = truth.ox + (cols + 0.5) * truth.res - x, truth.oy + (rows + 0.5) * truth.res - y
+    out, lat = px_ * ux + py_ * uy, -px_ * uy + py_ * ux
+    half_l, half_w = p.body.length_m / 2.0, p.body.width_m / 2.0
+    m = (out >= -half_l) & (out <= float(far_m) + half_l) & (np.abs(lat) <= half_w)
+    truth.occ[rows[m], cols[m]] = False
+    return int(m.sum())
+
+
 def load_layout(name: str = CURRENT, *, dock=None, spots_file=None) -> Layout | None:
     """None when the night's files are not on this machine (they are gitignored).
 
@@ -517,11 +627,19 @@ def load_layout(name: str = CURRENT, *, dock=None, spots_file=None) -> Layout | 
     except OSError:
         return None
     today = dock is None and name == CURRENT
-    cleared = clear_seen_empty(truth, SEEN_EMPTY) if today else 0
+    cleared = clear_seen_empty(truth, spec.get("seen_empty") or ()) if today else 0
+    cleared_way = 0
+    if today:
+        # the base's own footprint on today's dock and its way in (clear_dock_way): follows the dock wherever today's
+        # files put it, not 16 Nov's
+        far = float((_read(ROUTE_FILE, "the floor-1 route file").get("dock") or {}).get("back_from_m") or 0.45)
+        cleared_way = clear_dock_way(truth, todays_dock(spots_file)["pose"], far)
     lay = Layout(truth, board, spec["dock"], glass=_phantoms(ROOT / spec["findings"], truth),
                  hazards=event_hazards(), name=name)
     lay.put_above(ABOVE_LIDAR)                                    # floor 1's counter: there every night (never moved)
-    lay.cleared = cleared
+    lay.cleared, lay.cleared_way = cleared, cleared_way
+    if today:
+        lay.box_exit_m = BOX_EXIT_M                              # the arms judged from there (FloorWorld._judge)
     if today:
         apply_todays_dock(lay, spots_file)
     elif isinstance(dock, (tuple, list)):
@@ -555,8 +673,18 @@ class FloorWorld:
     def __init__(self, layout: Layout, start, *, seed: int = 0, roll_off_deg: float = ws.ROLL_OFF_DEG,
                  people=(), things=(), lag_s: float = ws.LAG_S, loc: bool = True, arrive_scale: float = 1.0,
                  nook_slides: float = NOOK_SLIDES,
-                 pose_noise_m: float = 0.004, pose_noise_deg: float = 0.15, profile: rp.RobotProfile | None = None):
+                 pose_noise_m: float = 0.004, pose_noise_deg: float = 0.15, profile: rp.RobotProfile | None = None,
+                 box_jump: dict | None = None, odo_gone_within_m: float | None = None):
         self.lay = layout
+        # Adverse cases of the dock's box (26 Nov, floor 1, the dock and its box turned to ~181 deg: "the board's pose
+        # jumped 0.17-0.19 m / 0-1° while backing", 0.5-1.1 m out, four reverses of six; the wheels did not jump):
+        # `box_jump` {"m", "deg", "within_m", "dir_deg" (from the dock's line, outward = 0; default 180 = deeper, as the
+        # 23 Nov flips went), "period_s" (None = it stays; else it flips back and forth, 23 Nov's two fits)} -- the
+        # BOARD'S pose stepping that far while she is within `within_m` out on the dock's line, facing out; the base
+        # and the wheels never move for it. `odo_gone_within_m`: the wheels' odometry stops answering (None, for
+        # good) once she reverses past that far out.
+        self.box_jump, self.odo_gone_within_m, self.odo_gone = box_jump, odo_gone_within_m, False
+        self._box_in_at = None
         # the robot's body, lidar, motion and planner (app/robot_profile.py; Emma = the constants
         # above, the same floats -- tests/test_robot_profile.py)
         p = self.p = profile or rp.EMMA
@@ -615,6 +743,10 @@ class FloorWorld:
         self.min_side_arm_gap = 9.0
         self.side_arm_at = None
         self.trace = None                                         # [(t, x, y, yaw)] of the TRUE base, when asked
+        # on TODAY's layout the arms are judged once she is BOX_EXIT_M out of the dock (0.30 on the dock, as ever); the
+        # least gap in between is kept apart
+        self.judge_from_m = max(0.30, float(getattr(layout, "box_exit_m", 0.0) or 0.0))
+        self.min_box_arm_gap = 9.0
 
     def reset_judge(self) -> None:
         """What a walk is judged by, from zero (a sequence of walks in one world: event_day)."""
@@ -624,6 +756,7 @@ class FloorWorld:
         self.touched, self.arm_gap_at, self.tight = [], None, {}
         self.min_side_arm_gap = 9.0
         self.side_arm_at = None
+        self.min_box_arm_gap = 9.0
 
     def arm_points(self) -> np.ndarray:
         """What the arms meet near her: the truth at the lidar's plane and what stands above it."""
@@ -645,6 +778,10 @@ class FloorWorld:
         t = self.base.t
         out = []
         for p in self.people:
+            # `on_legs` (a sequence's people by leg, 26 Nov: card 1's guests gone by card 3, or still standing there):
+            # there only while one of those legs walks or stands after its walk (run_sequence's `leg_index`)
+            if p.get("on_legs") is not None and getattr(self, "leg_index", None) not in p["on_legs"]:
+                continue
             if p.get("from_s", 0.0) <= t <= p.get("to_s", 1e9):
                 at = p["at"]
                 if p.get("to"):                                   # walking across: from `at` to `to`
@@ -698,7 +835,27 @@ class FloorWorld:
     # -- the board's pose --
     def _board_exact(self):
         b = self.base
-        return (b.x + self.e[0], b.y + self.e[1], rl.wrap_pi(b.yaw - self.off))
+        jx, jy, jw = self._box_jump_now()
+        return (b.x + self.e[0] + jx, b.y + self.e[1] + jy, rl.wrap_pi(b.yaw - self.off + jw))
+
+    def _box_jump_now(self) -> tuple[float, float, float]:
+        """`box_jump`: the board's pose step while she is in the dock's box (x, y, yaw) -- 0 elsewhere."""
+        j = self.box_jump
+        if not j:
+            return 0.0, 0.0, 0.0
+        out, lat = self.out_lat()
+        inside = -0.30 < out < float(j["within_m"]) and abs(lat) < 0.5 and \
+            abs(rl.wrap_pi(self.base.yaw - self.dyaw)) < math.radians(30.0)
+        if not inside:
+            self._box_in_at = None
+            return 0.0, 0.0, 0.0
+        if self._box_in_at is None:
+            self._box_in_at = self.base.t
+        period = j.get("period_s")
+        if period and int((self.base.t - self._box_in_at) / float(period)) % 2:
+            return 0.0, 0.0, 0.0                                  # flipped back (23 Nov: two fits, 16-24 cm apart)
+        a = self.dyaw + math.radians(float(j.get("dir_deg", 180.0)))
+        return float(j["m"]) * math.cos(a), float(j["m"]) * math.sin(a), math.radians(float(j.get("deg", 0.0)))
 
     def _score(self, pose, pts) -> float:
         return self.fit.score(pose, pts, max_pts=LOC_PTS) if len(pts) >= 20 else 0.0
@@ -786,6 +943,17 @@ class FloorWorld:
             self.bumped = False
             return [{"type": "BUMPER_TRIGGERED"}]
         return []
+
+    #: The front sonars with nothing ahead (getsensorvalues on the robot 25 Nov: 5.0 m + each one's distance from her centre).
+    SONARS_CLEAR = {0: 5.2, 5: 5.1, 6: 5.11}
+
+    def front_sonars(self) -> dict | None:
+        """board_walk `Walker.front_sonars` here: {0/5/6: metres} -- nothing near unless a test says otherwise
+        (`sonar_fn`, a callable: {id: m}, or None = unreadable). NOT a model of what the sonars see: the walls and the
+        people of this world are the lidar's, and the base never holds itself for them (only `_wheels_held`-style
+        tests do). Read only while a glide weighs a hold the lidar does not see (review 26 Nov round 6)."""
+        fn = getattr(self, "sonar_fn", None)
+        return fn() if fn is not None else dict(self.SONARS_CLEAR)
 
     def set_speed(self, v) -> None:
         self.speed = min(float(v), self.p.motion.max_speed_mps)
@@ -994,6 +1162,12 @@ class FloorWorld:
         pts = np.vstack([sol, extra]) if len(extra) else sol
         return ws.rect_gap(pts, pose, self.foot_l, self.foot_w_base)
 
+    def _on_the_dock(self, within: float) -> bool:
+        """Her centre `within` out of the dock along its line, IN its lane (DOCK_LANE_HALF_M): where the dock's own
+        exemptions hold -- never by the line's projection alone (26 Nov, above DOCK_LANE_HALF_M)."""
+        out, lat = self.out_lat()
+        return out <= within and abs(lat) <= DOCK_LANE_HALF_M
+
     def _touch(self, what: str) -> None:
         b = self.base
         self.touched.append("%s at (%.2f, %.2f) t=%.0fs" % (what, b.x, b.y, b.t))
@@ -1004,12 +1178,14 @@ class FloorWorld:
         arms = self.arm_points()                                  # + the counter's top: the arms meet it
         gap_arms = ws.rect_gap(arms, b.pose, self.reach_l, self.foot_w_arms)
         gap_base = ws.rect_gap(sol, b.pose, self.foot_l, self.foot_w_base)
-        out, _ = self.out_lat()
+        out, lat = self.out_lat()
+        if abs(lat) > DOCK_LANE_HALF_M:
+            out = 9.0                                             # not in the dock's lane: nowhere near it (above)
         if self.side_arm is not None:
             g = box_gap(arms, b.pose, self.side_arm)
             if g < self.min_side_arm_gap:                         # on the dock too (above)
                 self.min_side_arm_gap, self.side_arm_at = g, (round(b.x, 2), round(b.y, 2))
-        if out > 0.30:                                            # on the dock she is against it by design
+        if out > self.judge_from_m:                               # on the dock she is against it by design
             if gap_arms <= 0.0 and self.min_arm_gap > 0.0:
                 self._touch("arms")
             if gap_arms < self.min_arm_gap:
@@ -1018,6 +1194,9 @@ class FloorWorld:
             if gap_arms < TIGHT_M:
                 key = (round(b.x * 4) / 4, round(b.y * 4) / 4)
                 self.tight[key] = min(self.tight.get(key, 9.0), gap_arms)
+        elif out > 0.30:                                          # in today's box (BOX_EXIT_M): kept apart
+            self.min_box_arm_gap = min(self.min_box_arm_gap, gap_arms)
+        if out > 0.30:
             self.min_base_gap = min(self.min_base_gap, gap_base)
         extra = self._extra_returns()
         if len(extra):
@@ -1047,7 +1226,7 @@ class FloorWorld:
                 extra = self._extra_returns()
                 b.env = np.vstack([near, extra]) if len(extra) else near
                 b.step(*self.cmd)
-                if abs(b.v) > 1e-3 and self._base_gap(b.pose) <= 0.0 and self.out_lat()[0] > 0.30:
+                if abs(b.v) > 1e-3 and self._base_gap(b.pose) <= 0.0 and not self._on_the_dock(0.30):
                     b.x, b.y = before                             # against something: the wheels stop
                     b.v = 0.0
                     if not self.touched or not self.touched[-1].startswith("base"):
@@ -1131,6 +1310,15 @@ def wheel_odo(w: "FloorWorld") -> tuple[float, float, float]:
     return ox, oy, oyaw
 
 
+def odo_answer(w: "FloorWorld") -> tuple[float, float, float] | None:
+    """`wheel_odo`, or None for good once the world's `odo_gone_within_m` has been passed reversing (the adverse case:
+    `getodopose` stops answering in the box)."""
+    if w.odo_gone_within_m is not None and not w.odo_gone and w.base.v < -0.01 \
+            and w.out_lat()[0] < float(w.odo_gone_within_m):
+        w.odo_gone = True
+    return None if w.odo_gone else wheel_odo(w)
+
+
 def _drive(w: "FloorWorld", doc: dict, steps: list[dict], max_s: float) -> tuple[str, str, list, list]:
     """One board_walk run of `steps` in the world as it stands -- a fresh Walker from a freshly read
     board_walk.py, as event_walk spawns one per walk. -> (end, reason, said, events)."""
@@ -1161,9 +1349,10 @@ def _drive(w: "FloorWorld", doc: dict, steps: list[dict], max_s: float) -> tuple
     walker.say = said.append
     walker.event = lambda **f: events.append(f)
     walker.scan = w.scan
+    walker.front_sonars = w.front_sonars                 # the sonars a glide asks at a stall / a board hold (26 Nov r6)
     walker.screen = lambda action: said.append("screen %s (not simulated)" % action)
     # the wheels' odometry the glides go by (24 Nov, on the robot: scale 0.974-0.989 over four legs, 1-2 deg of turn a leg)
-    walker._glide_odo = lambda: wheel_odo(w)
+    walker._glide_odo = lambda: odo_answer(w)
 
     class TooLong(Exception):
         pass
@@ -1208,6 +1397,7 @@ def _walk_result(w: "FloorWorld", end: str, reason: str, said: list, events: lis
             "pose": (round(w.base.x, 2), round(w.base.y, 2), round(math.degrees(w.base.yaw), 1)),
             "board_pose": tuple(round(v, 2) for v in w._board_exact()[:2]),
             "min_arm_gap": round(w.min_arm_gap, 3), "min_base_gap": round(w.min_base_gap, 3), "arm_gap_at": w.arm_gap_at,
+            "min_box_arm_gap": round(w.min_box_arm_gap, 3),
             "min_person_gap": round(w.min_person_gap, 3), "min_hazard": {k: round(v, 2) for k, v in w.min_hazard.items()},
             "max_err_m": round(w.max_err, 2), "min_q": w.min_q, "low_fit_s": round(w.low_fit_s, 0),
             "touched": w.touched, "legs": legs,
@@ -1240,8 +1430,10 @@ def stop_kind(reason: str) -> str:
 ROUTE_FILE = ROOT / "data" / "robot" / "waypoints" / "floor1.json"
 EVENT_FILE = ROOT / "data" / "events" / "floor1_event.json"
 CEREMONY_FILE = ROOT / "data" / "ceremony" / "floor1_ceremony.json"
-#: The dock's keys board_walk reads (a package's dock carries notes and sources beside them).
-DOCK_KEYS = ("pose", "approach", "estimated", "back_from_m", "axis_offset_deg", "leave_by_approach")
+#: The dock's keys board_walk reads (a package's dock carries notes and sources beside them) -- and `leave_lane_m`, the
+#: server's (event_host.at_the_dock, walking audit 29 Nov: "at the dock" ends that far out on its line, so screen_end
+#: 1.9 m out is no longer walked out by the approach first); event_walk writes the whole dock into the walk's file.
+DOCK_KEYS = ("pose", "approach", "estimated", "back_from_m", "axis_offset_deg", "leave_by_approach", "leave_lane_m")
 
 
 class InputError(Exception):
@@ -1266,7 +1458,11 @@ def route_doc(layout: Layout, *, event: bool = False) -> dict:
     """The document a walk runs under, as the robot writes it: floor1.json's dock (pose,
     approach, the way home) -- a floor1.json path run by board_walk reads the file as it is --
     and for an event walk what app/event_walk.py writes round it, with the dock pose re-learnt
-    at the robot laid over the file's (event_host.dock_doc) when there is one."""
+    at the robot laid over the file's (event_host.dock_doc) when there is one. The event walk's
+    bars are the ones its route file carries (`_route_file`: WALK_MIN_QUALITY / WALK_MIN_FIT --
+    Q 30 and no fit gate since 30 Nov ~16:15), not MIN_QUALITY / MIN_FIT, which card 1's
+    readiness, the box's view and the dock still read: the simulator ran the robot's walks
+    under the old gates until 30 Nov evening."""
     given = getattr(layout, "route_dock", None)
     if given:
         # a layout from a map package carries its own dock (pose, approach, the way home)
@@ -1275,8 +1471,8 @@ def route_doc(layout: Layout, *, event: bool = False) -> dict:
         if event:
             from app import event_walk
 
-            doc.update(events=True, patience_s=event_walk.PATIENCE_S, min_quality=event_walk.MIN_QUALITY,
-                       min_fit=event_walk.MIN_FIT)
+            doc.update(events=True, patience_s=event_walk.PATIENCE_S, min_quality=event_walk.WALK_MIN_QUALITY,
+                       min_fit=event_walk.WALK_MIN_FIT)
         return doc
     dock = _read(ROUTE_FILE, "the floor-1 route file").get("dock")
     if not isinstance(dock, dict) or "pose" not in dock:
@@ -1290,8 +1486,8 @@ def route_doc(layout: Layout, *, event: bool = False) -> dict:
     if event:
         from app import event_walk
 
-        doc.update(events=True, patience_s=event_walk.PATIENCE_S, min_quality=event_walk.MIN_QUALITY,
-                   min_fit=event_walk.MIN_FIT)
+        doc.update(events=True, patience_s=event_walk.PATIENCE_S, min_quality=event_walk.WALK_MIN_QUALITY,
+                   min_fit=event_walk.WALK_MIN_FIT)
     return doc
 
 
@@ -1417,11 +1613,18 @@ def event_plan(layout: Layout, spots: dict[str, dict] | None = None) -> dict:
                 start = at(a)
                 # the server's own builder for every walk to a spot (event_host.walk_steps, 23 Nov): its big turns
                 # watched by us, from where she starts
-                walks["event %s -> %s" % (a, b)] = (et.leg_steps(walkable[b], start, dock), start)
+                # `spots`: from a spot with a `leave_via` (the globe's, 26 Nov) out by it first, as event_host.walk_steps
+                # -- and its first turn before the map's gates, as the staff list's go_spot (and go_home's "dock") sends
+                # it since the walking audit of 29 Nov (event_tour.turn_first: at the guests' place facing them the lidar
+                # lay on the board's map 0.11, and every walk from there was refused). A scene's own walk
+                # (event_host._walk_to) and the roam's carry no turn_first: their gates face where she stood
+                walks["event %s -> %s" % (a, b)] = (et.turn_first(et.leg_steps(walkable[b], start, dock, spots=walkable)),
+                                                    start)
                 if et.head_on_point(walkable[b]) is not None:
                     # a walk that ends in the handshake there comes straight in from its head-on point (owner 23 Nov:
                     # card 1's counter leg and its by-hand twin, card 2 -- pressed from wherever she is)
-                    walks["event %s -> %s head-on" % (a, b)] = (et.leg_steps(walkable[b], start, dock, head_on=True), start)
+                    walks["event %s -> %s head-on" % (a, b)] = (et.turn_first(et.leg_steps(
+                        walkable[b], start, dock, head_on=True, spots=walkable)), start)
         for sc in doc.get("scenes") or []:
             raw = next((r for r in json.loads(EVENT_FILE.read_text(encoding="utf-8")).get("scenes", []) if r.get("id") == sc["id"]), {})
             want = raw.get("spot")
@@ -1456,9 +1659,12 @@ def event_plan(layout: Layout, spots: dict[str, dict] | None = None) -> dict:
                     # card 1 as the ceremony's first step (owner 23 Nov): its walks are card 1's tour, simulated as
                     # TOUR_NAME -- it leaves her at its counter, where the ceremony's next walk sets out from
                     sc = next((s for s in doc.get("scenes") or [] if s.get("id") == st.get("scene")), None)
-                    counter = ((sc or {}).get("tour") or {}).get("counter")
+                    tour = (sc or {}).get("tour") or {}
+                    counter = tour.get("counter")
                     if counter in walkable:
                         prev = counter
+                    if tour.get("end") in walkable:
+                        prev = tour["end"]                    # its own end spot since 24 Nov (card 1's `end`)
                     continue
                 if st.get("do") != "walk" or not st.get("spot"):
                     continue
@@ -1472,10 +1678,26 @@ def event_plan(layout: Layout, spots: dict[str, dict] | None = None) -> dict:
                 else:
                     start, frm = at(prev), prev
                 steps = eh.spot_steps(walkable[sid])
-                walks["ceremony %s: %s -> %s" % (part.get("n"), frm, sid)] = (et.leg_steps(walkable[sid], start, dock), start)
+                meet = eh.meet_of(walkable[sid], walkable)
+                if meet is not None and meet["spot"] in walkable:
+                    # card 3's meet (owner 26 Nov ~00:20, event_host.go_spot): first to the meet's spot by card 1's way in,
+                    # the gesture there, then on from it -- two walks, both checked
+                    walks["ceremony %s: %s -> %s (the meet before %s)" % (part.get("n"), frm, meet["spot"], sid)] = (
+                        eh.meet_leg(walkable[meet["spot"]], start, dock, meet, spots=walkable), start)
+                    start, frm = at(meet["spot"]), meet["spot"]
+                # go_spot's own (event_host.go_spot `spot_walk`): after the meet every turn at the slow rate
+                # (after_invitation_steps), then its first turn before the map's gates (turn_first, 29 Nov)
+                on = et.leg_steps(walkable[sid], start, dock, spots=walkable)
+                walks["ceremony %s: %s -> %s" % (part.get("n"), frm, sid)] = (
+                    et.turn_first(eh.after_invitation_steps(on) if meet is not None and meet["spot"] in walkable else on),
+                    start)
                 prev = sid
         if prev is not None:
-            walks["ceremony end: %s -> dock" % prev] = (eh.route_from([{"do": "dock"}], at(prev)[:2], dock), at(prev))
+            # home as the server walks it (go_home -> go_spot("dock") -> walk_steps): out by the spot's `leave_via` first,
+            # its first turn before the map's gates (turn_first, 29 Nov)
+            home = (et.turn_first(et.leg_steps(walkable["dock"], at(prev), dock, spots=walkable)) if "dock" in walkable
+                    else eh.route_from([{"do": "dock"}], at(prev)[:2], dock))
+            walks["ceremony end: %s -> dock" % prev] = (home, at(prev))
         return {"walks": walks, "where": where, "standing": standing, "not_checked": not_checked, "pageant": pageant,
                 "wave_after": wave_after}
     finally:
@@ -1507,12 +1729,9 @@ def debut_steps(scene: dict) -> list[dict]:
     tests/test_floor_sim.py holds the two to the same steps."""
     from app import event_host as eh
 
-    step = {"forward": float(scene["forward_m"]), "speed": eh.FORWARD_SPEED, "label": "เดินออกไปข้างหน้า"}
-    if scene.get("pageant") and not scene.get("walk_out_of_box"):
-        step["right_clear_m"] = eh.PAGEANT_RIGHT_CLEAR_M
-    if scene.get("walk_out_of_box"):
-        step["short_ok"] = False                          # all of it, or not out (event_host.ahead_steps)
-    return [step]
+    # the server's own builder of that step since 26 Nov (event_host.ahead_step: ahead_steps once its floor-hazard check
+    # passed) -- before, a copy of it here
+    return [eh.ahead_step(scene)]
 
 
 def debut_arm(scene: dict) -> tuple[str, dict]:
@@ -1954,9 +2173,13 @@ def tour_sequences(layout: Layout, spots: dict[str, dict] | None = None) -> dict
     dock = dict(dock or {}, **ev["dock"])
     start = tuple(ev["dock"]["pose"])
 
-    def built(spot, head_on=False, via=None, end=False):
+    def built(spot, head_on=False, via=None, end=False, came_from=None):
+        # `came_from` (30 Nov, chat aa): the server's leg (event_tour._leg) plans with the event file's spots and the
+        # plan's walk before -- out of a `straight` spot (Khun Miki at the globe) by its gate on the wheels. This planner
+        # left both out for the legs after the counter and walked the map's glide there instead of the server's way.
+        extra = {"spots": all_spots, "came_from": came_from} if came_from else {}
         return lambda pose: event_tour.leg_steps(spot, (pose[0], pose[1], math.degrees(pose[2])), dock, head_on=head_on,
-                                                 via=via, glide=tour.get("glide"), end=end)
+                                                 via=via, glide=tour.get("glide"), end=end, **extra)
 
     words, keys = debut_arm(debut)
     # the counter's walk ends in Khun Miki's handshake: straight in from its head-on point (owner 23 Nov, the plan's
@@ -1967,7 +2190,10 @@ def tour_sequences(layout: Layout, spots: dict[str, dict] | None = None) -> dict
              "doc": ev, "steps": built(counter, head_on=not tour.get("via"), via=tour.get("via")), "handshake": True,
              "after_s": COUNTER_STAND_S,
              "rear_check": True}]
-    for k, gid in enumerate(tour["guests"]):
+    # the debut tour's `end_at_counter` (owner 30 Nov 23:24: card 1 ends at Khun Miki, the guests by joystick --
+    # event_tour.planned): no guest leg, no walk to the end spot; card 2 there, then home from his spot by its gate
+    at_counter = tour.get("end_at_counter") is True
+    for k, gid in enumerate([] if at_counter else tour["guests"]):
         pose, src = given(gid)
         guest_at = None
         if pose is None or pose[2] is None:
@@ -1980,7 +2206,8 @@ def tour_sequences(layout: Layout, spots: dict[str, dict] | None = None) -> dict
             guest_at = (pose[0] + back * math.cos(h), pose[1] + back * math.sin(h))
         spot = {"name_th": (all_spots.get(gid) or {}).get("name_th") or gid, "pose": pose}
         legs.append({"what": "card %d (tour): to the guest %s (%s), the handshake there" % (card[debut["id"]], gid, src),
-                     "doc": ev, "steps": built(spot, head_on=True), "tour_guest": True, "spot_pose": tuple(pose),
+                     "doc": ev, "steps": built(spot, head_on=True, came_from=tour["guests"][k - 1] if k else tour["counter"]),
+                     "tour_guest": True, "spot_pose": tuple(pose),
                      "guest_at": guest_at,
                      "after_s": GUEST_STAND_S, "rear_check": True,
                      "guests": [{"at": guest_at, "from_s": 0.0, "to_s": 1e9, "tour_guest": gid}]})
@@ -1992,20 +2219,27 @@ def tour_sequences(layout: Layout, spots: dict[str, dict] | None = None) -> dict
     if epose is not None and epose[2] is not None:
         # the tour's own end spot (owner 24 Nov): where the round ends, not the handshake's place at the counter
         end.update(pose=epose, steps=None)
-        back.update(what="card %d (tour): to the end spot (%s)" % (card[debut["id"]], tour["end"]), steps=built(end, end=True),
+        back.update(what="card %d (tour): to the end spot (%s)" % (card[debut["id"]], tour["end"]),
+                    steps=built(end, end=True, came_from=(tour["guests"] or [tour["counter"]])[-1]),
                     spot_pose=tuple(epose), end_spot=True)
     home = {"what": "card %d %s: home, the event's dock walk" % (card[home_sc["id"]], home_sc["id"]), "doc": ev,
             "steps": built(all_spots[home_sc["spot"]]) if end else built_plain(eh.spot_steps(all_spots[home_sc["spot"]]), dock)}
+    if at_counter:
+        home.update(what="card %d %s: home from %s (card 1 ended there), the event's dock walk" % (
+            card[home_sc["id"]], home_sc["id"], tour["counter"]),
+            steps=built(all_spots[home_sc["spot"]], came_from=tour["counter"]))
     if tour.get("via") or tour.get("end"):
         # Khun Miki, standing in front of her spot all the while she is there (review 24 Nov: the walk home and the guests'
         # walks pass her and the simulator had nobody there); the marked round only -- the older tours are as they were
         hm = math.radians(cdeg)
         back_m = FOOT_L / 2 + TOUR_FRONT_TO_GUEST_M + PERSON_R
         miki = {"at": (cx + back_m * math.cos(hm), cy + back_m * math.sin(hm)), "from_s": 0.0, "to_s": 1e9, "tour_guest": "miki"}
-        for leg in legs[1:] + [back, home]:
+        for leg in legs[1:] + ([home] if at_counter else [back, home]):
             leg["guests"] = list(leg.get("guests") or []) + [dict(miki)]
-    legs += [back, home]
+    legs += [home] if at_counter else [back, home]
     seqs = {TOUR_NAME: legs}
+    if at_counter:
+        return seqs                                       # (no guest, so no unmarked guest's walk-up either)
     # a guest spot not marked: what the card does TODAY (owner 23 Nov: "ส่วนจุดแขกตอนนี้ให้หุ่นหันหลังแล้วเดินไปตรงๆก็เจอคน
     # แล้วทักทายได้ไหม") -- one guest card 3's way, its `walk_up` spot (guest_front: turned round at the counter, straight up
     # to whoever stands there, event_tour.planned), the guest where card 3's is ASSUMED (HANDSHAKE_GUEST_AT_M ahead)
@@ -2201,6 +2435,25 @@ def guest_faults(rows: list[dict]) -> list[str]:
     return bad
 
 
+def gate_refused(kind: str, reason: str, events: list[dict], secs: float) -> bool:
+    """Would the server ask a walk that ended so again (a leg's `gate_again`, walking audit 29 Nov)? The map's gates'
+    Stop (event_tour._GATE_STOP: board_walk's Q / the lidar's fit) and, by `kind`:
+    "card1" -- card 1's legs (event_tour._leg's GATE_AGAIN, `_gate_again`): refused at the start or ended by those gates;
+    "start" -- go_spot / go_home / card 3's meet (event_host._start_gate_again): only event_walk.start's own "gate", the
+    walker stopped before it said `started` within GATE_WAIT_S (TURN_FIRST_WAIT_S when it turned first); past that the
+    start answered "walking" and its end is the walk's."""
+    from app import event_tour, event_walk
+
+    if not isinstance(reason, str) or not event_tour._GATE_STOP.match(reason):
+        return False
+    if kind == "card1":
+        return True
+    if kind != "start" or any(e.get("started") for e in events):
+        return False
+    turned = any(e.get("turn_first") is not None for e in events)
+    return secs <= (max(event_walk.GATE_WAIT_S, event_walk.TURN_FIRST_WAIT_S) if turned else event_walk.GATE_WAIT_S)
+
+
 def run_sequence(layout: Layout, legs: list[dict], *, seed: int = 0, max_s: float = 1500.0, settle_s: float = 2.0,
                  **world) -> dict:
     """The walks of `legs` one after another in ONE world (the board's pose error, what its lidar has seen and
@@ -2224,11 +2477,47 @@ def run_sequence(layout: Layout, legs: list[dict], *, seed: int = 0, max_s: floa
         w.side_arm = PAGEANT_ARM_BOX if leg.get("pageant") else None
         t0, i0 = w.base.t, len(w.trace)
         end, reason, said, events = _drive(w, leg["doc"], steps, max_s)
+        # the map's gates refused it: asked again as the server asks (`gate_again`, walking audit 29 Nov) -- the leg is
+        # judged and timed over every try, its steps the last try's built from where she stood then
+        tries, gate_until, first, t_try, this_try = 0, None, None, t0, events
+        kind = leg.get("gate_again") if callable(leg["steps"]) else None
+        while kind and end != "done" and gate_refused(kind, reason, this_try, w.base.t - t_try):
+            from app import event_tour
+
+            now = w.base.t
+            if kind == "card1":
+                # event_tour._leg: gate_until from the first refusal; a try begun at or past it was not `gate_ok` --
+                # its refusal ends the card
+                if gate_until is not None and t_try >= gate_until:
+                    break
+                gate_until = now + event_tour.GATE_AGAIN_S if gate_until is None else gate_until
+            else:
+                # event_host._start_gate_again: no more once the next try would begin past GATE_AGAIN_S from the first
+                first = now if first is None else first
+                if now - first + event_tour.GATE_AGAIN_GAP_S > event_tour.GATE_AGAIN_S:
+                    break
+            w.cmd = (0.0, 0.0)
+            w.action = None
+            w.sleep(event_tour.GATE_AGAIN_GAP_S)
+            here = w.pose()
+            steps = leg["steps"](here)
+            said.append("gate again (%s) %.1f s after the leg began: %s" % (kind, w.base.t - t0, reason[:80]))
+            t_try = w.base.t
+            end, reason, more_said, this_try = _drive(w, leg["doc"], steps, max_s)
+            said += more_said
+            events = events + this_try
+            tries += 1
         w.cmd = (0.0, 0.0)
         w.action = None
         w.sleep(1.0)
         res = _walk_result(w, end, reason, said, events, w.base.t - t0 - 1.0)
-        res.update(what=leg["what"], steps=steps, trace=(i0, len(w.trace)))
+        res.update(what=leg["what"], steps=steps, trace=(i0, len(w.trace)), gate_again=tries)
+        if leg.get("arm_down_s") and end == "done":
+            # CEREMONY_WAVE_WALKING: the hand comes down from her line's end, mostly on the way -- what is left of it she
+            # stands through with the arm still out (judged), before the handshake
+            left = max(0.0, float(leg["arm_down_s"]) - (w.base.t - t0))
+            w.sleep(left)
+            res["arm_down_wait_s"] = round(left, 1)
         if leg.get("pageant"):
             res.update(min_side_arm_gap=round(w.min_side_arm_gap, 3), side_arm_at=w.side_arm_at)
         w.side_arm = None                                         # the arm comes down after the walk (event_pageant)
@@ -2253,6 +2542,12 @@ def run_sequence(layout: Layout, legs: list[dict], *, seed: int = 0, max_s: floa
             from app import event_tour
 
             res["rear_turns"] = event_tour.rear_turns(steps, (here[0], here[1], math.degrees(here[2])))
+        if leg.get("ends_at") is not None and end == "done":
+            # the ceremony (26 Nov): where the leg meant to leave her (x, y, heading deg | None) against where she stands
+            ex, ey, edeg = leg["ends_at"]
+            res["ends_at"] = {"err_m": round(math.hypot(w.base.x - ex, w.base.y - ey), 3),
+                              "face_err_deg": None if edeg is None else round(abs(
+                                  (math.degrees(w.base.yaw) - float(edeg) + 180.0) % 360.0 - 180.0), 1)}
         parts.append(res)
         if end != "done":
             break
@@ -2287,6 +2582,7 @@ def sequence_as_walk(seq: dict) -> dict:
                reason="" if bad is None else "%s: %s" % (bad["what"], bad["reason"]),
                s=round(sum(p["s"] for p in parts), 1), min_hazard=hz,
                min_arm_gap=min(p["min_arm_gap"] for p in parts), min_base_gap=min(p["min_base_gap"] for p in parts),
+               min_box_arm_gap=min(p.get("min_box_arm_gap", 9.0) for p in parts),
                arm_gap_at=min(parts, key=lambda p: p["min_arm_gap"])["arm_gap_at"],
                min_person_gap=min(p["min_person_gap"] for p in parts), max_err_m=max(p["max_err_m"] for p in parts),
                min_q=min(p["min_q"] for p in parts), low_fit_s=sum(p["low_fit_s"] for p in parts),
@@ -2704,7 +3000,7 @@ def event_day(runs: int = 20, seed: int = 0, *, layout: Layout | None = None, ou
     """The event-day sequence's report (and, with `png_dir`, a picture a way home) -> {name: summary}."""
     layout = layout or load_layout(spots_file=spots_file)
     if layout is None:
-        raise InputError("the 16 Nov layout is not on this machine: nothing to walk in")
+        raise InputError(no_layout_words())
     seqs = event_day_sequences(layout)
     if not seqs:
         raise InputError("the event file has no debut card (walk ahead with the pageant), no counter card (a scene to beside_host with the handshake), or no card that goes home (a scene whose spot is the dock)")
@@ -2774,6 +3070,426 @@ def event_day(runs: int = 20, seed: int = 0, *, layout: Layout | None = None, ou
             # one way home is enough: the guest stands on cards 1-2
             sm["in_the_way"] = _in_the_way_report(layout, legs, in_the_way, seed, out)
             sm["new"] = sm["new"] + [b for row in sm["in_the_way"].values() for b in row["new"]]
+    return res
+
+
+# ---- the ceremony's walking, rehearsed in one world (26 Nov) ----------------------------------------------------
+# The coordinator, 26 Nov (the owner: prove the walks in the simulator so that on the day everything runs by itself):
+# ONE command, ONE world, the whole ceremony's walking in the day's order, each leg built where the board says she
+# stands by the SERVER's own builders -- tests/test_floor_sim_ceremony.py holds every route to what the server hands
+# board_walk (card 1 pressed through the ceremony order, card 3 through event_host.go_spot, home through go_home):
+#   card 1 (event_tour._ceremony_run): out of the box rolling into the corner glide, ONE walker (event_host.ahead_step +
+#     event_tour.corner_of / walk_out_steps), the wave there, then the tour's planned walks (event_tour.planned +
+#     tour_leg_steps): Khun Miki straight from the corner, the guests (the second a turn on the spot), the end spot;
+#   card 3 (the order's walk step, event_host.go_spot): the meet at Khun Miki (meet_of + meet_leg), the gesture, the globe
+#     (event_tour.leg_steps with the event's spots, as event_host.walk_steps);
+#   home (go_home with no line back = go_spot("dock")): out by the globe's `leave_via`, the dock's reverse
+#     (board_walk DOCK_BY_WHEELS).
+# Why its own sequence: tour_sequences (23 Nov) predates `wave_at_via` and the one walker -- it walks the debut and the
+# corner as two walkers and the counter leg by the corner again (a peer's timeline, 26 Nov ~01:00); kept for its tests.
+CEREMONY_NAME = "the ceremony: card 1 > card 3 > home"
+#: Seconds of WALKING a leg may take: board_walk's run from its start to its end (the coordinator's budgets, 26 Nov). Over
+#: = a WARN line, never the exit code; a leg that does not arrive, touches anything or is NEW outside the bounds is.
+CEREMONY_BUDGET_S = {"out": 20.0, "counter": 13.0, "guest": 15.0, "end": 32.0, "meet": 25.0, "globe": 55.0,
+                     "home": 130.0}
+#: How long she stands after a leg before the next sets out -- this world's clock only (what the board saw fades in
+#: SEEN_KEEP_S; nothing else here moves with time), none of it timed in this rehearsal:
+#: * after the walk out: the standing pageant (`wave_after`: WAVE_STAND_S = event_pageant's least standing time + its slow
+#:   lowering) and CEREMONY_AFTER_WAVE_S (the line's tail, the next leg's own arm rest -- 25-26 Nov logs: line_done ->
+#:   wheels 12-13 s, ~5 s of it a second group 99 that `_waved_rest` has since taken away);
+#: * at Khun Miki and each guest: COUNTER_STAND_S / GUEST_STAND_S (BodyGestures HANDSHAKE_EST_MS 13 s and a little);
+#: * at the end spot (card 2's talk, minutes) and at the globe (its reveal, card 3's lines, the hand-off): CEREMONY_TALK_S,
+#:   past SEEN_KEEP_S -- longer changes nothing here;
+#: * at the meet: the larger of its `hold_s` (the event file) and CEREMONY_MEET_GESTURE_S -- ASSUMED: the recorded
+#:   raise_left_arm (its frames, the last stretched to >= 2 s, then group 99) has never been timed on the robot.
+CEREMONY_AFTER_WAVE_S = 5.0
+CEREMONY_TALK_S = SEEN_KEEP_S + 5.0
+CEREMONY_MEET_GESTURE_S = 8.0
+#: CEREMONY_WAVE_WALKING (robot.env, owner 29 Nov "ให้เดินไปหามิกิด้วยพร้อมโบก"; event_tour `_wave_on_the_way`): no standing
+#: pageant at the corner -- after the walk out, only the counter leg's own arm rest (group 99 from rest) and the
+#: wheels-still read: CEREMONY_WAVE_WALK_START_S, a guess. The counter leg walks with the pageant arm OUT all the way
+#: (PAGEANT_ARM_BOX -- on the robot it comes down from the line's end on), and at the counter she stands, the arm still
+#: judged, until CEREMONY_WAVE_WALK_DOWN_S from the leg's start: the walker out 0.5 + the pageant's accept 0.3 + its lead
+#: 4.5 + the music's duck 0.4 + the line 7.1 + event_pageant.TAIL_S 1.0 + Pageant.LOWER_MS 3.0 + its beat 1.0 + group 99
+#: 1.5 -- sums of the app's and the server's own numbers, none of it timed on the robot.
+CEREMONY_WAVE_WALK_START_S = 2.0
+CEREMONY_WAVE_WALK_DOWN_S = 0.5 + 0.3 + 4.5 + 0.4 + 7.1 + 1.0 + 3.0 + 1.0 + 1.5
+#: Where a leg leaves her against where it meant to (the corner, Khun Miki, the globe): this near, facing within
+#: GUEST_FACE_TOL_DEG. The globe holds her a little short of its point (the globe itself ahead: its glide's "there");
+#: the guests and the end spot are judged by the tour's own bounds (tour_faults).
+CEREMONY_END_TOL_M = 0.35
+#: What the rehearsal does not prove, printed at its top.
+CEREMONY_NOT_SHOWN = (
+    "the times standing between the legs (CEREMONY_* dwells above: the arm's rest before every walk, the pageant, the "
+    "handshakes, the meet's raise_left_arm) are fixed numbers, not the app's -- the seconds per leg are walking only",
+    "the base's own sonar hold (a person or a leg in front of it at 0.5 m), the dock's plate slipping or turning her as "
+    "she backs on, an SdkError / a board that does not answer, the app's stops (B, the latch, the robot's screen) and the "
+    "red stop are not in this world",
+    "Khun Miki stands at the counter through card 1 and card 3's meet; he walks with her to the globe -- he is not in the "
+    "world for the globe and home; card 1's guests stand at their places (in front of their spots) through card 1 only, "
+    "or, in the second world, through card 3 and home too -- nobody else is in the lobby",
+    "the box she walks out of: in no truth on 16 Nov's night; on 29 Nov's only its sides and front posts as the lidar on "
+    "the dock saw them (nothing of its back or its height) (BOX_EXIT_M: the arms are judged from 0.46 m out of today's "
+    "dock)",
+    "the meet's raised left arm (raise_left_arm at Khun Miki) is no box here -- only the pageant's right arm at the corner "
+    "and the handshake's hand at the counter are judged standing",
+)
+
+
+def _robot_env(key: str) -> str | None:
+    """`key` as data/robot-server/robot.env sets it on the robot (the server's settings there), None = not set."""
+    try:
+        for line in (ROOT / "data" / "robot-server" / "robot.env").read_text(encoding="utf-8").splitlines():
+            k, _, v = line.partition("=")
+            if k.strip() == key and not line.lstrip().startswith("#"):
+                return v.strip()
+    except OSError:
+        pass
+    return None
+
+
+def _robot_saved(spots_file=None) -> dict:
+    """What the server reads beside the event file on the robot (its `<event>.spots.json`): `spots_file` (pulled from
+    the robot -- or the marking page's, as positions recorded there), else this machine's copy beside the event file,
+    else nothing."""
+    path = Path(spots_file) if spots_file else spots_file_default()
+    if not path.exists():
+        if spots_file:
+            raise InputError("the spots file cannot be read (%s)" % path)
+        return {}
+    doc = _read(path, "the spots file")
+    if isinstance(doc.get("marked"), list):
+        return {"spots": {sid: {"pose": [m["x"], m["y"], m["face_deg"]]} for sid, m in load_spots(path).items()}}
+    return doc
+
+
+def _wave_face(sc: dict) -> float | None:
+    """The debut scene's `wave_face` (a number, not a bool) -- the turn where she stands after the walk out."""
+    face = sc.get("wave_face")
+    return float(face) if isinstance(face, (int, float)) and not isinstance(face, bool) else None
+
+
+def ceremony_plan(spots_file=None) -> dict:
+    """The ceremony's walks as the SERVER builds them, before any world:
+    {"doc": the event file as event_host reads it on the robot (_normalise over its spots file), "dock": event_host.dock_doc
+     of it, "scene": card 1's scene (the ceremony order's opening), "card3": [the order's walk spots after it],
+     "people": {"miki": (x, y), guest id: (x, y)}, "legs": [{"role", "what", "spot", "build": fn((x, y, deg)) -> steps,
+     "from": where it sets out with nobody in the way, "ends_at": (x, y, deg) | None}], "faults": [str]}.
+    `build` is called with the board's pose where the leg starts (run_sequence); the card-1 legs after the walk out read
+    what the walk out's build found (the corner). Raises InputError when the files do not give a ceremony to walk."""
+    from app import event_host as eh
+    from app import event_tour as et
+    from app.config import settings
+
+    doc = eh._normalise(_read(EVENT_FILE, "the event file"), _robot_saved(spots_file))
+    spots = doc["spots"]
+    dock = eh.dock_doc(doc)
+    if dock is None:
+        raise InputError("the event file's route file has no dock (%s)" % doc.get("route_file"))
+    order = [st for part in _read(CEREMONY_FILE, "the ceremony file").get("order") or [] for st in part.get("steps") or []]
+    k = next((i for i, st in enumerate(order) if st.get("do") == "opening"), None)
+    sc = next((s for s in doc["scenes"] if k is not None and s["id"] == order[k].get("scene")), None)
+    if sc is None or not sc.get("walk_out_of_box") or not sc.get("forward_m"):
+        raise InputError("the ceremony order has no opening step on a scene that walks out of the box")
+    # the robot's switches, not this machine's .env (corner_of and the tour read them): robot.env
+    tour_on = (_robot_env("EVENT_TOUR") or "").lower() in ("1", "true", "yes", "on")
+    plan = et.planned(sc.get("tour"), spots) if tour_on and sc.get("tour") else None
+    card3 = [st["spot"] for st in order[k + 1:] if st.get("do") == "walk" and st.get("spot")]
+    # the opening's wave on the walk up to Khun Miki (event_tour._wave_walks: the switch, a pageant scene, a tour)
+    wave_walking = (_robot_env("CEREMONY_WAVE_WALKING") or "").lower() in ("1", "true", "yes", "on") \
+        and bool(sc.get("pageant")) and plan is not None and bool(plan.get("counter_ok"))
+    faults: list[str] = []
+    if plan is None or not plan["guests_ok"]:
+        faults.append("card 1 has no tour of marked spots (EVENT_TOUR in robot.env, the scene's `tour`, every guest spot "
+                      "marked): the rehearsal walks what is there")
+    box = tuple(float(v) for v in dock["pose"][:3])
+    seen: dict = {"corner": None, "box_heading": None}
+
+    def out_build(here):
+        old = settings.event_tour
+        settings.event_tour = tour_on
+        try:
+            corner = et.corner_of(sc, spots, here)
+        finally:
+            settings.event_tour = old
+        seen.update(corner=corner, box_heading=None if corner is None else here[2])
+        steps = et.walk_out_steps(debut_steps(sc), corner)
+        if corner is None and _wave_face(sc) is not None:
+            # no corner (30 Nov, card 1 straight to Khun Miki at the globe): out of the box, then the scene's slow turn
+            # where she stands (event_tour._wave_and_line, its own walker on the server -- here the same walk's end)
+            steps.append({"do": "turn", "face": _wave_face(sc), "w_spin": et.WAVE_TURN_W, "label": "หันหาแขก"})
+        return steps
+
+    old = settings.event_tour
+    settings.event_tour = tour_on
+    try:
+        corner = et.corner_of(sc, spots, box)
+    finally:
+        settings.event_tour = old
+    turn_out = _wave_face(sc) if corner is None else None
+    if corner is None and turn_out is None:
+        faults.append("card 1's corner: none ahead of the box (no `wave_at_via`, or the corner not within %.0f deg of the "
+                      "way out) and no `wave_face` -- the server then waves where she stands, which this rehearsal does not walk"
+                      % et.VIA_AHEAD_DEG)
+    if corner is not None:
+        out_end = (corner[0], corner[1], corner[2])
+    elif turn_out is not None:
+        # the box's out point, facing the scene's turn (30 Nov: the gate to Khun Miki at the globe)
+        out_end = (box[0] + float(sc["forward_m"]) * math.cos(math.radians(box[2])),
+                   box[1] + float(sc["forward_m"]) * math.sin(math.radians(box[2])), turn_out)
+    else:
+        out_end = None
+    legs = [{"role": "out", "what": "card 1: out of the box %.1f m %s" % (sc["forward_m"], "rolling into the corner, the "
+             "turn to the guests" if corner is not None else "then the turn to %.0f deg where she stands" % turn_out
+             if turn_out is not None else "(no turn)"), "spot": "forward", "build": out_build, "from": box,
+             "ends_at": out_end}]
+    here = legs[0]["ends_at"] or box
+    people: dict[str, tuple] = {}
+    back = FOOT_L / 2 + TOUR_FRONT_TO_GUEST_M + PERSON_R
+    for step in (plan or {}).get("steps") or []:
+        if step["kind"] != "walk":
+            continue
+        spot = spots[step["spot"]]
+        first = len(legs) == 1
+
+        came = legs[-1]["spot"] if len(legs) > 1 else None
+
+        def build(pose, spot=spot, step=step, first=first, came=came):
+            # `_leg`: the first after the walk out stands on the corner (`at_corner`) and reads the box's heading once
+            # (`spots`: the server's `_leg` passes the event file's -- out of a straight spot by its gate, 30 Nov)
+            return et.tour_leg_steps(spot, pose, dock, step, at_corner=first and seen["corner"] is not None,
+                                     via_heading=seen["box_heading"] if first else None, spots=spots, came_from=came)
+
+        pose = et.spot_pose(spot)
+        role = "counter" if first else "end" if step.get("back") else "guest"
+        legs.append({"role": role, "what": "card 1: to %s (%s)%s" % (step["spot"], spot.get("name_th") or step["spot"], {
+            "counter": ", Khun Miki's handshake", "guest": ", the handshake", "end": " -- the round's end"}[role]),
+            "spot": step["spot"], "build": build, "from": here, "ends_at": pose})
+        if pose is not None and role != "end":
+            # Khun Miki / the guest stands in front of the spot she gives the hand from (the owner's 60-70 cm)
+            people["miki" if first else step["spot"]] = (pose[0] + back * math.cos(math.radians(pose[2])),
+                                                         pose[1] + back * math.sin(math.radians(pose[2])))
+        here = pose or here
+    met_none: set = set()                                 # card 3's spots walked to straight (no meet)
+    for sid in card3:
+        target = spots.get(sid)
+        if eh.spot_steps(target) is None:
+            faults.append("card 3 walks to %s: no position -- not rehearsed" % sid)
+            continue
+        # the robot's switch, not this machine's .env: CARD3_MEET=false (owner 29 Nov "ไปลูกโลกตรงเลย") = no meet
+        old_meet = getattr(settings, "card3_meet", True)
+        settings.card3_meet = (_robot_env("CARD3_MEET") or "true").lower() not in ("0", "false", "no", "off")
+        try:
+            meet = eh.meet_of(target, spots)
+        finally:
+            settings.card3_meet = old_meet
+        if meet is None:
+            met_none.add(sid)
+        if meet is not None:
+            there = spots[meet["spot"]]
+            legs.append({"role": "meet", "what": "card 3: to %s (%s), the meet's %s" % (
+                meet["spot"], there.get("name_th") or meet["spot"], meet["gesture"]), "spot": meet["spot"],
+                "build": lambda pose, there=there, meet=meet: eh.meet_leg(there, pose, dock, meet, spots=spots),
+                "from": here, "ends_at": et.spot_pose(there), "hold_s": meet["hold_s"]})
+            here = et.spot_pose(there) or here
+
+        def globe_build(pose, target=target, met=meet is not None):
+            # go_spot: walk_steps (leg_steps with the event's spots), and after the meet every turn at the slow rate
+            # (event_host.after_invitation_steps: Khun Miki follows her, behind her) -- then its first turn before the
+            # map's gates (event_tour.turn_first, go_spot's `spot_walk` since the walking audit of 29 Nov)
+            steps = et.leg_steps(target, pose, dock, spots=spots)
+            return et.turn_first(eh.after_invitation_steps(steps) if met else steps)
+
+        legs.append({"role": "globe", "what": "card 3: to %s (%s)" % (sid, target.get("name_th") or sid), "spot": sid,
+                     "build": globe_build, "from": here, "ends_at": et.spot_pose(target)})
+        here = et.spot_pose(target) or here
+    home = next((sid for sid, sp in spots.items() if sp.get("dock")), None)
+    if home is None:
+        faults.append("the event file has no dock spot: no way home to rehearse")
+    else:
+        # go_home -> go_spot("dock"): its first turn before the map's gates too (event_tour.turn_first, 29 Nov)
+        legs.append({"role": "home", "what": "home: กลับแท่น (go_home: the map's dock walk, out by the spot's leave_via)",
+                     "spot": home, "build": lambda pose: et.turn_first(et.leg_steps(spots[home], pose, dock, spots=spots)),
+                     "from": here, "ends_at": None})
+    return {"doc": doc, "dock": dock, "scene": sc, "card3": card3, "people": people, "legs": legs, "faults": faults,
+            "plan": plan, "wave_walking": wave_walking, "no_meet": sorted(met_none)}
+
+
+def ceremony_legs(layout: Layout, spots_file=None, *, guests_standing: bool = False) -> tuple[list[dict], dict]:
+    """ceremony_plan's legs as run_sequence walks them in `layout`: the route document with the server's dock, her
+    stands after each (CEREMONY_* dwells), what each is judged by, and who stands where (`on_legs`): Khun Miki through
+    card 1 and the meet, card 1's guests through card 1 -- and card 3 and home with `guests_standing`. -> (legs, plan)"""
+    plan = ceremony_plan(spots_file)
+    doc = dict(route_doc(layout, event=True), dock={k: v for k, v in plan["dock"].items() if k != "note"})
+    legs = []
+    for k, leg in enumerate(plan["legs"]):
+        role = leg["role"]
+        row = {"what": leg["what"], "role": role, "doc": doc, "rear_check": True,
+               "steps": lambda pose, b=leg["build"]: b((pose[0], pose[1], math.degrees(pose[2])))}
+        if role == "out" and plan.get("wave_walking"):
+            # the wave goes on the walk up to Khun Miki (CEREMONY_WAVE_WALKING): no standing pageant here
+            row.update(start=tuple(layout.dock), after_s=CEREMONY_WAVE_WALK_START_S, ends_at=leg["ends_at"])
+        elif role == "out":
+            row.update(start=tuple(layout.dock), wave_after=True, after_s=CEREMONY_AFTER_WAVE_S, ends_at=leg["ends_at"])
+        elif role == "counter":
+            row.update(handshake=True, after_s=COUNTER_STAND_S, ends_at=leg["ends_at"])
+            if plan.get("wave_walking") and k == 1:
+                # ...the arm out all the way to him, and out at his side until it is down (CEREMONY_WAVE_WALK_DOWN_S)
+                row.update(pageant=True, arm_down_s=CEREMONY_WAVE_WALK_DOWN_S)
+        elif role == "guest":
+            sid = leg["spot"]
+            row.update(tour_guest=True, spot_pose=leg["ends_at"], guest_at=plan["people"].get(sid), after_s=GUEST_STAND_S)
+        elif role == "end":
+            row.update(counter_back=True, end_spot=True, spot_pose=leg["ends_at"], after_s=CEREMONY_TALK_S)
+        elif role == "meet":
+            row.update(after_s=max(float(leg.get("hold_s") or 0.0), CEREMONY_MEET_GESTURE_S), ends_at=leg["ends_at"])
+        elif role == "globe":
+            row.update(after_s=CEREMONY_TALK_S, ends_at=leg["ends_at"])
+        # refused by the map's gates: asked again as the server does (walking audit 29 Nov; run_sequence, gate_refused) --
+        # card 1's legs by event_tour._leg's GATE_AGAIN, card 3's meet and walk on and home by event_host._start_gate_again.
+        # The walk out has neither (its own `soft` / corner ends)
+        if role in ("counter", "guest", "end"):
+            row["gate_again"] = "card1"
+        elif role in ("meet", "globe", "home"):
+            row["gate_again"] = "start"
+        legs.append(row)
+    if legs and "start" not in legs[0]:
+        legs[0]["start"] = tuple(layout.dock)
+    roles = [leg["role"] for leg in legs]
+    card1 = {k for k, r in enumerate(roles) if r in ("out", "counter", "guest", "end")}
+    meet = {k for k, r in enumerate(roles) if r == "meet"}
+    later = {k for k, r in enumerate(roles) if r in ("meet", "globe", "home")}
+    # CARD3_MEET off: no walk to Khun Miki, he walks over to the globe himself -- through her walk there he is taken to
+    # stand at his place by the counter still (the staff's word to him: let her pass first), so her way past him is judged
+    straight = {k for k, (r, leg) in enumerate(zip(roles, plan["legs"])) if r == "globe" and leg["spot"] in plan.get("no_meet", ())}
+    people = []
+    for who, at in plan["people"].items():
+        on = card1 | meet | straight if who == "miki" else card1 | (later if guests_standing else set())
+        people.append({"at": at, "from_s": 0.0, "to_s": 1e9, "tour_guest": who, "on_legs": sorted(on)})
+    if legs:
+        legs[0]["guests"] = people                              # run_sequence puts every leg's people in the world
+    return legs, plan
+
+
+def ceremony_faults(got: list[dict], legs: list[dict], layout: Layout, plan: dict) -> tuple[list[str], dict]:
+    """What is wrong over the runs of the ceremony (run_sequence results) -> (faults, per-leg rows). A leg that did not
+    arrive in ANY run is a fault (not judge's 95%: the day runs once), as is anything touched, a turn round left to the
+    board, a leg ended away from its point, and every bound of the pre-flight's judge."""
+    n = len(got)
+    rows = []
+    for k, leg in enumerate(legs):
+        parts = [s["parts"][k] for s in got if len(s["parts"]) > k]
+        done = [p for p in parts if p["end"] == "done"]
+        secs = [p["s"] for p in done]
+        rows.append({"what": leg["what"], "role": leg["role"], "n": n, "done": len(done),
+                     "mean_s": round(float(np.mean(secs)), 1) if secs else None, "max_s": max(secs) if secs else None,
+                     "budget_s": CEREMONY_BUDGET_S.get(leg["role"]),
+                     "stops": sorted({stop_kind(p["reason"]) + ": " + p["reason"][:90] for p in parts if p["end"] != "done"}),
+                     "not_reached": n - len(parts),
+                     "arm": min((p["min_arm_gap"] for p in parts), default=9.0),
+                     "arm_at": min(parts, key=lambda p: p["min_arm_gap"])["arm_gap_at"] if parts else None,
+                     "person": min((p["min_person_gap"] for p in parts), default=9.0),
+                     "box_arm": min((p.get("min_box_arm_gap", 9.0) for p in parts), default=9.0),
+                     # the pageant's arm where a leg walks or stands with it out (the corner, the walk to Khun Miki)
+                     "side_arm": min((p.get("min_side_arm_gap", 9.0) for p in parts), default=9.0),
+                     "arm_down_wait": max((p.get("arm_down_wait_s", 0.0) for p in done), default=0.0),
+                     "end_err_m": max((p["ends_at"]["err_m"] for p in done if p.get("ends_at")), default=None),
+                     "face_err_deg": max((p["ends_at"]["face_err_deg"] or 0.0 for p in done if p.get("ends_at")),
+                                         default=None),
+                     "touched": [t for p in parts for t in p["touched"]][:3],
+                     # the map's gates refused a try and the server's rule asked it again (29 Nov): how many, all runs
+                     "gate_again": sum(int(p.get("gate_again") or 0) for p in parts),
+                     "rear": sorted({r for p in parts for r in p.get("rear_turns") or []}),
+                     # the walk out that stopped at the box's mouth instead of rolling into the corner glide (owner 25 Nov
+                     # ~21:00 "1 กับ 2 รวมกันเลยไม่ต้องหยุด"; board_walk roll_anchor): a WARN, the seconds say what it costs
+                     "no_roll": [line.split(": not rolling on into ", 1)[1] for p in parts for line in p["said"]
+                                 if ": not rolling on into " in line]})
+    bad = list(plan["faults"])
+    for r in rows:
+        if r["done"] < n:
+            bad.append("%s: arrived %d of %d%s" % (r["what"], r["done"], n, "" if not r["stops"] else " (%s)" % "; ".join(
+                r["stops"][:2])))
+        if r["touched"]:
+            bad.append("%s: touched -- %s" % (r["what"], r["touched"][0]))
+        if r["end_err_m"] is not None and r["end_err_m"] > CEREMONY_END_TOL_M:
+            bad.append("%s: ended %.2f m from its point (keeps %.2f)" % (r["what"], r["end_err_m"], CEREMONY_END_TOL_M))
+        if r["face_err_deg"] is not None and r["face_err_deg"] > GUEST_FACE_TOL_DEG:
+            bad.append("%s: ended facing %.0f deg off its heading" % (r["what"], r["face_err_deg"]))
+    flat = [sequence_as_walk(s) for s in got]
+    # judge's own "arrived N of M" is the whole sequence's at 95%: the per-leg lines above say it, strictly
+    bad += [b for b in judge(CEREMONY_NAME, flat, layout.hazards, plain=True, ends_docked=True)
+            if not b.startswith("arrived ")]
+    bad += tour_faults(tour_summary(got))                     # the guests' hand, front and heading; the end spot; turns
+    return list(dict.fromkeys(bad)), {"legs": rows}
+
+
+def ceremony(runs: int = 10, seed: int = 0, *, layout: Layout | None = None, out=print, spots_file=None,
+             worlds=("plain",)) -> dict:
+    """The ceremony's walking rehearsed `runs` seeded times in each world -> {world: {"legs", "bad", "new", "warn"}}.
+    `worlds`: "plain" (card 1's guests gone by card 3) and/or "guests standing" (still at their places through card 3
+    and home). The plain one only by default since 26 Nov ~05:30 (the owner: card 1's guests "ไม่ยืนแล้ว ต่อให้ยืนก็เดี๋ยวมีคน
+    ไปทำทางให้" -- card 3 goes by the corner west of the cabinet again, across guest 1's place: in the second world she
+    waits there, as she would for anyone on her way). Raises InputError when nothing can be walked."""
+    layout = layout or load_layout(spots_file=spots_file)
+    if layout is None:
+        raise InputError(no_layout_words())
+    out("THE CEREMONY'S WALKING in one simulated lobby, %d seeded runs a world -- a gate before the robot, NOT a "
+        "measurement (%s's furniture at the lidar's plane; every leg built by the server's own builders)." % (runs, layout.name))
+    out("WHAT THIS DOES NOT PROVE:")
+    for line in CEREMONY_NOT_SHOWN + NOT_SHOWN[:2]:
+        out("  - " + line)
+    out("STANDING BETWEEN LEGS (s): after the walk out the pageant %.1f + %.1f; Khun Miki's handshake %.0f; each guest "
+        "%.0f; card 2 / the globe %.0f; the meet max(hold_s, %.0f ASSUMED)" % (
+            WAVE_STAND_S, CEREMONY_AFTER_WAVE_S, COUNTER_STAND_S, GUEST_STAND_S, CEREMONY_TALK_S, CEREMONY_MEET_GESTURE_S))
+    for line in dock_lines(layout):
+        out(line)
+    res = {}
+    for world in worlds:
+        legs, plan = ceremony_legs(layout, spots_file, guests_standing=world == "guests standing")
+        if plan.get("wave_walking") and world == worlds[0]:
+            out("CARD 1 WAVES ON THE WALK UP TO KHUN MIKI (robot.env CEREMONY_WAVE_WALKING): after the walk out only %.1f s, "
+                "the counter leg with the pageant arm out all the way (judged against the furniture, not against Khun Miki: "
+                "he stands ahead of her, the arm is out to her right), standing at him until %.1f s from the leg's start "
+                "(the hand down), then the handshake" % (CEREMONY_WAVE_WALK_START_S, CEREMONY_WAVE_WALK_DOWN_S))
+        name = CEREMONY_NAME + ("" if world == "plain" else " (card 1's guests still standing through card 3 and home)")
+        got = [run_sequence(layout, legs, seed=seed + j) for j in range(runs)]
+        bad, sm = ceremony_faults(got, legs, layout, plan)
+        new = known_reasons(name, bad, KNOWN_OUTSIDE)
+        warn = ["WARN %s: %.1f s at most (mean %.1f) over its budget of %.0f s" % (r["what"], r["max_s"], r["mean_s"],
+                                                                                 r["budget_s"])
+                for r in sm["legs"] if r["budget_s"] is not None and r["max_s"] is not None and r["max_s"] > r["budget_s"]]
+        warn += ["WARN %s: stopped at the box's mouth instead of rolling on, %d of %d runs (%s)" % (
+            r["what"], len(r["no_roll"]), runs, r["no_roll"][0]) for r in sm["legs"] if r["no_roll"]]
+        out("")
+        out("%s -- world: %s" % (name, world))
+        out("  %-78s %6s %6s %6s %6s  %s" % ("leg", "budget", "mean", "max", "done", "arms / people / end"))
+        for r in sm["legs"]:
+            out("  %-78s %6s %6s %6s %3d/%-2d  arms >= %.2f%s  people >= %.2f%s%s" % (
+                r["what"][:78], "-" if r["budget_s"] is None else "%.0f" % r["budget_s"],
+                "-" if r["mean_s"] is None else "%.1f" % r["mean_s"], "-" if r["max_s"] is None else "%.1f" % r["max_s"],
+                r["done"], r["n"], r["arm"], "" if r["arm_at"] is None else " at %s" % (r["arm_at"],),
+                r["person"], "" if r["end_err_m"] is None else "  end %.2f m / %.0f deg off" % (
+                    r["end_err_m"], r["face_err_deg"] or 0.0),
+                "  gates asked again x%d" % r["gate_again"] if r.get("gate_again") else "")
+                + ("" if r["side_arm"] >= 9.0 else "  pageant arm >= %.2f" % r["side_arm"])
+                + ("" if not r["arm_down_wait"] else "  then %.1f s for the hand to come down" % r["arm_down_wait"]))
+        docked = [s["parts"][-1] for s in got if len(s["parts"]) == len(legs) and s["parts"][-1]["end"] == "done"
+                  and s["parts"][-1]["on_dock"]]
+        if docked:
+            out("  on the dock %d of %d: %.1f cm aside / %.1f deg crooked at worst" % (
+                len(docked), runs, max(abs(p["aside_m"]) for p in docked) * 100,
+                max(abs(p["crooked_deg"]) for p in docked)))
+        box = min((r["box_arm"] for r in sm["legs"]), default=9.0)
+        if box < 9.0:
+            out("  NOT JUDGED -- in today's box (her centre 0.30-%.2f m out of the dock): the arms' least gap %.2f m "
+                "(%s)" % (BOX_EXIT_M, box, box_words(layout)))
+        for w in warn:
+            out("  " + w)
+        for b in bad:
+            out("  %s %s" % ("NEW outside the bounds:" if b in new else "KNOWN:", b))
+        if not bad:
+            out("  every leg arrived in every run, nothing touched, inside the bounds")
+        res[world] = {"name": name, "legs": sm["legs"], "bad": bad, "new": new, "warn": warn, "runs": runs}
     return res
 
 
@@ -2860,6 +3576,7 @@ def summarise(runs: list[dict]) -> dict:
             hz[k] = min(hz.get(k, 9.0), v)
     return {"n": len(runs), "arrived": len(done), "stops": kinds,
             "min_arm_gap": min(r["min_arm_gap"] for r in runs),
+            "min_box_arm_gap": min(r.get("min_box_arm_gap", 9.0) for r in runs),
             "arm_gap_at": min(runs, key=lambda r: r["min_arm_gap"])["arm_gap_at"],
             "min_person_gap": min(r["min_person_gap"] for r in runs),
             "hazard": hz, "max_err_m": max(r["max_err_m"] for r in runs), "min_q": min(r["min_q"] for r in runs),
@@ -2884,6 +3601,10 @@ def dock_lines(layout: Layout) -> list[str]:
                    "(the scans on the dock saw nothing there) and map_check 20 Nov phantom #26 (seen through); the rest of "
                    "the old line at x -6.83 behind-right of the dock (y -6.55..-6.07) nobody has seen: it stays"
                    % (layout.cleared, SEEN_EMPTY[0]["r"]))
+    if getattr(layout, "cleared_way", 0):
+        out.append("  taken out of the truth, %d cells (clear_dock_way): under the base ON this dock and along its line to "
+                   "where every way home backs in from -- 16 Nov's nook cells that lay there; beside the base they stay "
+                   "(the arms are judged from BOX_EXIT_M %.2f m out)" % (layout.cleared_way, BOX_EXIT_M))
     try:
         file_pose = tuple(float(v) for v in _read(ROUTE_FILE, "the floor-1 route file")["dock"]["pose"][:3])
     except (InputError, KeyError, TypeError, ValueError):
@@ -2912,8 +3633,7 @@ def preflight(runs: int = 10, seed: int = 0, only: str | None = None, layout: La
     known = KNOWN_OUTSIDE if known is None else known
     layout = layout or load_layout(spots_file=spots_file)
     if layout is None:
-        raise InputError("the 16 Nov layout is not on this machine (.tmp/map-check/20261116-floor1-dock, "
-                         ".tmp/floor1-20261116): nothing to walk in")
+        raise InputError(no_layout_words())
     out("WHAT THIS DOES NOT SHOW (the same every run):")
     for line in NOT_SHOWN:
         out("  - " + line)
@@ -2930,6 +3650,12 @@ def preflight(runs: int = 10, seed: int = 0, only: str | None = None, layout: La
         walks["path " + name] = (route_doc(layout), steps, starts_for(name, steps, layout))
     plan = event_plan(layout, spots)
     for name, (steps, start) in plan["walks"].items():
+        if steps is None:
+            # the server refuses this walk from there (30 Nov: a `straight` spot -- card 1's globe_miki -- is walked to
+            # only from ON its line, event_tour.straight_steps): nothing to walk, said -- it crashed the whole
+            # pre-flight (len(None)) from 30 Nov ~02:00 until that evening
+            plan["not_checked"].append("%s: no steps from there (the server refuses this walk)" % name)
+            continue
         walks[name] = (route_doc(layout, event=True), steps, [start])
     sequences = event_day_sequences(layout) if layout.name == CURRENT and not getattr(layout, "package", None) else {}
     if layout.name == CURRENT and not getattr(layout, "package", None) and not sequences:
@@ -2985,6 +3711,21 @@ def preflight(runs: int = 10, seed: int = 0, only: str | None = None, layout: La
                     if ADVERSE_TOUCH_SETS_EXIT:
                         bad.append("[%s] touched" % case)
                 notes += ["[%s] %s" % (case, b) for b in found]
+            if ends_docked and float((doc.get("dock") or {}).get("back_from_m") or 0.0) > 0.0:
+                # 26 Nov (BOX_JUMP): the board's pose jumping in the dock's box is not a thing in the way -- it is ours to
+                # ride (board_walk DOCK_BY_WHEELS), so it is judged as a plain walk home: every run on the dock
+                case = "the board's pose jumps in the box"
+                r = [run_walk(layout, doc, steps, starts[0], seed=seed + 700 + k, pageant=arm_out, wave_after=wave,
+                              box_jump=dict(BOX_JUMP)) for k in range(max(1, runs // 5))]
+                row["adverse"][case] = summarise(r)
+                on = [x for x in r if x["end"] == "done" and x["on_dock"]]
+                if len(on) < len(r):
+                    kinds: dict[str, int] = {}
+                    for x in r:
+                        if not (x["end"] == "done" and x["on_dock"]):
+                            kinds[stop_kind(x["reason"])] = kinds.get(stop_kind(x["reason"]), 0) + 1
+                    bad.append("[%s] docked %d of %d (%s)" % (case, len(on), len(r), ", ".join(
+                        "%s x%d" % kv for kv in sorted(kinds.items()))))
         result[name] = row
         row["notes"] = notes
         if bad:
@@ -3034,6 +3775,8 @@ def preflight(runs: int = 10, seed: int = 0, only: str | None = None, layout: La
     unexpected = [(n, known_reasons(n, b, known)) for n, b in broken if known_reasons(n, b, known)]
     unexpected += [("in the way: " + c, r["new"]) for c, r in way.items() if r["new"]]
     known_outside = [(n, b) for n, b in broken if n in known and not known_reasons(n, b, known)]
+    # the arms leaving today's dock, in the box (BOX_EXIT_M): not judged, said apart -- the least of them
+    box_gaps = [(row["min_box_arm_gap"], n) for n, row in result.items() if row.get("min_box_arm_gap", 9.0) < 9.0]
     known_now_inside = [n for n in known if n in result and n not in dict(broken)]
     out("")
     out("EACH SPOT ON ITS OWN (16 Nov's furniture; arms = the 0.60 x 0.78 m rectangle; fit = simulated scan on the board's map, 8 headings):")
@@ -3070,6 +3813,11 @@ def preflight(runs: int = 10, seed: int = 0, only: str | None = None, layout: La
     if adverse and not touches and not guest_touch:
         out("  no walk touches anything in any case")
     out("")
+    if box_gaps:
+        least = min(box_gaps)
+        out("NOT JUDGED -- leaving today's dock, in the box (BOX_EXIT_M: her centre 0.30-%.2f m out of it): the arms' least "
+            "gap there %.2f m (%s; %d walk(s)) -- %s; on the robot she walks out of it arms down at every rehearsal "
+            "with no touch seen" % (BOX_EXIT_M, least[0], least[1], len(box_gaps), box_words(layout)))
     for n, b in known_outside:
         out("KNOWN outside the bounds: %s -- %s\n    known: %s" % (n, "; ".join(b), _why(known[n])))
     for n in known_now_inside:
@@ -3078,6 +3826,7 @@ def preflight(runs: int = 10, seed: int = 0, only: str | None = None, layout: La
         out("NEW outside the bounds: %s -- %s%s" % (n, "; ".join(b), "" if n not in known else
                                                      "  (a KNOWN walk, a reason its entry does not name)"))
     return {"walks": result, "broken": broken, "unexpected": unexpected, "known_outside": known_outside,
+            "box_arm_gaps": box_gaps,
             "known_now_inside": known_now_inside, "not_checked": plan["not_checked"], "skipped": skipped,
             "touches": touches, "spots": spot_rows, "in_the_way": way}
 
@@ -3202,7 +3951,7 @@ def profile_check(profile: rp.RobotProfile, *, layout: Layout | None = None, spo
     "not_checked"}. Raises InputError when nothing can be read or matched."""
     layout = layout or load_layout(spots_file=spots_file)
     if layout is None:
-        raise InputError("the 16 Nov layout is not on this machine: nothing to walk in (or give --package)")
+        raise InputError(no_layout_words() + " (or give --package)")
     for line in rp.describe(profile):
         out(line)
     out("WHAT THIS DOES NOT SHOW (the same every run):")
@@ -3295,7 +4044,13 @@ def main(argv=None) -> int:
             pass
 
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("what", choices=["preflight", "calibrate", "gaps", "assumptions", "profile", "event-day"])
+    ap.add_argument("what", choices=["preflight", "calibrate", "gaps", "assumptions", "profile", "event-day", "ceremony"])
+    ap.add_argument("--guests-standing", action="store_true",
+                    help="`ceremony`: the world where card 1's guests still stand through card 3 and home -- card 3's "
+                         "way crosses guest 1's place since 26 Nov (owner: they do not stand there), she waits there "
+                         "(default: the plain world only)")
+    ap.add_argument("--plain", action="store_true", help="`ceremony`: the plain world (the default; with "
+                                                        "--guests-standing: both)")
     ap.add_argument("--runs", type=int, default=None, help="seeded runs a walk (preflight 10, profile 3)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--only")
@@ -3343,6 +4098,22 @@ def main(argv=None) -> int:
             return 2
         if args.json:
             Path(args.json).write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        return 1 if any(r["new"] for r in res.values()) else 0
+    if args.what == "ceremony":
+        # the ceremony's walking in one world, per leg against its budget (26 Nov): exit 1 = a leg did not arrive,
+        # touched something, or is NEW outside the bounds; an over-budget leg is a WARN line only
+        # the plain world by default (owner 26 Nov ~05:30: card 1's guests do not stand there by card 3)
+        worlds = tuple(w for w, on in (("plain", args.plain or not args.guests_standing),
+                                       ("guests standing", args.guests_standing)) if on)
+        try:
+            res = ceremony(args.runs or 10, args.seed, spots_file=args.spots, worlds=worlds)
+        except InputError as e:
+            print("ERROR -- nothing was checked: %s" % e)
+            return 2
+        if args.json:
+            Path(args.json).write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+        print("\n%s: %s" % (CEREMONY_NAME, "; ".join("%s -- %d NEW, %d WARN" % (w, len(r["new"]), len(r["warn"]))
+                                                    for w, r in res.items())))
         return 1 if any(r["new"] for r in res.values()) else 0
     if args.what == "calibrate":
         import floor_sim_calibrate

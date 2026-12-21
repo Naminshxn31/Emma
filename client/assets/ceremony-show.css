@@ -20,13 +20,15 @@
    the room screen's own sky: violet and cyan on deep navy. */
 .cs-stage { display: none; }
 html.mirror.mirror-show .cs-stage {
-  --cu: min(1vw, 1.7778vh);
+  /* (HALL_SCREEN_LEFT_PCT, owner 28 Nov: the robot's box stands in front of the screen's left side -- the stage starts
+     right of it and its unit is 1% of the width left: the same film, smaller, beside the box. Unset = 0 = as before) */
+  --cu: min(calc((100vw - var(--hall-left, 0px)) / 100), 1.7778vh);
   /* (the launch-film look, 17 Nov evening: electric blue on near-black -- the names stay,
      the violet sky they were named for is gone) */
   --cs-violet: 78, 132, 255; --cs-cyan: 126, 196, 255; --cs-pink: 150, 170, 255; --cs-edge: 111, 162, 255;
   /* (the content's floor: nothing but light, floors and pictures below it -- the subtitle box's zone) */
   --cs-floor: calc(43.8 * var(--cu));
-  display: block; position: fixed; z-index: 5; left: 0; right: 0; top: 0; bottom: 0;
+  display: block; position: fixed; z-index: 5; left: var(--hall-left, 0px); right: 0; top: 0; bottom: 0;
   overflow: hidden; pointer-events: none; color: #f4f2ff;
   /* (the glow under the horizon where it always was, measured from the top: the stage grew
      downwards, the picture above 43.8cu did not move) */
@@ -1151,7 +1153,7 @@ html.mirror.mirror-show .cs-stage.cs-idle-on { opacity: 1; visibility: visible; 
 }
 .cs-stage.cs-idle-on .cs-idle-m, .cs-stage.cs-dbt-on .cs-idle-m, .cs-stage.cs-dbt-hit .cs-idle-m,
 .cs-stage.cs-dbt-settle .cs-idle-m, .cs-stage.cs-dbt-fade .cs-idle-m { visibility: visible; transition: none; }
-.cs-idle video {
+.cs-idle video, .cs-idle .cs-idle-still {
   position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 46%;
   opacity: 0; transform: scale(1.06);
   /* (quick: it has gone dark by the time the sheet of light that brings the line reaches it) */
@@ -1162,7 +1164,7 @@ html.mirror.mirror-show .cs-stage.cs-idle-on { opacity: 1; visibility: visible; 
    pictures are in. 18 Nov: it was a fade of a frozen frame, both ways) */
 /* (.2s: it comes out of the light -- the sheet that takes a line away has passed the middle
    of the stage by then; sooner, it showed through the glass of the line still going) */
-.cs-stage.cs-idle-on .cs-idle video {
+.cs-stage.cs-idle-on .cs-idle video, .cs-stage.cs-idle-on .cs-idle .cs-idle-still {
   opacity: 1; transform: none;
   animation: cs-logo-in var(--cs-dur-slow) var(--cs-ease-in) .2s backwards, cs-logo-breathe 11s var(--cs-ease-sine) 1.2s infinite alternate;
 }
@@ -1170,8 +1172,27 @@ html.mirror.mirror-show .cs-stage.cs-idle-on { opacity: 1; visibility: visible; 
 /* (the clip plays once and holds its last frame while Khun Miki speaks: the held logo breathes
    -- a slow push, a sine -- with the living stage behind it, so the hold is never dead) */
 @keyframes cs-logo-breathe { from { transform: scale(1); } to { transform: scale(1.018); } }
-.cs-stage.cs-calm .cs-idle video { animation: none; }
-.cs-stage.cs-idle-on.cs-up .cs-idle video { opacity: 0; animation: none; }
+.cs-stage.cs-calm .cs-idle video, .cs-stage.cs-calm .cs-idle .cs-idle-still { animation: none; }
+/* the event's backdrop (owner 28 Nov ~19:15: the hall laptop's own loop instead of the logo, at rest): over the held
+   logo (after it in the page, z 0), under every slide (z 1); fades in once it plays, gone AT ONCE when it is not wanted
+   -- review 28 Nov: a 0.5 s fade-out at z 2 lay over the slide coming up (ceremony-show.js backdropUpdate) */
+.cs-hallbd { position: absolute; inset: 0; z-index: 0; pointer-events: none; visibility: hidden; opacity: 0; }
+.cs-stage.cs-bd-on .cs-hallbd.cs-bd-ready { visibility: visible; opacity: 1; transition: opacity var(--cs-dur-standard) var(--cs-ease-in); }
+.cs-hallbd video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.cs-stage.cs-idle-on.cs-up .cs-idle video, .cs-stage.cs-idle-on.cs-up .cs-idle .cs-idle-still { opacity: 0; animation: none; }
+/* The held logo as a still over the clip (ceremony-show.js idleStill, owner 28 Nov: after an F5 of the hall laptop
+   "ขึ้นโลโก้" gave the lit stage and no logo -- the clip's last frame not there yet). The still is the clip's TWIN:
+   every rule that styles the idle video above and in the debut below styles it too, so it comes in, breathes and is
+   held back exactly as the clip does (review 28 Nov: on its own it popped in at full opacity under the clip's
+   entrance -- a doubled logo). Whether it is SEEN is its gate's alone: only while a hold waits for the clip's last
+   frame (cs-idle-pending), never under a slide or the debut; it fades as that frame takes over under it. */
+.cs-idle-gate {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none;
+  opacity: 0; transition: opacity var(--cs-dur-quick) var(--cs-ease-out);
+}
+.cs-stage.cs-idle-on.cs-idle-pending:not(.cs-up):not(.cs-dbt-on) .cs-idle-gate { opacity: 1; transition: none; }
+/* (a slide or the debut takes it at once: no fade of the final logo under their first frames) */
+.cs-stage.cs-up .cs-idle-gate, .cs-stage.cs-dbt-on .cs-idle-gate { opacity: 0; transition: none; }
 /* (while the logo is up the stage's own horizon and searchlights step back: one light source) */
 .cs-arc, .cs-search, .cs-arc-run { transition: opacity var(--cs-dur-slow) var(--cs-ease); }
 .cs-stage.cs-idle-on:not(.cs-up) .cs-arc { opacity: .3; }
@@ -1332,9 +1353,9 @@ html.mirror.mirror-show .cs-stage.cs-black:not(.cs-up) { background: #000; }   /
 @keyframes cs-dbt-out { from { opacity: 1; } to { opacity: 0; } }
 /* the logo: held back until the hit, then in from a little closer under the flash; after the debut
    it stays on its last frame, breathing as the idle logo does (no second fade-in) */
-.cs-stage.cs-dbt-on:not(.cs-dbt-hit) .cs-idle video { opacity: 0 !important; animation: none !important; transition: none !important; }
-.cs-stage.cs-dbt-hit .cs-idle video { opacity: 1; transform: none; animation: cs-dbt-logo 1.6s var(--cs-ease-in) both; }
-.cs-stage.cs-dbt-done.cs-idle-on .cs-idle video { opacity: 1; transform: none; animation: cs-logo-breathe 11s var(--cs-ease-sine) infinite alternate; }
+.cs-stage.cs-dbt-on:not(.cs-dbt-hit) .cs-idle video, .cs-stage.cs-dbt-on:not(.cs-dbt-hit) .cs-idle .cs-idle-still { opacity: 0 !important; animation: none !important; transition: none !important; }
+.cs-stage.cs-dbt-hit .cs-idle video, .cs-stage.cs-dbt-hit .cs-idle .cs-idle-still { opacity: 1; transform: none; animation: cs-dbt-logo 1.6s var(--cs-ease-in) both; }
+.cs-stage.cs-dbt-done.cs-idle-on .cs-idle video, .cs-stage.cs-dbt-done.cs-idle-on .cs-idle .cs-idle-still { opacity: 1; transform: none; animation: cs-logo-breathe 11s var(--cs-ease-sine) infinite alternate; }
 @keyframes cs-dbt-logo { from { opacity: 0; transform: scale(1.16); } 12% { opacity: 1; } to { opacity: 1; transform: scale(1); } }
 
 /* ==== the living stage (owner 18 Nov: "พื้นหลังก็แบบนั้นหรอ ไม่มีลูกเล่นอะไรใช่ไหม") ====

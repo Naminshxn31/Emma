@@ -72,6 +72,7 @@ import json
 import logging
 import secrets
 import time
+import weakref
 from collections.abc import Callable
 
 from app import robot_contracts as rc
@@ -378,7 +379,7 @@ async def _send(session, kind: str, payload: dict):
         # an APK from before the pageant, or not the Emma Event app: never asked (its page would
         # answer bad_request; an older one still shows the prompt -- the EmmaBridge/1 lesson)
         return _refusal("not_event_app")
-    if kind == "body" and not stop and not (action == "rest" and _walk_resting()) \
+    if kind == "body" and not stop and not (action == "rest" and (_walk_resting() or _hand_drive_only())) \
             and not (event_style and _pageant_walk(action)) and server_walking():
         # The event host's walk is the server's own board_walk: the app's
         # nav poll (run.pid of emma_nav / drive_route) never sees it, so the
@@ -390,6 +391,8 @@ async def _send(session, kind: str, payload: dict):
         # she is about to walk). ONLY then (round 3): mid-walk a rest is still a move of
         # the arm (and the head -- the app's resetHome), and a walk the app cannot see
         # (board_walk over adb, a joystick) is no event walk resting its arm.
+        # ...and the arm's REST while only the staff's hand drive makes this true (`_hand_drive_only`, review 26 Nov
+        # round 6): the drive refuses with an arm out, so bringing it down must not be refused by the drive itself.
         # The pageant is the one exception (owner 9 Nov: "โบกไปด้วยระหว่างเดิน ... ท่านี้จะใช้เฉพาะโหมดนี้
         # แก้กฏได้"): its own start on the debut's own walk, and its end on any (`_pageant_walk`).
         _record("face_link_refused", command=kind, action=action, why="event_walk")
@@ -448,8 +451,24 @@ def _pageant_walk(action: str) -> bool:
     try:
         from app import event_pageant
 
-        return event_pageant.walk_is_mine()
+        if event_pageant.walk_is_mine():
+            return True
     except Exception:  # noqa: BLE001 -- a probe that fails is "no": the start is refused
+        return False
+    # ...and its start while the GAMEPAD alone drives her with her face up (owner 30 Nov ~19:00 "โบกท่านางงามพร้อมพูด
+    # ระหว่างขับ" -- the debut by hand's own wave, card 1's exception): no event walk, no phone drive pad beside it
+    return _gamepad_only()
+
+
+def _gamepad_only() -> bool:
+    """The wheels are the gamepad's alone (hand_drive armed; no event walk, no phone drive pad). Never raises."""
+    if hand_drive() == "off":
+        return False
+    try:
+        from app import event_drive, event_walk
+
+        return not event_walk.walking() and not event_drive.active()
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -461,6 +480,23 @@ def _walk_resting() -> bool:
         run = event_walk.current()
         return run is not None and run.state == "starting"
     except Exception:  # noqa: BLE001 -- a probe that fails is "no": the rest is refused
+        return False
+
+
+def _hand_drive_only() -> bool:
+    """server_walking() is true for a person's hand drive and nothing of a walk (app/event_drive.py): no walk of the
+    server's, and the hand's session open or its wheels the last to move -- for as long as walk_frames' motion check can
+    still be saying "moving" after them (MOTION_STILL_S past the last move, its polls on top). Review 26 Nov round 6: the
+    hand drive refuses while an arm is out, and staff bring it down with "rest" -- refused "navigating" by the hand's own
+    wheels. Never raises: a probe that fails is "no" (the rest is refused, as before)."""
+    try:
+        from app import event_drive, event_walk, walk_frames
+
+        if event_walk.walking():
+            return False
+        return event_drive.driven_within(walk_frames.MOTION_STILL_S
+                                         + walk_frames.MOTION_POLL_S * (walk_frames.MOTION_START_POLLS + 1))
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -479,11 +515,91 @@ def server_walking() -> bool:
     except Exception:  # noqa: BLE001
         pass
     try:
+        from app import event_drive
+
+        # a person driving her by hand from the staff phone (26 Nov, app/event_drive.py): her wheels are the
+        # hand's -- no talking arm and no camera's handshake beside them, as for a walk
+        if event_drive.active():
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    drive = hand_drive()
+    if drive == "moving":
+        # the gamepad driving her with her face up (the event-day apps, owner 30 Nov): the app's own gate holds the
+        # arm too; here for the server's own gestures (the camera's handshake, the staff boxes)
+        return True
+    try:
         from app import walk_frames
 
-        return bool(walk_frames.base_moving())
+        # A joystick's motion is held 15 s past its last move by the pose check (walk_frames.MOTION_STILL_S): with the
+        # app saying its gamepad drive is armed and STILL (no wheel pulse for 1.2 s), that motion is the hand's and it
+        # has stopped -- staff drive up to a guest and press "greet" at once (owner 30 Nov: "พอไปถึงก็ทักทายแล้วยกมือเลย").
+        return bool(walk_frames.base_moving()) and drive != "still"
     except Exception:  # noqa: BLE001
         return False
+
+
+#: The gamepad's drive last seen leaving "moving" (`_note_hand_drive`, the link's clock): what `hand_drive_moved_within`
+#: reads. "still" comes ~1.2 s after the app's last command (FACE_DRIVE_STILL_MS) and the board drops its velocity
+#: action ~1.5 s after that send -- a walk started at once would meet it on the board.
+_HAND_DRIVE_SEEN: dict = {"last": "off", "ended_at": None}
+
+
+def _note_hand_drive() -> None:
+    """With every robot face's nav_status: when the gamepad's drive stops moving. Never raises."""
+    try:
+        drive = hand_drive()
+        if _HAND_DRIVE_SEEN["last"] == "moving" and drive != "moving":
+            _HAND_DRIVE_SEEN["ended_at"] = _now()
+        _HAND_DRIVE_SEEN["last"] = drive
+    except Exception:                                    # noqa: BLE001
+        logger.exception("robot face: the hand drive's edge")
+
+
+def hand_drive_moved_within(seconds: float) -> bool:
+    """The gamepad drives her now ("moving"), or stopped moving within `seconds`. Armed and STILL past that is no
+    driver on the wheels (owner 1 Dec: "กลับแท่น" pressed while the pad stood armed was refused -- "เวลาบังคับจอยแล้วก็ไม่ได้
+    บังคับแล้วก็กดกลับแท่นไม่ได้เลย"): a walk may go; a push of the stick during it takes the wheels over (the app's takeover
+    DELETEs the walk's action -- the walk hears "taken" and stops). Never raises."""
+    try:
+        if hand_drive() == "moving":
+            return True
+        ended = _HAND_DRIVE_SEEN.get("ended_at")
+        return ended is not None and _now() - float(ended) < seconds
+    except Exception:                                    # noqa: BLE001
+        logger.exception("robot face: the hand drive's last move")
+        return False                                     # (as event_walk._hand_driving always read an unreadable pad)
+
+
+def hand_drive() -> str:
+    """The gamepad driving her with her face up (app MainActivity.faceDrive, START+A; owner 30 Nov): "moving" when any
+    robot face's fresh nav_status says so, else "still" when one says still, else "off". A frame older than
+    ROBOT_NAV_STATUS_STALE_S says nothing (the status link beats every LINK_BEAT_S; the app re-sends at every change):
+    a face gone quiet is no claim either way -- the pose check (walk_frames.base_moving) still holds the arm through
+    any motion. Never raises."""
+    try:
+        from app.config import settings
+
+        now = _now()
+        seen = "off"
+        for _key, (_session, frame, at) in list(_FACE_NAV.items()):
+            if not isinstance(frame, dict) or frame.get("type") != "nav_status":
+                continue
+            if now - at > settings.robot_nav_status_stale_s:
+                continue
+            state = frame.get("hand_drive")
+            if state == "moving":
+                return "moving"
+            if state == "still":
+                seen = "still"
+        return seen
+    except Exception:  # noqa: BLE001
+        logger.exception("robot face: the hand drive could not be read")
+        return "off"
+
+
+#: The venue apps' calls: WALK_QUIET never holds her voice in them (`walk_quiet`, 27 Nov).
+VENUE_PROFILES = ("event", "ceremony")
 
 
 def walk_quiet() -> bool:
@@ -502,6 +618,19 @@ def walk_quiet() -> bool:
     except Exception:  # noqa: BLE001
         pass
     try:
+        from app import session as session_module
+
+        if getattr(session_module._active, "profile", None) in VENUE_PROFILES:
+            # the Emma Event / Ceremony app's call (owner 27 Nov "มีจังหวะที่หุ่นไม่ตอบ"; no-reply review): every voice
+            # round her is a guest's or the host's. 25 Nov 14 `noise_reply_dropped why=walking` (23 utterances, the
+            # camera's greeting to a known guest among them) came 89 s to 16 min after the last event walk -- no walk
+            # on: the base-motion check (walk_frames, two board poses 3 cm / 3 deg apart, +15 s each) read the board's
+            # pose jitter, or a push, as a walk; the staff phone's hand drive is one too (event_drive) -- and the quiet
+            # check drops a whole reply, greetings and answers alike. WALK_QUIET is for floor 2's survey walks.
+            return False
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         if nav_activity() in ("active", "stale"):
             return True
     except Exception:  # noqa: BLE001
@@ -509,7 +638,9 @@ def walk_quiet() -> bool:
     try:
         from app import walk_frames
 
-        return bool(walk_frames.base_moving())
+        # (travelled, not merely moving: the board's jitter at rest drops whole replies otherwise -- the sales face on
+        # the robot as much as the venue apps, review 27 Nov evening; walk_frames.TRAVEL_M)
+        return bool(walk_frames.base_travelling())
     except Exception:  # noqa: BLE001
         return False
 
@@ -1014,6 +1145,174 @@ def leg_runner_possible() -> bool:
     return bool(settings.robot_nav_routes_enabled) or _LEG_RUNNER_SEEN
 
 
+#: When a robot face last said its 60 s stop latch was on (B, the operator screen, onPause: time.time()). The operator
+#: screen can move the arm with no body row the server sees: an arm row older than this is not the arm's state
+#: (event_walk._arm_down_known, review 27 Nov).
+LATCH_SEEN: dict = {"at": 0.0}
+
+
+#: The catwalk music under the gamepad's drive (HAND_DRIVE_MUSIC; owner 30 Nov ~21:50, after the first drives by hand:
+#: "อยากให้มีเพลง catwalk เวลาขยับจอยด้วย" -- the music was card 1's walk's only, so driving her by hand was silent).
+#: `ours` = this started the music that plays (only then does switching the drive off end it: card 1's own music --
+#: its hand_after_out walk out -- is the card's, as ever); `after_hit` = Khun Miki's hand has had its hit in this call, so
+#: the walk is to the guests now (their loop, as card 1's own walk changes track); `call` = a weak reference to the call
+#: that was (review round 2: an id() can be reused by the next session object); `was_playing` / `was_hit` = what the last
+#: frame saw (how an end between frames is told apart: a hit, or a stop); `hold` = the music was STOPPED (the red stop,
+#: "เริ่มต้นใหม่", a card cut) -- no music from the pad again until its drive has been seen off (review by chat aa 30 Nov: the
+#: pad still armed would otherwise put the music straight back on). A NEW CALL is a fresh start: no hold, no hit (the
+#: show goes on after a dropped call -- the pad's next move brings the music back).
+_DRIVE_MUSIC: dict = {"ours": False, "after_hit": False, "call": None, "was_playing": False, "was_hit": False,
+                      "hold": False, "new_push": False, "stops": None, "round": None}
+#: `new_push` (owner 1 Dec ~10:05, "หุ่นเริ่มเดินด้วยจอย ต้องมีเพลงตลอดนะ"): the music was ended by something that is no stop
+#: -- a talk card's press (event_order `talk_press`), a card's own end -- and comes back on the pad's NEXT push (the drive
+#: seen not moving, then moving), not straight away under the line just pressed; `hold` is the red stop's and
+#: "เริ่มต้นใหม่"'s alone (`stops` / `round`: event_order's stop counts and order round when the last frame was read).
+#: The unduck watches the pad's music started under her voice (kept: a task with no reference can be collected).
+_DRIVE_MUSIC_TASKS: set = set()
+
+
+def _hand_drive_music() -> None:
+    """With every robot face's nav_status: the gamepad's first move starts the catwalk music when none plays; the drive
+    switched off ends the music this started. Standing still with the drive on (a greeting, a handshake) keeps it -- the
+    staff boxes duck it under her line and Khun Miki's box ends it with its hit (a move after that starts the guests'
+    loop), as on card 1's walk. A STOP that ended it (the red stop, "เริ่มต้นใหม่", a card cut -- an end that is no hit)
+    holds it off until the pad's drive is seen off; a new call starts afresh. Started while she speaks (a box's line, her
+    answer), it starts DUCKED and comes up once she is quiet (review round 2: a walk always starts at full level -- the
+    first push during the opening box's greeting played the loop over her). The page plays it only in the ceremony's
+    show mode (face_mirror.catwalk says False elsewhere -- nothing is marked ours). Never raises."""
+    try:
+        from app.config import settings
+
+        if not getattr(settings, "hand_drive_music", False):
+            return
+        from app import event_tour, face_mirror
+        from app import session as session_module
+
+        state = _DRIVE_MUSIC
+        active = session_module._active
+        known = state["call"]() if state["call"] is not None else None
+        if active is None or known is not active:
+            try:
+                ref = weakref.ref(active) if active is not None else None
+            except TypeError:                            # (an object with no weak references: compared by itself)
+                ref = (lambda a=active: a)
+            state.update(ours=False, after_hit=False, call=ref, was_playing=False, was_hit=False, hold=False)
+        hit = face_mirror._state.get("catwalk_hit_at") is not None
+        playing = face_mirror._state.get("catwalk") is not None
+        if hit:
+            state["after_hit"] = True
+        stops, round_ = _order_marks()
+        stopped = (state["stops"] is not None and stops != state["stops"]) or \
+            (state["round"] is not None and round_ != state["round"])
+        state["stops"], state["round"] = stops, round_
+        # an end since the last frame that is not a hit (the hit leaves catwalk_hit_at; off and every stop clear it):
+        # the music playing then gone, or a hit's linger cleared by a stop -- held off until the drive is seen off
+        # after the red stop / "เริ่มต้นใหม่" (a stop count or the order's round moved); anything else (a talk card's
+        # press) back on the next push of the stick
+        if not playing and not hit and (state["was_playing"] or state["was_hit"]):
+            if stopped:
+                state["hold"] = True
+            else:
+                state["new_push"] = True
+        if not playing:
+            state["ours"] = False                        # (whoever ended it: nothing of ours plays)
+        state["was_playing"], state["was_hit"] = playing, hit
+        drive = hand_drive()
+        if drive != "moving":
+            state["new_push"] = False                    # (let go: the next push is a new one)
+        if drive == "off":
+            state["hold"] = False
+            if state["ours"] and playing:
+                event_tour.music("off")
+                state.update(ours=False, was_playing=False, was_hit=False)
+                _record("hand_drive_music", op="off")
+            return
+        if drive == "moving" and not playing and not state["hold"] and not state["new_push"]:
+            track = "guests" if state["after_hit"] else "walk"
+            if event_tour.music("walk", track=track):
+                state.update(ours=True, was_playing=True)
+                ducked = _her_line_on(event_tour) and event_tour.music("duck")
+                _record("hand_drive_music", op="walk", track=track, ducked=bool(ducked))
+                if ducked:
+                    _unduck_when_quiet()
+    except Exception:                                    # noqa: BLE001 -- music never breaks the robot's link
+        logger.exception("robot_face_link: the hand drive's music")
+
+
+def _order_marks() -> tuple:
+    """(event_order's stop counts, its order round): what moves on the red stop and on "เริ่มต้นใหม่". (None, None) when
+    unreadable -- then no end reads as a stop. Never raises."""
+    try:
+        from app import event_order
+
+        return event_order._stop_gen(), event_order.STATE.get("gen")
+    except Exception:                                    # noqa: BLE001
+        return None, None
+
+
+def note_box_music() -> None:
+    """A staff box (ceremony_hand_lines) put the guests' loop back on after its handshake: the pad's own from here --
+    the drive switched off ends it, as music its first push started. Never raises."""
+    try:
+        from app import session as session_module
+
+        active = session_module._active
+        if active is not None and (_DRIVE_MUSIC["call"] is None or _DRIVE_MUSIC["call"]() is not active):
+            # (its call as the frames' own: a first frame after this must not take it for a new call and forget it)
+            try:
+                _DRIVE_MUSIC["call"] = weakref.ref(active)
+            except TypeError:
+                _DRIVE_MUSIC["call"] = (lambda a=active: a)
+        _DRIVE_MUSIC.update(ours=True, was_playing=True, new_push=False)
+    except Exception:                                    # noqa: BLE001
+        logger.exception("robot face: the box's music")
+
+
+def _her_line_on(event_tour) -> bool:
+    """She speaks now (the call's own clock) or a staff box is under way (it ducks before her line starts). Never raises."""
+    try:
+        if event_tour._her_voice_on():
+            return True
+        from app import ceremony_hand_lines
+
+        return ceremony_hand_lines.STATE.get("busy") is not None
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+#: How long the unduck watch waits for her to be quiet at most (a box's line and hand are under 30 s).
+DRIVE_MUSIC_UNDUCK_MAX_S = 60.0
+
+
+def _unduck_when_quiet() -> None:
+    """The pad's music started ducked: up again once she is quiet and no box is under way (a box that runs meanwhile
+    unducks at its own end too -- twice is harmless). Not if the music ended or someone unducked it first. No running loop
+    (a test calling this directly) = nothing scheduled."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    async def watch() -> None:
+        from app import event_tour, face_mirror
+
+        until = time.monotonic() + DRIVE_MUSIC_UNDUCK_MAX_S
+        while time.monotonic() < until:
+            await asyncio.sleep(0.2)
+            now = face_mirror._state.get("catwalk")
+            if now is None or not now.get("duck"):
+                return
+            if not _her_line_on(event_tour):
+                break
+        now = face_mirror._state.get("catwalk")
+        if now is not None and now.get("duck"):
+            event_tour.music("unduck")
+
+    task = loop.create_task(watch())
+    _DRIVE_MUSIC_TASKS.add(task)
+    task.add_done_callback(_DRIVE_MUSIC_TASKS.discard)
+
+
 def _note_face_nav(session, event: dict, now: float) -> None:
     """Record this face's frame for the global fence, and drop disconnected
     faces' entries this report supersedes: the same run id (the page came
@@ -1024,6 +1323,11 @@ def _note_face_nav(session, event: dict, now: float) -> None:
     _FACE_NAV[id(session)] = (session, dict(event), now)
     if event.get("type") != "nav_status":
         return
+    _note_hand_drive()
+    _hand_drive_music()
+    left = event.get("stop_latch_s")
+    if isinstance(left, (int, float)) and not isinstance(left, bool) and left > 0:
+        LATCH_SEEN["at"] = time.time()
     run_id = _run_id_of(event)
     active_new_run = _state_of(event) in _ACTIVE_NAV_STATES and run_id is not None
     for key, (other, frame, _at) in list(_FACE_NAV.items()):
@@ -1396,5 +1700,14 @@ def reset_state() -> None:
     _TIMED_OUT.clear()
     _LAST_SENT.clear()
     _HELLO_WRONG.clear()
+    _DRIVE_MUSIC.update(ours=False, after_hit=False, call=None, was_playing=False, was_hit=False, hold=False,
+                        new_push=False, stops=None, round=None)
+    _HAND_DRIVE_SEEN.update(last="off", ended_at=None)
+    for task in list(_DRIVE_MUSIC_TASKS):
+        try:
+            task.cancel()
+        except RuntimeError:                            # (its loop already closed: nothing left to run)
+            pass
+    _DRIVE_MUSIC_TASKS.clear()
     _warned_no_token = False
     _LEG_RUNNER_SEEN = False

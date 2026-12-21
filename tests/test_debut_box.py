@@ -137,7 +137,7 @@ def test_out_of_the_box_the_hand_comes_up_only_once_she_is_out_and_still(in_the_
     assert all(state == "arrived" for _, state in robot["walker_out"]), robot["walker_out"]
     assert ("arm", "greet_arm") not in box["log"]
     # no side watch on the way out: the arm is down, and the box's side would hold her for good
-    assert box["routes"][0] == [{"forward": 1.0, "speed": event_host.FORWARD_SPEED, "label": "เดินออกไปข้างหน้า",
+    assert box["routes"][0] == [{"forward": 1.0, "speed": event_host.BOX_FORWARD_SPEED, "label": "เดินออกไปข้างหน้า",
                                  "short_ok": False}]
     p = event_host.perform_view()
     assert p["phase"] == "done" and p["gesture"] == "pageant" and p["gesture_ok"] is True

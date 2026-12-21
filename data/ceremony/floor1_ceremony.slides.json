@@ -2,8 +2,8 @@
  "format": "emma-ceremony-slides-v1",
  "about": "สไลด์โมชั่นบนจออีเวนต์ 16:9 ของบทพิธีเปิด (เจ้าของ 17 พ.ย. 2026: 'ทำตัวพรีเซ้นต์โมชั่น ... ลิ้งระหว่างสไลด์กับเสียงหุ่น ... มีซับภาษาไทยด้านล่าง') · หนึ่งสไลด์ต่อคิวใน floor1_ceremony.json (คีย์ = id ของคิว) · คำบนจอเป็นภาษาอังกฤษและต้องเป็นคำของบท en ของคิวนั้นเอง ตัวเลขต้องเป็นตัวเลขที่บทพูด (app/ceremony_slides.py ตรวจทุกครั้ง) · beats: show = ส่วนของสไลด์, at_en = ท่อนของบท en ที่เสียงมาถึงแล้วให้ส่วนนั้นขึ้น (at_th = ท่อนของบทไทย, at = สัดส่วน 0–1) · ทั้งไฟล์เป็นร่างจนกว่าคนจะเซ็นด้วย scripts/approve_ceremony_slides.py --by ชื่อ (แก้สไลด์ใดๆ = ร่างอีกครั้ง) · ร่าง = เซิร์ฟเวอร์ของหุ่นไม่ส่งสไลด์ (พื้นหลังชื่อโครงการ + ซับไทยแบบเดิม) · ดูร่างได้ด้วย scripts/preview_ceremony_show.py",
  "approved_by": "pete",
- "approved_at": "2026-11-24T19:39:21+07:00",
- "approved_sha256": "5580e18c2d1269ab0875dde8cfe2f801597c7ccffce4abd829c8c7766856c895",
+ "approved_at": "2026-11-30T01:04:49+07:00",
+ "approved_sha256": "26ff3d50a8fb5894e4a55b17a4d81c6aeba291693ce6f98f20e1582dd4c7872a",
  "slides": {
   "s02_l03": {
    "template": "hero",
@@ -178,7 +178,8 @@
   "s04_l03": {
    "template": "number",
    "kicker": "Embassy World",
-   "value": "1,066",
+   "lead": "Over",
+   "value": "900",
    "unit": "units in total",
    "label": "To suit different ways of living",
    "chips": [
@@ -436,10 +437,10 @@
      "label": "Roof level"
     },
     {
-     "lead": "around",
-     "value": "2,500",
-     "unit": "square metres in total",
-     "label": "Indoor facilities · sales team estimate"
+     "lead": "about",
+     "value": "10,000",
+     "unit": "square metres",
+     "label": "Common facilities"
     }
    ],
    "beats": [
@@ -457,7 +458,7 @@
     },
     {
      "show": "stat:3",
-     "at_en": "the sales team estimates"
+     "at_en": "and there are"
     }
    ]
   },

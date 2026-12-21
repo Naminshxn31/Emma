@@ -13,9 +13,12 @@ exactly a walk the owner has watched.
 Who can stop it, every way at once (CLAUDE.md: "หยุดต้องไม่มีวันถูกตอบ busy"):
 * the staff page's STOP (`stop`), and any other walk or scene it starts;
 * a voice "หยุด" -- stop_moving / move_body(stop) / the desk STOP call `stop`;
-* the staff page going quiet: it polls every second, and a walk with no poll
-  for EVENT_WALK_HEARTBEAT_S stops (a locked phone, Wi-Fi lost in the
-  multimedia room -- a walk nobody is watching is the one to stop);
+  (not in the Emma Ceremony app's call: owner 25 Nov, "ไม่ฟังภาษาไทยกับคำว่าหยุด" --
+  the voice tools refuse there, app/robot_nav.py `voice_stop_refused`; the desk's stays)
+* the staff page going quiet -- for a walk NOBODY pressed (a roaming leg, a walk up to a guest): it polls
+  every second, and such a walk with no poll for EVENT_WALK_HEARTBEAT_S stops. A walk a person pressed walks
+  on to its end with the phone gone (owner 27 Nov: "เรื่องเดินอยากให้มันเดินให้เสร็จแม้กรณีไม่มีไวไฟหรือหลุด"):
+  the E-stop / B / the robot screen are its stops then (`Run.pressed`, `_watch`);
 * the robot face going away (the app closed, crashed or put in the
   background): the app's own launcher tethers its walks the same way;
 * the E-stop on the robot, which needs none of this.
@@ -80,20 +83,38 @@ TAIL_LINES = 6
 #: Exit codes of board_walk.main.
 _EXIT = {0: "arrived", 2: "stopped", 130: "stopped"}
 #: How long a leg stands waiting for a guest to step aside before it gives up
-#: (board_walk `patience_s`; everyone else's walks keep its 8 s).
-PATIENCE_S = 45.0
+#: (board_walk `patience_s`; everyone else's walks keep its 8 s). 45 -> 120 (owner 30 Nov ~16:15, 20 minutes before the
+#: second show: "ให้หุ่นเดินไปจุดนั้นให้แม้ว่าจะมีคน ถ้ามีก็หยุดเดี๋ยวมีคนไปบอกให้เดิน" -- someone in her way: she stands and
+#: waits while staff ask them to move, not gives up at 45 s).
+PATIENCE_S = 120.0
 #: board_walk's own bar mid-walk: see its MIN_QUALITY note (measured 4 Nov).
 MIN_QUALITY = 40
 #: ...and Q does not know the wrong map (5 Nov on floor 2: Q41-45 on floor 1's map,
 #: lidar 0.15). Right poses standing still on floor 1: 0.26 at the lowest, median of
 #: three frames. board_walk's `min_fit` has the numbers. Rehearsal R5.
 MIN_FIT = 0.20
+#: The bars an event WALK's route carries (board_walk `min_quality` / `min_fit`), apart from MIN_QUALITY / MIN_FIT above,
+#: which card 1's readiness, the box's view and the dock still read. Owner 30 Nov ~16:15 (as PATIENCE_S): the first show's
+#: walk to card 2 was refused at its start by the fit gate with guests all round her (lidar fit 0.04-0.11, the walls
+#: hidden behind people) and the staff's "ไปจุดการ์ด 2" with it, again and again -- "ให้หุ่นเดินไปจุดนั้นให้แม้ว่าจะมีคน".
+#: The fit gate is for the wrong floor's map (5 Nov); she is on floor 1's all day. 0.0 = board_walk asks no fit at all
+#: (`fit_gate`); Q's bar 40 -> 30 (0 is not "none" there: `or MIN_QUALITY` = its own 50). What still stops her: the
+#: lidar's strip ahead (anyone in front -- she waits PATIENCE_S), a pose jump (POSE_LOST_M), the bumpers, E-stop / B.
+WALK_MIN_QUALITY = 30
+WALK_MIN_FIT = 0.0
 #: How long `start` waits for board_walk to say it passed its gate, before Emma is
 #: told she is walking. The robot's Python takes a few seconds to import; past this
 #: it counts as walking, as it did before the gate was asked.
 GATE_WAIT_S = 6.0
+#: ... and with board_walk's `turn_first` (`@@ {"turn_first": i}`, walking audit 29 Nov: the walk's first turn on the
+#: spot before the gates, so they are asked facing the way she goes) up to this long from the start: a turn of ~150 deg
+#: at the look turn's 0.5 rad/s is ~5 s more, and a gate that refuses after it is still a refusal (`gate`, not "she is
+#: walking") -- card 1's GATE_AGAIN, go_spot's, the scene's "not going" all read it there. Past this it counts as
+#: walking, as above. Longer than PATIENCE_S + a turn (review 29 Nov: at 30 s, a turn-first turn a person held up past it
+#: came back as "walking" -- and a gate that then refused was never retried, the phone having said she was going).
+TURN_FIRST_WAIT_S = 150.0
 #: No line from board_walk for this long = hung (a leg is bounded at 120 s + patience).
-NO_OUTPUT_S = 240.0
+NO_OUTPUT_S = 300.0
 #: The board read for the staff page, while the page is open.
 HEALTH_EVERY_S = 3.0
 HEALTH_FRESH_S = 12.0
@@ -128,6 +149,16 @@ REASONS_TH = {
     "fit": "เลเซอร์ไม่ตรงแผนที่ที่จุดแท่น หุ่นอาจไม่ได้อยู่บนแท่น หรือมีคนยืนล้อมอยู่",
     "busy_board": "บอร์ดยังทำงานค้างอยู่",
     "pose_busy": "หุ่นกำลังหาตำแหน่งด้วยเลเซอร์ (หุ่นไม่ขยับ) — รอสักครู่แล้วกดใหม่",
+    # review 27 Nov #3: a lidar search / pose write holds the pose 25-70 s -- between a card's legs (a handshake) the
+    # next leg was refused pose_busy and the card ended
+    "card_running": ("การ์ด/ลำดับพิธีกำลังทำงานอยู่ (หุ่นจะเดินขาต่อไปเอง) — ตั้งตำแหน่ง/ค้นหาแท่นตอนนี้ไม่ได้ · รอให้จบ "
+                     "หรือกดหยุดสีแดงก่อน"),
+    # the low Q read back after the dock's pose was written (review 27 Nov #5)
+    "dock_low_q": ("ใส่ตำแหน่งแท่นให้บอร์ดแล้ว (เลเซอร์ตรงแผนที่) แต่บอร์ดยังไม่แน่ใจตำแหน่ง (Q %s ต้องได้ %s) — รอสักครู่แล้ว"
+                   "กดใหม่ · ถ้ายังไม่ขึ้น ดูว่ามีคนยืนล้อมหุ่น หรือหุ่นไม่ได้อยู่บนแท่น"),
+    # a person drives her from the drive page (app/event_drive.py; review 27 Nov #8): no walk of ours beside it
+    "hand_drive": "มีคนบังคับหุ่นเองอยู่ (จอยกำลังขยับ หรือหน้าบังคับเองบนมือถือ) — ปล่อยก้าน/ปล่อยมือแล้วรอ 3 วินาที "
+                  "ก่อนสั่งเดิน",
     "app_stop": "กดหยุดที่ตัวหุ่น (ปุ่ม B หรือหน้าคุมบนหุ่น)",
     "arm_not_rest": "แขนยังไม่อยู่ท่าพัก (กำลังจับมือ/ทำท่า หรือสวิตช์ท่าทางบนหุ่นปิด) ลองใหม่อีกครั้ง",
     "no_call": "หน้าหุ่นเปิดสายไม่ขึ้นใน 8 วินาที (การพักแขน โบกมือ และเสียงต้องใช้สาย) — ดูว่าแอป Emma Event เปิดอยู่บนหุ่น แล้วกดใหม่",
@@ -158,14 +189,30 @@ _KIND_OF_KEY = {"control_lost": "control", "face_gone": "face", "restarted": "re
                 "app_stop": "person"}
 
 
+#: The lidar's start gate (board_walk "the lidar does not lie on this map ...") refused a walk AWAY from the dock (walking
+#: audit 29 Nov): not a lost robot -- at the guests' spot the board's map of 27 Nov has nothing to lie on facing the north
+#: of the lobby (0.11 on the robot, facing the guests). "Push her to the dock and set the pose" (`_NEXT_TH["lost"]`) is
+#: the wrong move there, across the lobby in the ceremony; turned to the way she will go the lidar sees what the map has.
+#: Nearer the dock than FIT_NEAR_DOCK_M (or where she stood is not known) the advice as before: a stale pose after a boot.
+FIT_AWAY_TH = "หมุนหุ่นด้วย 'บังคับเอง' ให้หันไปทางที่จะเดิน แล้วกดอีกครั้ง"
+FIT_NEAR_DOCK_M = 2.0
 #: A stop of board_walk's that no kind above names: Thai for the phone, the English in the details.
 _UNKNOWN_STOP_TH = ("เดินไม่สำเร็จ (รายละเอียดใน 'รายละเอียดการเดิน')",
                     "ดูรอบหุ่นว่าไม่มีอะไรขวาง แล้วกด 'เดินต่อ' หรือ 'กลับแท่น'")
 #: Held or stopped closer than this to where it set out = the wheels never turned (Run.still).
 WHEELS_STILL_M = 0.03
+#: The E-stop's words (STILL_TH's own; a stall mid-way says them too: STALL_TH).
+ESTOP_TH = "ปุ่มหยุดฉุกเฉิน (E-stop) บนตัวหุ่นอาจยังกดค้างอยู่ (บอร์ดไม่บอก): หมุนคลายปุ่ม ถ้าหุ่นยังไม่เดินต่อเอง กดใหม่"
 #: ... and what the phone says then (owner 19 Nov, the night's first walk: the E-stop was still in).
-STILL_TH = ("ล้อหุ่นไม่ขยับเลยตั้งแต่กด — ถ้าข้างหน้าหุ่นว่าง ปุ่มหยุดฉุกเฉิน (E-stop) บนตัวหุ่นอาจยังกดค้างอยู่ "
-            "(บอร์ดไม่บอก): หมุนคลายปุ่ม ถ้าหุ่นยังไม่เดินต่อเอง กดใหม่")
+STILL_TH = "ล้อหุ่นไม่ขยับเลยตั้งแต่กด — ถ้าข้างหน้าหุ่นว่าง " + ESTOP_TH
+#: A stall on the way (board_walk "asked to go and not moving": the wheels asked, the lidar's strip clear -- an E-stop
+#: pressed mid-glide is exactly this, the board does not report it). Walking review 29 Nov: it read "มีคนหรือของขวางทาง"
+#: and "ขอทาง แล้วกด 'เดินต่อ'"; STILL_TH's E-stop words now, said where she stopped, not "since the press".
+STALL_TH = "ล้อหยุดหมุนกลางทาง ทั้งที่เลเซอร์ไม่เห็นอะไรข้างหน้า — ถ้าข้างหน้าหุ่นว่าง " + ESTOP_TH
+_NEXT_TH["stall"] = ("ล้อหยุดหมุนกลางทาง (ปุ่มหยุดฉุกเฉิน E-stop?)", STALL_TH)
+#: A ceremony walk (the Emma Ceremony app's call when it set out: Run.ceremony) whose robot face went away: that app, and
+#: its cards page -- the Event page's 'เดินต่อ' is not the ceremony's (it refuses with the ceremony app on).
+FACE_CEREMONY_NEXT_TH = "เปิดแอป Emma Ceremony บนหุ่น แล้วกดขั้นนั้นบนหน้าการ์ดพิธีอีกครั้ง (แตะสองครั้ง)"
 
 
 def kind_of(reason: str | None) -> str | None:
@@ -182,10 +229,17 @@ def kind_of(reason: str | None) -> str | None:
     # had set out from, in front of the dock, and only missed the contacts)
     if "dock" in text and ("not on" in text or "not docked" in text or "behind" in text):
         return "dock"
+    # a look turn's over-ask guard ("asked for 150° and the board's heading says 0° of …"): the wheels asked, nothing turned
+    # -- an E-stop left in, as the stall (review 29 Nov: a turn_first walk stops there BEFORE `started`, so Run.still()
+    # never saw it and the phone lost the E-stop words)
+    if "and the board's heading says" in text:
+        return "stall"
     if "localization quality" in text or "pose" in text:
         return "lost"
     if "stopped answering" in text or text.startswith("exit"):
         return "board"
+    if "asked to go and not moving" in text:
+        return "stall"                                   # the wheels asked, the strip clear: an E-stop? (STALL_TH)
     if any(w in text for w in ("stuck", "held up", "something", "not moving", "not out", "ended", "too long", "no room",
                                "off the line", "board event", "refused", "another action", "not there")):
         return "blocked"
@@ -219,7 +273,14 @@ class Run:
         self.dock: dict | None = None
         self.done = 0                    # steps finished (board_walk's `@@ {"step": n}`)
         self.held_at: list | None = None  # standing still for something in the way
+        # ... and what holds her (board_walk's `held` "by", crowd review 26 Nov): "lidar" (something in the strip / a
+        # turn's sweep -- seen), "board" (its PATH_OCCUPIED / ROBOT_BLOCKED), "stall" (not moving, the strip clear: an
+        # E-stop looks the same), None (a MoveTo's stand, an older board_walk). `blocked_by`: the hold whose patience
+        # ended the walk (board_walk's `blocked` line), None = it ended for anything else. app/event_tour.py reads both.
+        self.held_by: str | None = None
+        self.blocked_by: str | None = None
         self.saw_started = False         # the walker passed its own gate
+        self.turning_first = False       # ... and turns first, before it (board_walk `turn_first`: TURN_FIRST_WAIT_S)
         self.gate = asyncio.Event()      # ... or ended
         self.on_event: OnEvent | None = None
         self.last_line = time.monotonic()
@@ -237,6 +298,17 @@ class Run:
         # a `forward` with `meet_m` ended in front of someone (board_walk's `@@ {"met": step, ...}`): card 1's walk up
         # to an unmarked guest gives the hand only then (app/event_tour.py, owner 23 Nov)
         self.met: dict | None = None
+        # a person pressed for it (start's `autonomous` False): it walks on to its end with the staff page silent
+        # (owner 27 Nov, Wi-Fi gone or the phone off) -- only a walk nobody pressed keeps the page's dead man's switch
+        self.pressed = False
+        # a walk nobody pressed that may go on with the staff page silent (face_approach, FACE_APPROACH_UNATTENDED, owner
+        # 3 Dec: the robot stationed at the lobby's front with no phone held open) -- the page's dead man's switch only
+        self.unattended = False
+        # whose walk it is, for the phones' next move (walking review 29 Nov): "card1" = card 1's own (app/event_tour.py,
+        # its legs and its by-hand rows -- never "press the step again"), None = anyone else's. And whether the Emma
+        # Ceremony app had the call when it set out (`start`): its face gone is that app's to reopen, not 'เดินต่อ'.
+        self.by: str | None = None
+        self.ceremony = False
 
     def can_resume(self) -> bool:
         if self.spot == NO_RESUME_SPOT:
@@ -259,6 +331,19 @@ class Run:
                               float(self.last_at[1]) - float(self.start_at[1])) < WHEELS_STILL_M
         except (TypeError, ValueError, IndexError):
             return False
+
+    def _fit_away(self) -> bool:
+        """The lidar's start gate refused it (board_walk's own words) further than FIT_NEAR_DOCK_M from the walk's dock,
+        where board_walk said she stood (`stopped_at`, else `started`'s `at`). Not known = False (FIT_AWAY_TH)."""
+        if not isinstance(self.reason, str) or not self.reason.startswith("the lidar does not lie on this map"):
+            return False
+        at = self.last_at or self.start_at
+        try:
+            ax, ay = float(at[0]), float(at[1])
+            dx, dy = float(self.dock["pose"][0]), float(self.dock["pose"][1])
+        except (TypeError, KeyError, IndexError, ValueError):
+            return False
+        return math.hypot(ax - dx, ay - dy) > FIT_NEAR_DOCK_M
 
     def view(self) -> dict:
         now = time.monotonic()
@@ -288,6 +373,14 @@ class Run:
             next_th = ("ดูรอบหุ่นว่าไม่มีอะไรขวาง แล้วกดฉากนี้อีกครั้ง (หุ่นกลับไปเริ่มจากจุดแรกของฉาก)"
                        if any(s.get("to") for s in self.steps) else    # card 3 (22 Nov): from the counter again
                        "ดูรอบหุ่นว่าไม่มีอะไรขวาง แล้วกดฉากนี้อีกครั้ง (เดินใหม่จากตรงที่หุ่นยืน)")
+        if kind == "lost" and self._fit_away():
+            next_th = FIT_AWAY_TH                        # the lidar's gate away from the dock: turn her, not push her home
+        if kind == "face" and self.ceremony:
+            # the Emma Ceremony app's walk (walking review 29 Nov): that app, its cards page -- no 'เดินต่อ' in the ceremony
+            next_th = FACE_CEREMONY_NEXT_TH
+        # the E-stop's words: wheels that never turned since she set out (STILL_TH), or that stopped turning on the way
+        # with nothing in the lidar's strip (STALL_TH) -- both pages show `still_th` over any other next move
+        still_th = STILL_TH if still else STALL_TH if kind == "stall" else None
         return {
             "id": self.id, "spot": self.spot, "name": self.name, "state": self.state,
             "reason": self.reason, "reason_th": what or REASONS_TH.get(self.reason or "", self.reason),
@@ -295,7 +388,7 @@ class Run:
             "tail": list(self.tail),
             "kind": kind, "next_th": next_th, "can_resume": self.can_resume(),
             "held": self.held_at is not None, "done_steps": self.done, "total_steps": len(self.steps),
-            "still": still, "still_th": STILL_TH if still else None,
+            "still": still, "still_th": still_th, "by": self.by,
         }
 
 
@@ -369,6 +462,33 @@ def stops() -> int:
     return int(STATE.get("stops") or 0)
 
 
+def heartbeat_window_s() -> float:
+    """How long the staff page may be silent before a walk stops: CEREMONY_HEARTBEAT_S while the Emma Ceremony app
+    owns the call (owner 25 Nov ~20:45: a Wi-Fi gap of over 5 s ended card 1 at guest 2 in the rehearsal; ~21:00
+    "การ์ดเดินต่อเองเมื่อมือถือหลุด" = inf on the robot: the card walks on, the robot's E-stop is the stop while the
+    phone is gone), else EVENT_WALK_HEARTBEAT_S. Anything that fails to answer = the walk's own (5 s)."""
+    window = settings.event_walk_heartbeat_s
+    if settings.ceremony_heartbeat_s > 0:
+        try:
+            from app import event_host
+
+            if event_host.ceremony_now():
+                return max(window, settings.ceremony_heartbeat_s)
+        except Exception:                                # noqa: BLE001 -- the shorter window
+            logger.exception("event walk: is the ceremony on")
+    return window
+
+
+def _ceremony_call() -> bool:
+    """The Emma Ceremony app has the robot's call now (event_host.ceremony_now). Never raises: unknown = not."""
+    try:
+        from app import event_host
+
+        return bool(event_host.ceremony_now())
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
 def heartbeat() -> None:
     """The staff page is still watching (every poll of /event/state)."""
     STATE["heartbeat"] = time.monotonic()
@@ -440,6 +560,63 @@ def _other_walker() -> bool:
         return False
 
 
+#: The hand drive (app/event_drive.py) counts this long after its last speed other than zero: its session's close waits
+#: up to event_drive.END_WAIT_S (1.5 s) for the board to drop the action, and board_walk's own start meets a velocity
+#: action still current as "board running another action" (review 27 Nov #8).
+HAND_DRIVE_GAP_S = 3.0
+
+
+def _hand_driving() -> bool:
+    """A person drives her from the drive page now, or did within HAND_DRIVE_GAP_S (its session open counts:
+    event_drive.driven_within). No walk of ours beside it -- the drive ends itself when a walk starts, but that walk's
+    own start then met the drive's action. Unreadable = not driving (the drive's own gate still ends it).
+    + the gamepad driving her with her face up (app MainActivity.faceDrive, START+A; owner 30 Nov evening: the debut
+    driven by gamepad after card 1's walk out of the box, chat 3c): MOVING, or moving within HAND_DRIVE_GAP_S (the
+    board's action of its last command), is a driver on the wheels -- two drivers never. Armed and STILL is not
+    (owner 1 Dec, chose it: "กลับแท่น" pressed after driving was refused while the pad stood armed): the walk goes, and a
+    push of the stick during it takes the wheels over (the app's takeover DELETEs the walk's action: "taken", stopped).
+    robot_face_link never raises here."""
+    try:
+        from app import robot_face_link
+
+        if robot_face_link.hand_drive_moved_within(HAND_DRIVE_GAP_S):
+            return True
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event walk: the gamepad's drive")
+    try:
+        from app import event_drive
+
+        return bool(event_drive.active() or event_drive.driven_within(HAND_DRIVE_GAP_S))
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event walk: the hand drive's state")
+        return False
+
+
+def _card_running() -> bool:
+    """Card 1's tour (or the ceremony's opening) under way or being pressed, or the ceremony order pressing a step or
+    one of its steps running: a lidar search or a pose write holds the board's pose 25-70 s (`pose_hold`), and the
+    card's next leg (after a handshake, say) is then refused pose_busy -- the card ends (review 27 Nov #3).
+    "ตั้งตำแหน่งที่แท่น" / the dock's search wait for it. The order part unreadable = not running (logged): it is the
+    recovery button, never shut for good by a bad file."""
+    from app import event_tour
+
+    if event_tour.active() or event_tour.pressing():
+        return True
+    try:
+        from app import ceremony, event_order
+
+        if (ceremony.STATE.get("script_presses") or event_order.STATE.get("pressing") is not None
+                or event_order._DEVICE_PRESSING):
+            return True
+        scenes = event_order._scenes()
+        if scenes is not None:
+            event_order._settle(scenes)                  # its own reading of its marks (as go_home's gate reads them)
+        return any(m.get("state") == "running" for m in (event_order.STATE.get("marks") or {}).values())
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event walk: the ceremony order's state")
+        return False
+
+
 #: Where each walk's route file goes (gitignored; the server may write under data/).
 RUN_DIR = ROOT / "data" / "events" / ".run"
 
@@ -448,7 +625,7 @@ def _route_file(steps: list[dict], dock: dict | None) -> Path:
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     path = RUN_DIR / "walk.json"
     doc = {"about": "written by app/event_walk.py for one walk -- not a route to keep",
-           "events": True, "patience_s": PATIENCE_S, "min_quality": MIN_QUALITY, "min_fit": MIN_FIT,
+           "events": True, "patience_s": PATIENCE_S, "min_quality": WALK_MIN_QUALITY, "min_fit": WALK_MIN_FIT,
            "paths": {PATH_NAME: {"steps": steps}}}
     if dock:
         doc["dock"] = dock
@@ -468,9 +645,11 @@ def _python() -> str:
 
 
 async def _spawn(route: Path):
-    """board_walk with the server's own Python, from the code directory."""
+    """board_walk with the server's own Python, from the code directory. `--stop-with-parent` (walking review 29 Nov):
+    a server killed hard -- no shutdown hook, no SIGTERM to its walker -- left board_walk driving; it stops itself the
+    SIGTERM way when this server is no longer its parent (board_walk.stop_with_parent)."""
     return await asyncio.create_subprocess_exec(
-        _python(), "-s", str(SCRIPT), str(route), PATH_NAME,
+        _python(), "-s", str(SCRIPT), str(route), PATH_NAME, "--stop-with-parent",
         cwd=str(ROOT), stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
 
@@ -678,13 +857,23 @@ async def recover_after_restart() -> None:
         await _cancel_board()
 
 
-async def resume_last(*, on_end: OnEnd | None = None, on_event: OnEvent | None = None) -> dict:
+async def resume_last(*, on_end: OnEnd | None = None, on_event: OnEvent | None = None,
+                      stops_seen: int | None = None) -> dict:
     """The stopped walk, from the step it reached. One press at the event: the
-    alternative was the scene again, opening line and all."""
+    alternative was the scene again, opening line and all. `stops_seen`: `stops()` when the
+    press began (event_control_server /event/resume) -- a person's stop since = no walk."""
     run = STATE["run"]
     if run is None or not run.can_resume():
         return {"ok": False, "error": "nothing", "error_th": REASONS_TH["nothing"]}
     left = [dict(s) for s in run.steps[run.done:]]
+    from app import event_host, event_tour
+
+    here = await event_tour._where()
+    if here is not None:
+        # a glide cut between its points goes on from the next one ahead, not back to one she has passed (walking review
+        # 29 Nov: card 3's glide to the globe stopped past (-8.1, -0.25) turned round and drove back 0.85 m) -- the card 3
+        # press-again's own rule (event_host.past_points_dropped). Only the first glide of what is left: the one cut.
+        left = event_host.past_points_dropped(left, here)
     # pushed onto the dock in between: leave it the dock's way. A no-op anywhere else.
     if left and left[0].get("do") not in ("undock", "dock"):
         left.insert(0, {"do": "undock"})
@@ -692,17 +881,13 @@ async def resume_last(*, on_end: OnEnd | None = None, on_event: OnEvent | None =
         # ... and out through its corridor (review 17 Nov: the steps left were routed from
         # where she stood when the walk was first pressed, not from the dock she is on now).
         # Only for a dock that asks for that way out: without it the steps are as they were.
-        from app import event_host
-
         left = await event_host.steps_from_pose(left, run.dock)
     # ... and from where she stands NOW, its big turns watched (review 23 Nov, event_tour.watched_turns): stopped and
     # turned by hand, the next point may be behind her. No pose read = the steps as they were.
-    from app import event_tour
-
-    here = await event_tour._where()
     if here is not None:
         left = event_tour.watched_turns(left, here)
-    return await start(run.spot, run.name, left, dock=run.dock, on_end=on_end, on_event=on_event)
+    return await start(run.spot, run.name, left, dock=run.dock, on_end=on_end, on_event=on_event,
+                       stops_seen=stops_seen)
 
 
 async def _board_once(dock: dict, *flags: str, timeout: float = DOCK_POSE_TIMEOUT_S) -> dict | None:
@@ -745,6 +930,8 @@ async def find_dock_pose(dock: dict | None, *, set_it: bool, hold: str | None = 
         return refuse("walking")
     if STATE["pose_busy"] is not None and STATE["pose_busy"] != hold:
         return refuse("pose_busy")
+    if _card_running():
+        return refuse("card_running")
     if not dock:
         return refuse("no_dock")
     with pose_hold(hold or "find"):
@@ -769,6 +956,8 @@ async def set_dock_pose(dock: dict | None) -> dict:
         return refuse("walking")
     if pose_busy():
         return refuse("pose_busy")
+    if _card_running():
+        return refuse("card_running")
     if not dock:
         return refuse("no_dock")
     with pose_hold("set"):
@@ -779,7 +968,13 @@ async def set_dock_pose(dock: dict | None) -> dict:
     turnlog.record("event_dock_pose", ok=bool(word.get("dock_pose")), why=word.get("why"),
                    fit=word.get("fit"), q=word.get("q"))
     if word.get("dock_pose"):
-        return {"ok": True, "fit": word.get("fit"), "q": word.get("q")}
+        q = word.get("q")
+        if not (isinstance(q, int) and not isinstance(q, bool) and q >= MIN_QUALITY):
+            # written, and the board does not trust it: the same bar as the walk's own gate and card 1's tile (Q 40)
+            # -- the phone says so, never "ok" (review 27 Nov #5: the box view's path read Q back; this one did not)
+            return {"ok": False, "error": "dock_low_q", "error_th": REASONS_TH["dock_low_q"] % (q, MIN_QUALITY),
+                    "fit": word.get("fit"), "q": q, "written": True}
+        return {"ok": True, "fit": word.get("fit"), "q": q}
     why = word.get("why")
     return refuse({"fit": "fit", "busy": "busy_board"}.get(why, "launch_failed"), fit=word.get("fit"))
 
@@ -821,10 +1016,37 @@ def _abandon(run: Run, key: str, *, stopped: bool = False) -> None:
         STATE["run"] = run.prev
 
 
+def start_refusal(*, going_home: bool = False) -> str | None:
+    """Why `start` would refuse a walk NOW, by its own checks of the robot and the server (not of the steps, the box,
+    a stop since a press, the route): a REASONS_TH key, or None. Card 1's press asks it before the lights and the
+    screen (review 26 Nov #6: pose_busy -- the morning card's "ตรวจอีกครั้ง" -- low battery, no robot face were only
+    refused after the countdown and the hit, the room dark and the logo up, she still in the box), and its tile shows
+    it. The same order as `start`'s (tests/test_card1_ready.py ties the two)."""
+    if not settings.event_walk_enabled:
+        return "disabled"
+    if walking():
+        return "busy"
+    if pose_busy():
+        return "pose_busy"
+    if _other_walker():
+        return "other_walker"
+    if _hand_driving():
+        return "hand_drive"
+    if not _faces():
+        return "no_face"
+    if _app_latched():
+        return "stop_latched"
+    if not SCRIPT.is_file():
+        return "no_script"
+    if health_view().get("low_battery") and not going_home:
+        return "low_battery"
+    return None
+
+
 async def start(spot: str, name: str, steps: list[dict] | None, *, dock: dict | None,
                 on_end: OnEnd | None = None, on_event: OnEvent | None = None,
                 autonomous: bool = False, stops_seen: int | None = None, beat: bool = True,
-                rested_at: float | None = None, rested_by: str = "rest") -> dict:
+                rested_at: float | None = None, rested_by: str = "rest", unattended: bool = False) -> dict:
     """Start one walk. {"ok": True, "run": view} or {"ok": False, "error": key,
     "error_th": ...}. Refuses rather than queues: staff see why at once.
 
@@ -836,12 +1058,16 @@ async def start(spot: str, name: str, steps: list[dict] | None, *, dock: dict | 
     ยกมือแล้วเอาหัวลง"): the app lowers that arm itself (its slow lowering, group 99, then #AGF = done) -- a second group
     99 ~4 s after it is what she was seen to do there. Only the tour says so, and only for a done that came by the
     arm's own answer (event_tour.HANDSHAKE_SURE_S).
+    `rested_by` "pageant" (26 Nov): the tour's first leg after its wave, `rested_at` = that pageant's run -- its own
+    "done" (after its group 99) or, the costume on, its end ARM_SETTLED_AFTER_S old is the rest (`_pageant_rest_holds`).
 
     `autonomous`: nobody pressed anything (a walk up to somebody, a roaming leg). It does not
     count as the staff page being alive: a dead page got ~5 s more of walking from it.
     `beat=False`: a press made it, but not now (card 1's tour legs, app/event_tour.py -- minutes after
     the press): it rings the call as a press does, and is not the page's poll either (autonomous's reason).
-    `stops_seen`: `stops()` when the caller's press began -- a person's stop since = no walk."""
+    `stops_seen`: `stops()` when the caller's press began -- a person's stop since = no walk.
+    `unattended` (with `autonomous`): the staff page going quiet does not stop it (FACE_APPROACH_UNATTENDED); every other
+    stop -- the robot face, B / the robot screen, a person, the E-stop -- still does."""
     def refuse(key: str) -> dict:
         turnlog.record("event_walk", phase="refused", spot=spot, reason=key)
         return {"ok": False, "error": key, "error_th": REASONS_TH.get(key, key)}
@@ -867,6 +1093,10 @@ async def start(spot: str, name: str, steps: list[dict] | None, *, dock: dict | 
         return refuse("pose_busy")
     if _other_walker():
         return refuse("other_walker")
+    if _hand_driving():
+        # a person drives her from the drive page (review 27 Nov #8): the drive's own close takes up to 1.5 s, and
+        # board_walk's start met its velocity action ("board running another action") -- never two drivers
+        return refuse("hand_drive")
     if not _faces():
         return refuse("no_face")
     if _app_latched():
@@ -886,6 +1116,9 @@ async def start(spot: str, name: str, steps: list[dict] | None, *, dock: dict | 
     # finds this run: it never sets out (`_abandon`).
     run = Run(spot, name)
     run.steps, run.dock, run.on_event = [dict(s) for s in steps], dock, on_event
+    run.pressed = not autonomous
+    run.unattended = bool(unattended and autonomous)
+    run.ceremony = _ceremony_call()
     prev = STATE["run"]
     run.prev = prev.prev if prev is not None and prev.state == "refused" else prev
     STATE["run"] = run
@@ -898,6 +1131,13 @@ async def start(spot: str, name: str, steps: list[dict] | None, *, dock: dict | 
         # (the tests' default) asks the app nothing, so it needs no call either.
         called = await _call_up(run, autonomous) if settings.event_walk_arm_rest else True
         rested = (True if _rest_holds(rested_at, rested_by) else await _arm_rested()) if called else False
+        call_gone = not called or (not rested and _call_face() is None)   # gone during the rest's ask too (review)
+        if (call_gone and not rested and not autonomous and run.state == "starting" and not run.stop_requested
+                and _arm_down_known()):
+            # no call to ask the rest over (owner 27 Nov: walks finish with no Wi-Fi -- the Event app's call cannot come
+            # back with the internet gone): the arm's last word is already a rest, nothing since -> the walk goes
+            called = rested = True
+            turnlog.record("event_walk", phase="arm", rested=True, assumed=True, reason="no_call_rest_known")
     except BaseException:
         # whoever asked has gone (a roam cancelled by a stop): nothing was spawned, nothing walks
         if run.state == "starting":
@@ -945,6 +1185,10 @@ async def start(spot: str, name: str, steps: list[dict] | None, *, dock: dict | 
         # board busy: refused in its first second, the scene already announced).
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(run.gate.wait(), GATE_WAIT_S)
+        if not run.gate.is_set() and run.turning_first and TURN_FIRST_WAIT_S > GATE_WAIT_S:
+            # board_walk turns first and asks its gates after (`turn_first`): their answer, not "walking", is the press's
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(run.gate.wait(), TURN_FIRST_WAIT_S - GATE_WAIT_S)
         if run.state in ("stopped", "failed") and not run.saw_started:
             return {"ok": False, "error": "gate", "error_th": run.view()["reason_th"] or REASONS_TH["gate"],
                     "run": run.view()}
@@ -972,7 +1216,8 @@ async def _launch(run: Run, steps: list[dict], dock: dict | None, on_end: OnEnd 
                 "run": run.view()}
     run.state = "walking"
     _note_active(run)
-    _catwalk(run, "start")
+    # (the catwalk music starts when the walker says `started`, past its gates -- _on_line: a walk its gate refuses, and
+    # go_spot's gate retries every 3 s, played the music and cut it once per try: review 29 Nov, "walk, off, walk, off")
     turnlog.record("event_walk", phase="start", spot=run.spot, run_id=run.id, steps=len(steps))
     logger.info("event walk %s to %s: %d steps", run.id, run.spot, len(steps))
     run.tasks.append(asyncio.create_task(_pump(run, on_end)))
@@ -984,7 +1229,11 @@ async def _launch(run: Run, steps: list[dict], dock: dict | None, on_end: OnEnd 
 
 def _on_line(run: Run, doc: dict) -> None:
     """One `@@` line of board_walk."""
+    if doc.get("turn_first") is not None:
+        run.turning_first = True                          # its gates come after that turn (TURN_FIRST_WAIT_S)
     if doc.get("started"):
+        if not run.saw_started:
+            _catwalk(run, "start")                        # past the gates: the walk is really going
         run.saw_started = True
         run.gate.set()
         if isinstance(doc.get("at"), list):
@@ -996,6 +1245,9 @@ def _on_line(run: Run, doc: dict) -> None:
         _note_active(run)
     if "moving" in doc:
         run.held_at = None
+        run.held_by = None
+    if doc.get("blocked") is not None:
+        run.blocked_by = str(doc.get("by") or "?")
     if isinstance(doc.get("forward_line"), dict):
         run.forward_line = doc["forward_line"]
         _note_forward_line(doc["forward_line"])
@@ -1009,6 +1261,7 @@ def _on_line(run: Run, doc: dict) -> None:
     if "held" in doc:
         first = run.held_at is None
         run.held_at = doc.get("at") or [None, None]
+        run.held_by = doc.get("by") if isinstance(doc.get("by"), str) else None
         if doc.get("at"):
             run.last_at = doc["at"]
         if first:
@@ -1049,6 +1302,7 @@ async def _pump(run: Run, on_end: OnEnd | None) -> None:
     run.exit_code = code
     run.ended = time.monotonic()
     run.held_at = None
+    run.held_by = None
     _clear_active()
     if run.stop_requested:
         run.state, run.reason = "stopped", run.stop_requested
@@ -1057,7 +1311,8 @@ async def _pump(run: Run, on_end: OnEnd | None) -> None:
         if run.state == "failed" and not run.reason:
             run.reason = "exit %s" % code
     run.gate.set()
-    _catwalk(run, "end")
+    if run.saw_started:
+        _catwalk(run, "end")                              # (no music was started for a walk that never set out)
     if run.saw_started and not all(_line_step(s) for s in run.steps):
         # it went by the map from where the way back ended: the robot is off that line now (a
         # walk refused at its own gate never moved, and keeps it -- on floor 2 the map's way home
@@ -1095,15 +1350,18 @@ def _catwalk(run: Run, phase: str) -> None:
 
 
 async def _watch(run: Run) -> None:
-    """The dead man's switches: the staff page's polls and the robot face. Each stops THIS run
-    (`_stop_run`), never whatever STATE["run"] is by then (review 7 Nov: a watcher of a replaced
-    walk could stop the walk that replaced it)."""
+    """The dead man's switches: the staff page's polls (a walk nobody pressed only -- `Run.pressed`), the robot face,
+    B / the robot screen (the app's latch), a walker gone silent. Each stops THIS run (`_stop_run`), never whatever
+    STATE["run"] is by then (review 7 Nov: a watcher of a replaced walk could stop the walk that replaced it)."""
     while run.state in ("starting", "walking"):
         await asyncio.sleep(0.5)
         if run.state not in ("starting", "walking"):
             return
         beat = STATE["heartbeat"]
-        if beat is None or time.monotonic() - beat > settings.event_walk_heartbeat_s:
+        if not run.pressed and not run.unattended and (beat is None or time.monotonic() - beat > heartbeat_window_s()):
+            # owner 27 Nov ("เดินให้เสร็จแม้กรณีไม่มีไวไฟหรือหลุด"): a walk a person pressed walks on with the phone
+            # gone -- the Wi-Fi dead zone by the multimedia room door ended walks here (25 Nov rehearsal, card 1 at
+            # guest 2); the robot's E-stop, B and its screen still stop it (below, and the E-stop needs nothing)
             await _stop_run(run, "control_lost")
             return
         if time.monotonic() - run.last_line > NO_OUTPUT_S:
@@ -1127,7 +1385,11 @@ async def _watch(run: Run) -> None:
 
 #: How long the arm's rest (group 99) may take before the walk is refused. The board answers
 #: group 99's #AGF in ~1.5 s from rest (10 Oct); from a handshake it is the vendor's move.
-ARM_REST_WAIT_S = 12.0
+#: 16, past the app's own fallback: with no #AGF heard the app says "done" REST_AGF_TIMEOUT_MS (15 s) after it sent
+#: group 99 (BodyGestures.java). 25 Nov 22:49:51 rest started -> 22:50:06 done (that fallback, the costume on) and 12 ran
+#: out at 22:50:03: the walk to Khun Miki refused "not_done" 3 s before the app's done
+#: (tests/test_arm_settled.py reads the Java constant).
+ARM_REST_WAIT_S = 16.0
 #: The app refuses ANY gesture, the rest too, for 3 s after the last one ENDED (BodyGestures.COOLDOWN_MS,
 #: counted from finish()). 23 Nov 20:18:39 on the robot: card 1's pageant said done and the walk to the
 #: counter asked for the rest in the same second -> "cooldown" -> arm_not_rest, the card ended 1 m out of
@@ -1158,6 +1420,9 @@ def _talking_arm_busy(ack: dict) -> bool:
 #: No call on the robot face: rung, and waited for this long (face_approach's LINE_WAIT_S). A call
 #: came up in 2-3 s on the robot on 10 Nov (a tap at 19:43:46 -> event_call at 19:43:48).
 CALL_WAIT_S = 8.0
+#: A call socket already up with no voice (mid-dial) is waited for this long before the bell (`call_for`, 27 Nov):
+#: ceremony_offline.FIRST_DIAL_MAX_S (12 s) is the slowest a claimed call takes to have its provider.
+DIALLING_WAIT_S = 14.0
 
 
 def _call_face():
@@ -1219,6 +1484,21 @@ async def call_for(still, *, reason: str = "event_walk") -> bool:
         _keep_call()
         return True
     t0 = time.monotonic()
+    if _call_face() is not None:
+        # a call socket up, its voice not yet (Wi-Fi review 27 Nov): a re-dial, the ceremony keeper's first dial (up to
+        # its FIRST_DIAL_MAX_S 12 s) -- the bell below reaches no page then (it is mid-dial: rang 0) and the walk was
+        # refused `no_call` at once. That call is waited for first; still no voice after DIALLING_WAIT_S = rung as before.
+        while time.monotonic() - t0 < DIALLING_WAIT_S and _call_face() is not None:
+            await asyncio.sleep(0.2)
+            if not still():
+                return False
+            if _call_ready():
+                _keep_call()
+                turnlog.record("event_walk", phase="call", up=True, rang=0, dialling=True,
+                               waited_s=round(time.monotonic() - t0, 1),
+                               **({} if reason == "event_walk" else {"why": reason}))
+                return True
+        t0 = time.monotonic()
     rang = await wake.summon(reason=reason)
     if not rang:
         # no page in standby heard it (closed, reloading): nobody will dial -- events.announce's
@@ -1249,6 +1529,35 @@ def _keep_call() -> None:
             keep()
         except Exception:                                # noqa: BLE001 -- a hang-up later, not a stop
             logger.debug("event walk: keep_line failed", exc_info=True)
+
+
+def _arm_settled() -> bool:
+    """The arm taken as down although the app has not said so (ARM_SETTLED_AFTER_S; owner 25 Nov ~23:00, the costume
+    on: the app's "done" came 19 s / 3 min late and walks were refused): its last row is a lowering one at least that
+    old -- a rest started or done, or any move done (the app rests the arm itself after it), or a pageant still
+    "started" that was sent down that long ago -- and no pageant is up unless asked down that long ago. Never while a
+    move is still "started" other than a rest or that pageant (a handshake held out for a guest, a gesture going, a
+    pageant not asked down). Off (0) = never."""
+    settled = float(settings.arm_settled_after_s or 0.0)
+    if settled <= 0:
+        return False
+    try:
+        from app import event_pageant, robot_body
+
+        if event_pageant.active() and not event_pageant.ending():
+            return False
+        st = robot_body.STATE
+        act, state, at = st.get("last_action"), st.get("state"), float(st.get("at") or 0.0)
+        if not act or at <= 0 or time.time() - at < settled:
+            return False
+        if act == "pageant" and state == "started":
+            # the pageant's own row stays "started" until its "done", which the costume makes late (19 s at 22:49): its
+            # end taken that long ago = its lowering and its group 99 are behind it (event_pageant.settled_down). 26 Nov:
+            # without this, a walk after end(wait=True) let go at the settled time was refused "busy" at its rest at once
+            return event_pageant.settled_down()
+        return (act == "rest" and state in ("started", "done")) or state == "done"
+    except Exception:                                    # noqa: BLE001 -- not knowing is not down
+        return False
 
 
 async def _arm_rested() -> bool:
@@ -1288,25 +1597,50 @@ async def _arm_rested() -> bool:
             turnlog.record("event_walk", phase="arm", rested=False, reason="no_call")
             return False
         asked = time.time()
-        ack = await robot_face_link.request(face, "body", {"action": "rest"}, settings.robot_body_ack_timeout_s)
+        ack = await robot_face_link.request(face, "body", {"action": "rest"}, _rest_ack_timeout())
         cool_until = time.monotonic() + REST_COOLDOWN_S
         busy_until = time.monotonic() + REST_BUSY_S
         if _talking_arm_busy(ack):
             cool_until = max(cool_until, time.monotonic() + REST_COOLDOWN_S)
+        settled_s = float(settings.arm_settled_after_s or 0.0)
+        # the costume's window (ARM_SETTLED_AFTER_S on only -- third review: off it re-asked a plain busy for 2 s),
+        # never for a move still out (a hand held for a guest is asked once and refused, as before)
+        settle_until = (time.monotonic() + settled_s + 2.0) if settled_s > 0 else 0.0
+        # `request_pending`: the call's one body request is still out -- a replaced walk's own rest, its ack not back yet
+        # (robot_face_link: one pending body request per call). It answers or times out within the rest's ack timeout:
+        # asked again until then, as the cooldown is (review 27 Nov #4: it was asked once and the walk ended
+        # arm_not_rest -- a second press of card 3 / a leg, refused for the first press's rest)
+        pending_until = time.monotonic() + _rest_ack_timeout() + 1.0
+
+        def _settling(a: dict) -> bool:
+            st = robot_body.STATE
+            # a pageant sent down ARM_SETTLED_AFTER_S ago is not out: end(wait=True) above lets go at that time now, and
+            # the app answers this rest "busy" through its own group 99 (26 Nov: refused at once, the costume on)
+            out = (st.get("state") == "started" and st.get("last_action") not in (None, "rest")
+                   and not (st.get("last_action") == "pageant" and event_pageant.settled_down()))
+            return a.get("reason") in ("cooldown", "busy") and not out and time.monotonic() < settle_until
+
         while not ack.get("accepted") and (
                 (ack.get("reason") == "cooldown" and time.monotonic() < cool_until)
-                or (_talking_arm_busy(ack) and time.monotonic() < busy_until)):
+                or (ack.get("reason") == "request_pending" and time.monotonic() < pending_until)
+                or (_talking_arm_busy(ack) and time.monotonic() < busy_until)
+                or _settling(ack)):
             # the app's timer after the gesture that just ended (REST_COOLDOWN_S): free again in moments
             await asyncio.sleep(REST_COOLDOWN_EVERY_S)
             if not still():
                 turnlog.record("event_walk", phase="arm", rested=False, reason="walk_gone")
                 return False
+            if _arm_settled():
+                # the costume (owner 25 Nov ~23:00): the app still says busy/cooldown for an arm that came down -- read
+                # after the wait (third review: a move begun just before has its "started" row land after our ack)
+                turnlog.record("event_walk", phase="arm", rested=True, assumed=True, reason=ack.get("reason"))
+                return True
             face = _call_face()                          # a call re-dialled meanwhile: ask over the new one
             if face is None:
                 turnlog.record("event_walk", phase="arm", rested=False, reason="no_call")
                 return False
             asked = time.time()
-            ack = await robot_face_link.request(face, "body", {"action": "rest"}, settings.robot_body_ack_timeout_s)
+            ack = await robot_face_link.request(face, "body", {"action": "rest"}, _rest_ack_timeout())
             if _talking_arm_busy(ack):
                 # the app's 3 s cooldown runs from its group 99's END, not from our first ask (condo-voice-75's check,
                 # 25 Nov: her talking arm's rest still busy 1.2+ s after the ask -> the cooldown outlasted a fixed
@@ -1326,6 +1660,10 @@ async def _arm_rested() -> bool:
                     return True
                 if st.get("state") in ("failed", "stopped"):
                     break
+                if st.get("state") == "started" and _arm_settled():
+                    # the costume: this rest started that long ago, the app's "done" late (22:49:51 -> 22:53:01)
+                    turnlog.record("event_walk", phase="arm", rested=True, assumed=True, reason="started")
+                    return True
             await asyncio.sleep(0.1)
         turnlog.record("event_walk", phase="arm", rested=False, reason="not_done")
         return False
@@ -1337,23 +1675,97 @@ async def _arm_rested() -> bool:
 #: A rest asked before the walk (`rested_at`) holds this long at most.
 REST_HOLDS_S = 60.0
 
+#: The arm-at-rest moves the app answers "done" only after its group 99 (BodyGestures): a rest, the handshake's own slow
+#: lowering, the pageant's lowering -- `_arm_down_known`.
+ARM_DOWN_ACTIONS = ("rest", "handshake", "pageant")
+#: ... and that row no older than this (review 27 Nov): a card's rows are a leg or a handshake apart, minutes at most.
+ARM_DOWN_MAX_AGE_S = 300.0
+
+
+def _arm_down_known() -> bool:
+    """The arm is known to be down with no call to ask over (`start`, owner 27 Nov: a pressed walk with the call gone
+    -- the Event app's call cannot come back with the internet down, and every walk was refused `no_call`): the app's
+    latest row for the arm is a rest-type move DONE, no pageant up, EVENT_WALK_ARM_REST on (off asks nothing anyway),
+    the row not older than ARM_DOWN_MAX_AGE_S and newer than the app's stop latch last seen on (review 27 Nov: the
+    operator screen moves the arm -- group play, single servos -- with no row the server sees, and opening it latches;
+    robot_face_link.LATCH_SEEN). Any other latest row (a move started, failed, stopped -- the arm frozen where it was),
+    no row at all (a server started since) or not knowing: False, refused `no_call` as before. Still blind to the
+    operator screen used for over 60 s with no status report while its latch was on -- the walk's own rest is the
+    sure way down: this is only the call-gone case."""
+    if not settings.event_walk_arm_rest:
+        return False
+    try:
+        from app import event_pageant, robot_body
+
+        from app import robot_face_link
+
+        st = robot_body.STATE
+        at = float(st.get("at") or 0.0)
+        return (st.get("last_action") in ARM_DOWN_ACTIONS and st.get("state") == "done"
+                and time.time() - at <= ARM_DOWN_MAX_AGE_S and at > float(robot_face_link.LATCH_SEEN.get("at") or 0.0)
+                and not event_pageant.active())
+    except Exception:                                    # noqa: BLE001 -- not knowing: no walk
+        return False
+
+
+#: The rest's ack waited this long (more than ROBOT_BODY_ACK_TIMEOUT_S, owner 27 Nov "walks finish with no Wi-Fi"):
+#: with the internet gone but Wi-Fi up the call's socket reader is held behind the mic's upstream send (session.py's
+#: pump, up to UPSTREAM_SEND_STALL_S + ~2 s, CHANGELOG 26 Nov) -- the ack lands late, `robot_face_link._after_timeout`
+#: sends a body stop, the app latches 60 s and deletes the board's action = the walk ends `app_stop` and the next ones
+#: are refused. A rest moves the arm DOWN (from rest it moves nothing): waiting longer for its answer risks nothing.
+#: conftest pins 0 (= ROBOT_BODY_ACK_TIMEOUT_S, the tests' short timeouts).
+REST_ACK_TIMEOUT_S = 8.0
+
+
+def _rest_ack_timeout() -> float:
+    return max(float(settings.robot_body_ack_timeout_s), float(REST_ACK_TIMEOUT_S))
+
 
 def _rest_holds(rested_at: float | None, by: str = "rest") -> bool:
     """The rest asked at `rested_at` is still the arm's state: the app's latest row for the arm is that rest,
     done (robot_body.STATE keeps only the latest row of any gesture: a speech beat, a pageant, a handshake
     since would be the latest), no pageant up, and not older than REST_HOLDS_S. EVENT_WALK_ARM_REST off: no
-    rest is asked anyway."""
+    rest is asked anyway. `by` "pageant": `rested_at` is a pageant's run, not a rest (`_pageant_rest_holds`)."""
     if rested_at is None or not settings.event_walk_arm_rest:
         return False
     try:
         from app import event_pageant, robot_body
 
+        if by == "pageant":
+            return _pageant_rest_holds(float(rested_at))
         st = robot_body.STATE
         return (st.get("last_action") == ("handshake" if by == "handshake" else "rest") and st.get("state") == "done"
                 and float(st.get("at") or 0.0) >= float(rested_at) and time.time() - float(rested_at) <= REST_HOLDS_S
                 and not event_pageant.active())
     except Exception:                                    # noqa: BLE001 -- not knowing: rest it again
         return False
+
+
+def _pageant_rest_holds(since: float) -> bool:
+    """The tour's first walk after its own wave (`start(rested_by="pageant")`, `since` = that pageant's run:
+    event_pageant.STATE["since"]). The app ends every pageant with its slow lowering THEN group 99, and says "done" only
+    after group 99's #AGF (BodyController.pageantLower -> restReturn -> finish) -- the walk's own rest after it was
+    the same group 99 again, behind the app's 3 s cooldown from that done: 25-26 Nov, line_done -> wheels on card 1's
+    leg up to Khun Miki took 12-13 s in all 8 runs, ~5 s of it ~6 "cooldown" answers and the second group 99 (1.5-2 s).
+    Taken when the app's latest row for the arm is THAT run's "done" -- or, ARM_SETTLED_AFTER_S on, its "started" with
+    an end taken that long ago (event_pageant.settled_down: the costume's late "done") -- nothing since, no pageant up,
+    and it came down within REST_HOLDS_S. Only started (no end, or an end not that old), failed or stopped (the arm
+    frozen where it was), another run, another move since: no -- the walk rests the arm as every walk does."""
+    from app import event_pageant, robot_body
+
+    run, st = event_pageant.STATE, robot_body.STATE
+    if since <= 0 or float(run.get("since") or 0.0) != since or st.get("last_action") != "pageant":
+        return False                                     # another run since, or another move the latest
+    at = float(st.get("at") or 0.0)
+    if at < since:
+        return False                                     # a row of an older run (stamped on arrival, after the request)
+    if st.get("state") == "done":
+        down = at
+    elif st.get("state") == "started" and event_pageant.settled_down():
+        down = float(run.get("end_asked_at") or 0.0) + float(getattr(settings, "arm_settled_after_s", 0.0) or 0.0)
+    else:
+        return False
+    return not event_pageant.active() and time.time() - down <= REST_HOLDS_S
 
 
 async def rest_arm() -> bool:

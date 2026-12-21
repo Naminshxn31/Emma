@@ -28,7 +28,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app import ceremony, event_cues, event_host, event_order, event_tour, event_walk
+from app import ceremony, ceremony_hand_lines, ceremony_restart, event_cues, event_host, event_order, event_tour, event_walk
 from app.config import settings
 from app.providers.base import ProviderEvent
 from tests.ceremony_app import ceremony_off, ceremony_on
@@ -399,6 +399,11 @@ PRESSES = {
     "/ceremony/order/opening-hand": ({"n": 1, "i": 0, "k": 0}, event_order, "opening_hand", "script"),
     "/ceremony/order/reset": ({}, event_order, "reset_order", "reset"),
     "/ceremony/box-finish": ({}, event_host, "box_finish", "script"),
+    # "เริ่มต้นใหม่" (owner 27 Nov, app/ceremony_restart.py): a new round, the order's reset among it -- closed as the reset is
+    "/ceremony/restart": ({}, ceremony_restart, "restart", "reset"),
+    # the debut driven by hand (30 Nov, app/ceremony_hand_lines.py): a box says one of card 1's recorded lines with its
+    # hand -- a press of the script, as a cue's
+    "/ceremony/hand-line": ({"id": "greet_1"}, ceremony_hand_lines, "press", "script"),
 }
 
 
@@ -431,7 +436,15 @@ def test_a_press_of_the_script_closes_it_before_the_press_runs(server, rows, mon
 NOT_THE_SCRIPT = {"/ceremony/adhoc": {"open": True}, "/ceremony/order/skip": {"n": 1, "i": 3},
                   "/ceremony/device": {"device": "lobby_lights", "action": "off"},
                   # "ทั้งพิธีคุยสด" (24 Nov): the mode's own control -- it holds the window open, never a press of the script
-                  "/ceremony/follow": {"action": "off"}}
+                  "/ceremony/follow": {"action": "off"},
+                  # card 2's prompter (27 Nov, app/ceremony_prompter.py): "ตามบท" on / off -- a mode, never a press of the script
+                  "/ceremony/prompter/mode": {"on": False},
+                  # "เปิดแอป Emma Ceremony" (26 Nov): refused while the ceremony app is on, so it never meets an
+                  # open window -- it opens the app the window belongs to
+                  "/ceremony/open-ceremony-app": {},
+                  # the globe's box under the cards (26 Nov, app/globe_clip.py): the picture up / black / stopped on the
+                  # globe laptop -- no line, no step (card 4 itself is the order's own step: /ceremony/order/step)
+                  "/ceremony/globe-clip": {"op": "status"}}
 
 
 def test_every_ceremony_press_closes_it_but_the_button_a_skip_and_the_lights(server):

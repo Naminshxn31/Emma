@@ -355,8 +355,15 @@
   position: absolute; left: 6%; right: 6%; top: calc(-.1 * var(--cu)); height: calc(.16 * var(--cu)); border-radius: calc(.12 * var(--cu));
   background: linear-gradient(90deg, rgba(var(--cs-cyan), 0), rgba(215, 236, 255, .95) 50%, rgba(var(--cs-cyan), 0));
 }
-/* the sea: no checked picture of that view exists -- the film's own light, an arc and the word, nothing drawn to pass for a view */
+/* the sea: its stand-in is the film's own light, an arc and the word, nothing drawn to pass for a view */
 .cs-act-units_views .win.sea .pane { background: linear-gradient(180deg, #050c30 0%, #0a1f6c 40%, #1541b8 62%, #0b2a86 100%); }
+/* (29 Nov) the sea's own view, when the slide brings one (the owner's sea view, s05_l06): a layer
+   over the light, clear until her "with a view of the sea", then it comes up -- an entrance,
+   longer than the word's exit under it */
+.cs-act-units_views .seapic { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; transition: opacity .3s var(--uv-out); }
+.cs-act-units_views .win.picon .seapic { opacity: 1; transition: opacity 1.4s var(--uv-e); }
+/* (29 Nov evening) a line that opens on the question's frame with the view already in it: no fade */
+.cs-act-units_views .win.picon.picnow .seapic { transition: none; }
 /* (its light is one layer the act draws smaller as the camera goes into the window) */
 .cs-act-units_views .sview { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 50%; }
 /* the word waits while the camera tours the windows (the caption says it) and stands in the

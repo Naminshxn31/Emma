@@ -490,6 +490,7 @@
         .then(function (m) {
           warmFont();
           if (m && m.idle) idleSetup(m.idle);
+          if (m && m.backdrop) backdropSetup(m.backdrop);   // (after the idle clip: over it in the page)
           if (m && m.reveal) revealPrepare(m.reveal);
           var list = m && m.acts;
           if (!list || typeof list !== 'object') return;
@@ -2124,6 +2125,51 @@
   // The screen only falls idle again after a stop or a call ending; then the clip shows its
   // last frame, still (no second opening). The address comes with the acts' list.
   var idleEl = null, idleVideo = null, idleOn = false, idleOpened = false;
+  // The show AT REST (html.mirror-rest, voice-preview.html mirrorShowRest; owner 26 Nov ~00:20: "ตอนปิดแล้วหรือจบของเรา
+  // หน้าจอก็ให้ขึ้นโลโก้ไม่ต้องเป็นตัวหุ่น"): the hall's event-day screen while the robot's call is not the ceremony's,
+  // or there is none. The logo, held on the clip's last frame -- never the opening played again -- and the dark
+  // opening's black (reveal.json `dark`) does not cover it: that black is the ceremony's, kept for it (`black`) and put
+  // back when its call is back before the hit. Without that class nothing here changes anything.
+  var idleRest = false, idleHoldOwed = false, black = false;
+  function resting() {
+    var root = doc.documentElement;
+    return !!root && !!root.classList && root.classList.contains('mirror-rest');
+  }
+  // (the debut, should one ever run at rest, keeps its black: its build is drawn for a dark stage)
+  function blackApply() {
+    if (!stage) return;
+    if (black && (!resting() || !!rv)) stage.classList.add('cs-black');
+    else stage.classList.remove('cs-black');
+  }
+  // The held logo as a still (c_logo_end, the clip's own last frame, 0.2 MB) over the clip while that frame is not drawn
+  // yet (owner 28 Nov, the LED wall after an F5 of the hall laptop and "ขึ้นโลโก้": the lit stage, no logo). The hold is a
+  // seek to the clip's end; after a reload the 4.8 MB clip comes again over the robot's Wi-Fi, and until the bytes of its
+  // last keyframe are in, the video shows nothing -- or frame 0, black, which a poster can not cover (independent review,
+  // measured at 100 KB/s: ~4 s of the bare stage). So: a picture of its own, shown from the hold until the seek to the end
+  // has drawn (`seeked`), gone the moment the clip plays (the opening, the debut: never the final logo ahead of them).
+  var idleStill = null, idleStillOwed = false;
+  function stillOwed(on) {
+    idleStillOwed = !!on && !!idleStill;
+    if (!stage) return;
+    if (idleStillOwed) stage.classList.add('cs-idle-pending');
+    else stage.classList.remove('cs-idle-pending');
+  }
+  function stillCheck() {
+    if (!idleStillOwed || !idleVideo) return;
+    var v = idleVideo, d = v.duration;
+    if (!v.seeking && v.readyState >= 2 && d > 0 && isFinite(d) && Math.abs(v.currentTime - (d - 0.05)) < 0.1) stillOwed(false);
+  }
+  // the clip on its last frame; at rest with its length not known yet (a screen that opens at rest), once it is --
+  // the ceremony's own dark opening keeps it unplayed at its start, as it always did
+  function idleHold() {
+    idleHoldOwed = false;
+    stillOwed(true);                        // (the still until the held frame is really drawn: stillCheck)
+    try {
+      var d = idleVideo.duration;
+      if (d > 0 && isFinite(d)) { idleVideo.currentTime = Math.max(0, d - 0.05); return; }
+    } catch (e) { /* not ready */ }
+    if (resting()) idleHoldOwed = true;
+  }
   function idleSetup(m) {
     if (idleEl || !m || typeof m.src !== 'string' || !FILE.test(m.src) || !doc.createElement) return;
     ensure();
@@ -2136,41 +2182,179 @@
     v.setAttribute('muted', '');
     v.setAttribute('playsinline', '');
     if (typeof v.addEventListener === 'function') v.addEventListener('volumechange', function () { if (!v.muted) v.muted = true; });
+    if (typeof v.addEventListener === 'function') v.addEventListener('loadedmetadata', function () { if (idleHoldOwed && idleOn && !rv && resting()) idleHold(); });
+    // the held frame drawn = the still goes; the clip playing = never the still (stillOwed)
+    if (typeof v.addEventListener === 'function') {
+      ['seeked', 'loadeddata', 'canplay'].forEach(function (e) { v.addEventListener(e, stillCheck); });
+      v.addEventListener('play', function () { stillOwed(false); });
+    }
     v.src = m.src;
+    // its last frame as a picture of its own, over it, in the same wrapper (its blend and mask), behind a gate (the CSS
+    // styles it as the clip's twin; the gate alone says whether it is seen): idleStill
+    if (typeof m.still === 'string' && FILE.test(m.still)) {
+      idleStill = h('img', 'cs-idle-still');
+      idleStill.alt = '';
+      idleStill.decoding = 'async';
+      idleStill.src = m.still;
+    }
     // (the clip's feathered edges and its `screen` blend are on a still wrapper, its moves -- the
     // breathing hold, the burst of the debut -- on the video inside: a mask on a layer that scales is
     // drawn again at every new scale, ~470 tiles a second on the held logo, 23 Nov)
-    idleEl.appendChild(add(h('span', 'cs-idle-m'), v));
+    idleEl.appendChild(add(h('span', 'cs-idle-m'), v, idleStill ? add(h('span', 'cs-idle-gate'), idleStill) : null));
     idleVideo = v;
-    stage.insertBefore(idleEl, rvFlash || gateEl || creditEl);
+    // (under a clip slot made already -- a clip chosen before the acts list came: the logo must never paint over it)
+    stage.insertBefore(idleEl, bdEl || rvFlash || gateEl || creditEl);
     var root = doc.documentElement;
     if (root && typeof window.MutationObserver === 'function') {
       new window.MutationObserver(idleUpdate).observe(root, { attributes: true, attributeFilter: ['class'] });
     }
     idleUpdate();
   }
+  // ---- the event's backdrop (owner 28 Nov ~19:15: "เวลาเราเปิดจอใหญ่ก็ให้เป็นคลิปนี้วนไปได้ไหม เอาแทนโลโก้เรา เพราะมัน
+  // เป็น backdrop งานด้วย ส่วนของเราซีนเราก็เหมือนเดิมไปก่อน" -> silent; "ขึ้นโลโก้" brings it back) ----
+  // The hall laptop's own file (its agent's /hall-backdrop; the robot's acts list says where): looped, muted, in the
+  // logo's place AT REST only (html.mirror-rest: "ขึ้นโลโก้", or no ceremony call) -- the ceremony itself is as it was:
+  // its dark opening, the debut, the logo held between the debut and the first line (review 28 Nov: the loop came back
+  // there after the debut), every slide. Seen only once it plays real frames; a laptop without one (404), or a file
+  // this browser plays as sound only (HEVC/ProRes: videoWidth 0 -- review), = the logo, as before.
+  // (its class is cs-hallbd: `.cs-backdrop` is a slide template's own -- review, its vignette laid over the clip)
+  var BACKDROP = /^https?:\/\/[A-Za-z0-9.-]+:\d{1,5}\/hall-backdrop$/;
+  // ---- the big screen's clips at rest (owner 1 Dec ~09:55: "อยากเพิ่มจอใหญ่ให้สามารถวิดีโอได้ ... หลายอันกับวน แต่เพลงก็ใช้
+  // เพลงเดิม"; app/hall_clips.py): the backdrop's own <video> in the backdrop's own place -- muted (the logo's music plays on)
+  // and AT REST only, exactly as the backdrop: `default` = the backdrop as ever (none = the logo), `logo` = no clip, `clip` =
+  // one looped, `all` = the laptop's list one after the other. Only the laptop's own /hall-clip/<id> addresses.
+  var RESTCLIP = /^https?:\/\/[A-Za-z0-9.-]+:\d{1,5}\/hall-clip\/[0-9a-f]{12}$/;
+  var rc = { mode: 'default', list: [], k: 0 }, bdUrl = null;
+  var bdEl = null, bdVideo = null, bdOk = false, bdOn = false;
+  function backdropFrames() { return !!bdVideo && bdVideo.videoWidth > 0 && bdVideo.videoHeight > 0; }
+  // what the slot plays now: the chosen clip, the backdrop, or nothing
+  function restSrc() {
+    if (rc.mode === 'logo') return null;
+    if ((rc.mode === 'clip' || rc.mode === 'all') && rc.list.length) return rc.list[rc.k % rc.list.length];
+    return bdUrl;
+  }
+  function restLoad() {
+    var src = restSrc();
+    // (before the same-address return: a clip, then "all" starting with that very clip, must stop looping it -- review 1 Dec)
+    if (bdVideo) bdVideo.loop = rc.mode !== 'all';
+    if (!bdVideo || bdVideo.getAttribute('data-src') === (src || '')) { backdropUpdate(); return; }
+    bdOk = false;
+    if (bdEl) bdEl.classList.remove('cs-bd-ready');
+    bdVideo.setAttribute('data-src', src || '');
+    bdVideo.loop = rc.mode !== 'all';                 // (all: `ended` takes the next)
+    try { if (src) { bdVideo.src = src; bdVideo.load(); } else { bdVideo.pause(); bdVideo.removeAttribute('src'); bdVideo.load(); } }
+    catch (e) { /* gone */ }
+    bdOn = false;                                     // (backdropUpdate plays it once it has frames)
+    if (stage) stage.classList.remove('cs-bd-on');
+    backdropUpdate();
+  }
+  // a clip of `all` that cannot play (gone, or sound only): the next one -- at most once round the list, then the logo
+  var rcSkips = 0;
+  function restSkip() {
+    if (rc.mode !== 'all' || rc.list.length < 2 || rcSkips >= rc.list.length) return;
+    rcSkips += 1;
+    rc.k = (rc.k + 1) % rc.list.length;
+    restLoad();
+  }
+  function restClip(m) {
+    if (!m || typeof m !== 'object') return;
+    var mode = m.mode === 'logo' || m.mode === 'clip' || m.mode === 'all' ? m.mode : 'default';
+    var list = Array.isArray(m.list) ? m.list.filter(function (u) { return typeof u === 'string' && RESTCLIP.test(u); }).slice(0, 12) : [];
+    if ((mode === 'clip' || mode === 'all') && !list.length) mode = 'default';
+    // the same word again (a Wi-Fi blink's snapshot): the round goes on where it is, not from its first clip
+    if (mode === rc.mode && list.join('\n') === rc.list.join('\n') && bdEl) return;
+    rc = { mode: mode, list: list, k: 0 };
+    rcSkips = 0;
+    if (!bdEl) backdropSetup(null);
+    restLoad();
+  }
+  function backdropSetup(url) {
+    if (typeof url === 'string' && BACKDROP.test(url)) bdUrl = url;
+    if (bdEl) { restLoad(); return; }                 // (the slot made already -- by a clip chosen before the acts list came)
+    if (!doc.createElement || (!bdUrl && rc.mode === 'default')) return;
+    ensure();
+    bdEl = h('div', 'cs-hallbd');
+    var v = doc.createElement('video');
+    v.muted = true;
+    v.defaultMuted = true;
+    v.loop = true;
+    v.preload = 'auto';
+    v.setAttribute('muted', '');
+    v.setAttribute('loop', '');
+    v.setAttribute('playsinline', '');
+    if (typeof v.addEventListener === 'function') {
+      v.addEventListener('volumechange', function () { if (!v.muted) v.muted = true; });
+      v.addEventListener('playing', function () {
+        if (bdEl && backdropFrames()) { bdEl.classList.add('cs-bd-ready'); rcSkips = 0; }
+      });
+      v.addEventListener('canplay', function () {
+        if (!bdOk && backdropFrames()) { bdOk = true; backdropUpdate(); }
+        else if (!bdOk) restSkip();                   // (sound only, no picture: `all` takes the next -- review 1 Dec)
+      });
+      v.addEventListener('error', function () {
+        bdOk = false;
+        if (bdEl) bdEl.classList.remove('cs-bd-ready');
+        backdropUpdate();
+        restSkip();                                   // (`all`: a clip moved off the laptop does not stop the round)
+      });
+      // `all`: the next clip of the list when one ends (the others loop by themselves)
+      v.addEventListener('ended', function () {
+        if (rc.mode !== 'all' || rc.list.length < 1) return;
+        rc.k = (rc.k + 1) % rc.list.length;
+        if (rc.list.length === 1) { try { v.currentTime = 0; v.play(); } catch (e) { /* gone */ } return; }
+        restLoad();
+      });
+    }
+    bdEl.appendChild(v);
+    bdVideo = v;
+    stage.insertBefore(bdEl, rvFlash || gateEl || creditEl);
+    restLoad();
+  }
+  function backdropUpdate() {
+    if (!bdEl || !stage) return;
+    // (at rest with no debut, blackApply never puts the dark on: the rest IS the show's dark lifted)
+    var want = bdOk && idleOn && !rv && resting();
+    if (want === bdOn) return;
+    bdOn = want;
+    if (want) {
+      stage.classList.add('cs-bd-on');
+      try { var p = bdVideo.play(); if (p && p['catch']) p['catch'](function () {}); } catch (e) { /* not ready */ }
+    } else {
+      stage.classList.remove('cs-bd-on');
+      try { bdVideo.pause(); } catch (e) { /* not playing */ }
+    }
+  }
   function idleUpdate() {
     if (!idleEl) return;
     var root = doc.documentElement;
+    var rest = resting(), rested = rest && !idleRest;
+    idleRest = rest;
+    blackApply();
     // (no slide is SEEN: none is up -- or the one that is has not come up yet and holds over nothing)
     var none = !cur || (!!cur.act && !cur.revealed && !cur.over);
     var want = none && !!root && !!root.classList && root.classList.contains('mirror-show');
-    if (want === idleOn) return;
+    if (want === idleOn) {
+      // (come to rest under the logo already up -- held unplayed at its start in the dark opening: its last frame now)
+      if (want && rested && !rv && idleVideo.paused) idleHold();
+      backdropUpdate();                       // (the event's backdrop follows the logo's every look -- 28 Nov)
+      return;
+    }
     idleOn = want;
     if (want) {
       stage.classList.add('cs-idle-on');
       if (rv) { /* the debut plays the clip on its own clock */ }
-      else if (!idleOpened && !stage.classList.contains('cs-black')) {   // (dark: no logo -- held unplayed)
+      else if (!idleOpened && !stage.classList.contains('cs-black') && !rest) {   // (dark: no logo -- held unplayed)
         idleOpened = true;
         try { idleVideo.currentTime = 0; var p = idleVideo.play(); if (p && p['catch']) p['catch'](function () {}); } catch (e) { /* not ready */ }
       } else {
-        // (the opening was played: its last frame, held -- a play() here would start it over)
-        try { var d = idleVideo.duration; if (d > 0 && isFinite(d)) idleVideo.currentTime = Math.max(0, d - 0.05); } catch (e) { /* not ready */ }
+        // (the opening was played: its last frame, held -- a play() here would start it over; at rest: never played)
+        idleHold();
       }
     } else {
       stage.classList.remove('cs-idle-on');
       try { idleVideo.pause(); } catch (e) { /* not playing */ }
     }
+    backdropUpdate();
   }
   // ---- the debut (card 1, app/ceremony_reveal.py; owner 23 Nov: "soundeffect ให้มันเล้าใจ ดุดัน" -> "ฟิว
   // เหมือนคอนเสิร์ต" -> "ซาวน์นับถอยหลัง 10 9 8 ขึ้นจอด้วยโดยเมื่อถึง 0 ก็ให้ทุกอย่างมืด แล้วก็มีซาวน์ แล้วหุ่นก็
@@ -2207,11 +2391,13 @@
     if (!m || typeof m !== 'object') return;
     // `dark: 'build'` (owner 25 Nov ~04:25: "ฉากแรกตอนปิดไฟจอก็ควรดำ ถ้าจะขึ้นก็ต้องตรงสปอตไลท์นะ"): the same black
     // before the press and through the build and its black; the lit debut comes up on the HIT (the spotlight).
+    // (`black` + blackApply: the show at rest is not covered by it -- idleUpdate)
     if (m.dark === true || m.dark === 'build') {
       ensure();
-      stage.classList.add('cs-black');
+      black = true;
+      blackApply();
       if (idleVideo && !rv) { try { idleVideo.pause(); } catch (e) { /* not playing */ } }
-    } else if (stage) stage.classList.remove('cs-black');
+    } else { black = false; blackApply(); }
     if (typeof m.src === 'string' && FILE.test(m.src) && typeof window.Audio === 'function' && !(rvAudio && rvAudioSrc === m.src)) {
       try {
         var a = new window.Audio();
@@ -2299,6 +2485,7 @@
   }
   function revealStart(m) {
     if (!m || typeof m !== 'object') return false;
+    pushEnd();
     var zero = num(m.zero_s, 0), impact = num(m.impact_s, 0), length = num(m.length_s, 0);
     var numbers = revealNumbers(m.numbers, zero);
     if (!numbers || !(zero < impact && impact < length && length < 90)) return false;
@@ -2446,7 +2633,7 @@
     }
     if (r.phase === 'dark' && t >= r.impact) {
       r.phase = 'hit';
-      if (r.untilHit) stage.classList.remove('cs-black');  // (the spotlight: the lit debut from here)
+      if (r.untilHit) { black = false; blackApply(); }     // (the spotlight: the lit debut from here)
       rvBuild.style.opacity = '1';
       revealClass(['cs-dbt-on', 'cs-dbt-hit']);
     }
@@ -2508,6 +2695,8 @@
       try {
         idleVideo.pause();
         var d = idleVideo.duration;
+        // (the same hold as idleHold: on a slow link a half-built frame of the clip until its end is in -- the still)
+        stillOwed(true);
         if (d > 0 && isFinite(d)) idleVideo.currentTime = Math.max(0, d - 0.05);
       } catch (e) { /* not ready */ }
     }
@@ -2642,6 +2831,7 @@
   }
 
   function show(slide, opts) {
+    pushEnd();                                     // (a camera gone into the last slide's screen: back with it)
     // (after the hit it dissolves under the slide; before it, the slide takes the stage at once)
     if (rv) revealEnd(true, rv.phase === 'hit' || rv.phase === 'settle');
     // (the debut's held-logo look ends with it: the idle stage's own comes back for the evening)
@@ -2733,6 +2923,7 @@
     return !!((run.act && run.revealed) || (under && under.act));     // (an act's slide was seen going)
   }
   function clear() {
+    pushEnd();
     // (to the logo, or the bare stage: the sheet of light takes the line away -- the exit of
     // the film's one cut, a third shorter than its entrance)
     if (cur && down(cur, 'down') && !calm) gate(CUT.down);
@@ -2742,6 +2933,95 @@
     if (doc) doc.body.classList.remove('cs-on');
     creditTick();
     idleUpdate();
+  }
+  // ---- the screen a film opens in (owner 26 Nov ~21:55, a screenshot of scene 7's glowing console screen just before
+  // the video cut in: "ตรงนี้ทำได้ไหมให้คลิปที่กรอบของเราแล้วค่อยขยายให้เต็มจอไม่ใช่แบบเปิดคลิปขึ้นมาเลย") ----
+  // Where, on the page, the slide that is up has a screen a film may open in: {x, y, w, h, r} in CSS px as drawn now
+  // (r = its corner's radius as drawn), or null -- no slide, a slide not on the screen yet, an act with no screen, a
+  // screen not to be seen. The hall page (voice-preview.html, the event's film) opens the film fitted inside it and
+  // grows it to the whole screen; null = the film full screen at once, as before.
+  // An act names its screen with the class cs-screen. The acts in SCREENS are signed with the slides (the approval's
+  // digest covers an act's bytes, app/ceremony_slides.py `digest`): their screens are named here instead, so no
+  // signed byte moves. (emma_console's doors mode, s07_l02: the screen of light inside its window -- the window's
+  // glowing edge stays round the film.) `hold` = the act's own moves of that screen, held still while the camera
+  // goes into it (`push`): its zoom into the screen 900 ms after the line settles, its slow ambient breathing.
+  var SCREENS = { emma_console: { screen: '.ec-screen .ec-scr', hold: '.ec-zoomw, .ec-amb' } };
+  function screenOf(run) {
+    if (!run || !run.root || run.failed || run.dead || (run.act && !run.revealed)) return null;
+    var el = run.root.querySelector('.cs-screen');
+    if (!el && run.act && own(SCREENS, run.act)) el = run.root.querySelector(SCREENS[run.act].screen);
+    return el || null;
+  }
+  function frame() {
+    var el = screenOf(cur);
+    if (!el || typeof el.getBoundingClientRect !== 'function') return null;
+    var b = el.getBoundingClientRect();
+    if (!(b.width > 8 && b.height > 8)) return null;
+    for (var e = el; e && e !== doc.body && e.nodeType === 1; e = e.parentNode) {
+      var st = window.getComputedStyle(e);
+      if (st.display === 'none' || st.visibility === 'hidden' || +st.opacity < 0.05) return null;
+    }
+    var w = el.offsetWidth || b.width, r = parseFloat(window.getComputedStyle(el).borderTopLeftRadius) || 0;
+    return { x: b.left, y: b.top, w: b.width, h: b.height, r: r * b.width / w };
+  }
+  // ---- the camera goes into that screen (owner 27 Nov, the tech video's own opening -- a camera pushing in on a car's
+  // screen until it is the whole view: "ให้เหมือนช่วงแรกของคลิปฟิลนี้เลย") ----
+  // push(ms, easing, over): the whole stage -- the window, its glow, the sky, the arc -- dollies in until the screen
+  // fills the view and its edges pass out past the screen's (`over` = how far past: 1.06 = 6 %). One transform on the
+  // stage (the compositor's), from the frame where the screen is now; the act's own moves of it hold still meanwhile.
+  // -> {x, y, w, h, r} of the screen where the camera starts + k, dx, dy: the camera maps a point p of the page to
+  // k * p + (dx, dy) at its end (the hall page moves the film inside the screen by the same keyframes), or null.
+  // pushEnd(): the camera back to the stage's own place, the act's moves let go -- when what the camera went into
+  // covers the whole screen now (the film), or the slide goes. A new slide, clear() and the debut end it too.
+  // hold(): only the holding -- the act's moves of its screen stay where they are this frame (a film is coming into it:
+  // the act's own zoom must not start under it). true = the slide up has a screen.
+  var pushed = null;
+  function hold() {
+    var run = cur, el = screenOf(run);
+    if (!el) return false;
+    if (pushed && pushed.run === run) return true;
+    pushEnd();
+    var held = [];
+    if (run.act && own(SCREENS, run.act) && SCREENS[run.act].hold) {
+      Array.prototype.forEach.call(run.root.querySelectorAll(SCREENS[run.act].hold), function (e) {
+        var now = window.getComputedStyle(e).transform;
+        held.push({ el: e, t: e.style.transform, tr: e.style.transition, ps: e.style.animationPlayState });
+        // (where it is this frame: a transition cut short by `none` would jump to its end, a paused animation stays)
+        e.style.transition = 'none';
+        e.style.animationPlayState = 'paused';
+        e.style.transform = now && now !== 'none' ? now : 'none';
+      });
+    }
+    pushed = { run: run, anim: null, held: held };
+    return true;
+  }
+  function push(ms, easing, over) {
+    if (!stage || typeof stage.animate !== 'function' || !hold() || pushed.anim) return null;
+    var f = frame();
+    if (!f) { pushEnd(); return null; }
+    var W = window.innerWidth, H = window.innerHeight;
+    // (never below 1: a screen that already fills the view is not pulled back from)
+    var k = Math.max(1, Math.max(W / f.w, H / f.h) * (num(over, 1.06) > 1 ? num(over, 1.06) : 1.06));
+    var dx = W / 2 - k * (f.x + f.w / 2), dy = H / 2 - k * (f.y + f.h / 2);
+    if (k === 1) { dx = 0; dy = 0; }
+    stage.style.transformOrigin = '0 0';
+    pushed.anim = stage.animate([{ transform: 'translate(0px, 0px) scale(1)' },
+                                 { transform: 'translate(' + fmt(dx) + 'px, ' + fmt(dy) + 'px) scale(' + fmt(k) + ')' }],
+                                { duration: Math.max(1, num(ms, 1600)), easing: typeof easing === 'string' ? easing : 'ease-in-out',
+                                  fill: 'forwards' });
+    return { x: f.x, y: f.y, w: f.w, h: f.h, r: f.r, k: k, dx: dx, dy: dy };
+  }
+  function pushEnd() {
+    var p = pushed;
+    if (!p) return;
+    pushed = null;
+    if (p.anim) { try { p.anim.cancel(); } catch (e) { /* gone with the page */ } }
+    if (stage) stage.style.transformOrigin = '';
+    p.held.forEach(function (h) {
+      h.el.style.transform = h.t;
+      h.el.style.transition = h.tr;
+      h.el.style.animationPlayState = h.ps;
+    });
   }
   function state() {
     // (`reveal`: only while the debut plays)
@@ -2767,9 +3047,11 @@
     });
   }
 
-  window.CeremonyShow = { show: show, progress: progress, settle: settle, clear: clear, state: state,
+  window.CeremonyShow = { show: show, progress: progress, settle: settle, clear: clear, state: state, frame: frame, hold: hold, push: push, pushEnd: pushEnd,
                           icons: Object.keys(ICONS), templates: Object.keys(TEMPLATES),
                           register: register, preload: preload, acts: function () { return Object.keys(ACTS); },
-                          quad: quadMatrix, reveal: revealStart, revealStop: revealStop };
+                          quad: quadMatrix, reveal: revealStart, revealStop: revealStop,
+                          restClip: restClip, restState: function () { return { mode: rc.mode, n: rc.list.length, k: rc.k,
+                            src: bdVideo ? bdVideo.getAttribute('data-src') : null, on: bdOn, ok: bdOk } } };
   preload();
 })();

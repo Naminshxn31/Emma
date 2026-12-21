@@ -123,7 +123,7 @@ def test_with_a_window_open_the_note_has_the_order_the_common_area_and_what_she_
     assert ceremony.SOURCE_ORDER_TH in note and ceremony.common_area_th() in note and event_host.CEREMONY_RULE in note
     cue = event_script.cue("s06_l03")
     assert "«%s»" % " ".join(cue["en"].split()) in note and "ห้ามพูดซ้ำ" in note
-    assert "2,500" in note                                  # the number she said is in front of her
+    assert "10,000" in note                                 # the number she said is in front of her
 
 
 def test_no_window_no_extras(signed):
@@ -178,10 +178,11 @@ def test_a_cue_that_drifted_after_signing_is_not_shown(signed):
 def test_the_common_area_figure_comes_from_the_approved_cue_and_follows_a_re_signed_script(signed):
     rule = ceremony.common_area_th()
     row = next(r for r in event_script.cue("s06_l03")["numbers"] if "ตารางเมตร" in r["say"])
-    assert row["say"] in rule and "ส่งต่อทีมขาย" in rule and "ทีมขายประมาณ" in rule
+    assert row["say"] in rule and "ส่งต่อทีมขาย" in rule
+    assert "ทีมขายประมาณ" not in rule and "ไม่ใช่ตัวเลขทางการ" not in rule   # said plainly (owner, 28 Nov evening: "ไม่ต้อง")
     # the figure is no literal of this code (a re-signed script is the single source)
     src = (ROOT / "app" / "ceremony.py").read_text(encoding="utf-8")
-    assert "2,500" not in src and "2500" not in src
+    assert "2,500" not in src and "2500" not in src and "10,000" not in src and "10000" not in src
     # a re-signed script with another row: the rule follows it
     doc = _doc(True)
     for c in doc["cues"]:
@@ -189,8 +190,8 @@ def test_the_common_area_figure_comes_from_the_approved_cue_and_follows_a_re_sig
             for r in c["numbers"]:
                 if "ตารางเมตร" in r["say"]:
                     r["say"] = "3,000 ตารางเมตร"
-            c["th"] = c["th"].replace("2,500 ตารางเมตร", "3,000 ตารางเมตร")
-            c["en"] = c["en"].replace("2,500 square metres", "3,000 square metres")
+            c["th"] = c["th"].replace("10,000 ตารางเมตร", "3,000 ตารางเมตร")
+            c["en"] = c["en"].replace("10,000 square metres", "3,000 square metres")
     resigned = copy.deepcopy(doc)
     resigned["cues"] = [_signed({k: v for k, v in c.items() if not k.startswith("approved")}) for c in doc["cues"]]
     _use(resigned)
@@ -223,7 +224,7 @@ def test_the_script_wins_rule_and_the_facts_block_ride_with_a_window_open(signed
     assert facts in note and facts in "\n".join(event_host.ceremony_block().split("\n"))
     # the beach question's context carries the script's 600 m (not the story's driving minutes)
     assert "about 600 metres from Jomtien Beach" in note
-    for figure in ("1,066 units", "155 metres", "1.3 metres deep", "8 storeys", "about 23 metres", "2,500 square metres"):
+    for figure in ("over 900 units", "155 metres", "1.3 metres deep", "8 storeys", "about 23 metres", "10,000 square metres"):
         assert figure in facts, figure
     assert "นาที" not in facts                              # no driving minutes of a story in the script's facts
 
@@ -278,4 +279,4 @@ def test_the_facts_follow_a_re_signed_script_and_leave_out_a_cue_that_drifted(si
             c["en"] = c["en"] + " Extra words after the signature."          # signed copy no longer matches
     _use(doc)
     facts = ceremony.script_facts_th()
-    assert "about 600 metres" not in facts and "1,066 units" in facts
+    assert "about 600 metres" not in facts and "900 units" in facts

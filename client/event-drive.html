@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0e0d0c">
+<title>บังคับหุ่นเอง</title>
+<!--
+  Driving the robot by hand from the staff phone (owner 26 Nov 2026, the night before the launch:
+  "ถ้าระบบรู้ว่ามันมีปัญหาการเดินก็ขึ้นคอนโซลมาเดี๋ยวบังคับ"). Served by app/event_control_server.py at
+  /event/drive-page behind the staff cookie; the server half is app/event_drive.py (read its docstring).
+
+  The safety contract of this page -- tests/test_event_drive.py reads it:
+  * a speed is sent ONLY from a finger that is down: `press` is called from the arrows' pointerdown handler and
+    nowhere else, `pump` only from `press`, `holdOnce` (the POST) only from `pump`. Nothing drives on load, on a
+    poll, on a timer of its own.
+  * one hold at a time, each waiting for the last answer (holds stay in order on the Wi-Fi), every ~150 ms;
+  * the finger up, the pointer cancelled or lost, the page hidden or left, the window blurred, two failed holds in a
+    row, a refused hold, the poll saying "cannot drive" = `release`: the press ends here and the server is told
+    (zero now). Not told (the Wi-Fi gone) = the server's dead man's switch zeroes 0.4 s after the last hold.
+  * the server decides the speed: caps, the lidar's strip, the turn's room. The page only asks.
+  No WebSocket, no guest's words, nothing from outside this listener.
+-->
+<style>
+  :root {
+    --bg: #0e0d0c; --card: #1b1916; --card2: #24211d; --ink: #f4efe8; --soft: #a39b8f; --line: #36312b;
+    --go: #3fb8a3; --go-ink: #04211c; --warn: #f0b04a; --bad: #e5484d; --bad-ink: #ffffff; --ok: #6cc070;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body {
+    font: 17px/1.4 system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", "Leelawadee UI", sans-serif;
+    padding: max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
+    max-width: 520px; margin: 0 auto;
+  }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; }
+  .back { color: var(--soft); text-decoration: none; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line);
+          border-radius: 10px; }
+  .chip { font-size: 14px; color: var(--soft); background: var(--card); border: 1px solid var(--line); border-radius: 999px;
+          padding: 4px 10px; white-space: nowrap; }
+  .chip.low { color: var(--bad); border-color: var(--bad); }
+
+  #status { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
+            font-size: 18px; font-weight: 600; min-height: 3.2em; }
+  #status.bad { border-color: var(--bad); color: #ffd7d8; }
+  #status.warn { border-color: var(--warn); color: #ffe7bf; }
+  #status.go { border-color: var(--go); }
+  #msg { min-height: 1.4em; margin: 6px 2px 0; color: var(--warn); font-size: 15px; }
+
+  .front { display: flex; align-items: baseline; gap: 10px; margin: 12px 2px 4px; }
+  .front .label { color: var(--soft); font-size: 15px; }
+  .front .num { font-size: 34px; font-weight: 800; letter-spacing: .5px; font-variant-numeric: tabular-nums; }
+  .front .num.ok { color: var(--ok); } .front .num.warn { color: var(--warn); } .front .num.bad { color: var(--bad); }
+  .bar { position: relative; height: 10px; background: var(--card2); border-radius: 6px; overflow: hidden; margin: 0 2px 12px; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--ok); border-radius: 6px; }
+  .bar b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--bad); }
+
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, minmax(96px, 26vw));
+         gap: 10px; touch-action: none; margin: 4px 0 12px; }
+  .pad button { touch-action: none; border: 2px solid var(--line); background: var(--card2); color: var(--ink);
+                border-radius: 20px; font-size: 44px; font-weight: 800; display: flex; flex-direction: column;
+                align-items: center; justify-content: center; gap: 2px; padding: 0; cursor: pointer; }
+  .pad button small { font-size: 13px; font-weight: 600; color: var(--soft); }
+  /* the lidar sees +-103 deg: a reverse AND a turn on the spot (its rear corners swing through what it does not see) */
+  .pad button small.rear { font-size: 12px; color: var(--warn); }
+  .pad button.on { background: var(--go); color: var(--go-ink); border-color: var(--go); }
+  .pad button.on small, .pad button.on small.rear { color: var(--go-ink); }
+  .pad button:disabled { opacity: .35; }
+  .pad .fwd { grid-column: 2; grid-row: 1; }
+  .pad .lft { grid-column: 1; grid-row: 2; }
+  .pad .rgt { grid-column: 3; grid-row: 2; }
+  .pad .bak { grid-column: 2; grid-row: 3; }
+  .pad .mid { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; align-items: center; justify-content: center;
+              text-align: center; color: var(--soft); font-size: 13px; }
+  .pad .mid .sp { font-size: 15px; color: var(--ink); font-weight: 700; }
+  .pad .note { grid-column: 1; grid-row: 3; align-self: end; font-size: 12px; color: var(--soft); }
+  .pad .note2 { grid-column: 3; grid-row: 3; align-self: end; font-size: 12px; color: var(--soft); text-align: right; }
+
+  .fast { width: 100%; min-height: 54px; border-radius: 14px; border: 2px solid var(--line); background: var(--card);
+          color: var(--ink); font-size: 18px; font-weight: 700; margin-bottom: 12px; }
+  .fast.on { border-color: var(--warn); color: var(--warn); }
+  #stop { width: 100%; min-height: 84px; border: 0; border-radius: 18px; background: var(--bad); color: var(--bad-ink);
+          font-size: 30px; font-weight: 900; letter-spacing: 1px; }
+  #stop:active { filter: brightness(.85); }
+  #stopmsg { min-height: 1.4em; margin: 8px 2px; font-size: 15px; color: var(--soft); }
+  .hint { color: var(--soft); font-size: 14px; margin: 10px 2px 0; }
+</style>
+</head>
+<body>
+<header>
+  <a class="back" id="back" href="/event-control">← กลับ</a>
+  <h1>บังคับหุ่นเอง</h1>
+  <span class="chip" id="batt">แบต —</span>
+</header>
+
+<div id="status">กำลังเชื่อมต่อ…</div>
+<div id="msg"></div>
+
+<div class="front">
+  <span class="label">ข้างหน้าว่าง</span>
+  <span class="num" id="front">—</span>
+</div>
+<div class="bar"><i id="frontbar"></i><b id="frontstop"></b></div>
+
+<div class="pad" id="pad">
+  <button class="fwd" data-dir="fwd" aria-label="เดินหน้า">▲<small>เดินหน้า</small></button>
+  <button class="lft" data-dir="lft" aria-label="หมุนซ้าย">◀<small id="lftok">หมุนซ้าย</small><small class="rear">มองด้านหลังก่อน</small></button>
+  <div class="mid"><span class="sp" id="spd">ช้า</span><span id="sent">หยุดอยู่</span></div>
+  <button class="rgt" data-dir="rgt" aria-label="หมุนขวา">▶<small id="rgtok">หมุนขวา</small><small class="rear">มองด้านหลังก่อน</small></button>
+  <button class="bak" data-dir="bak" aria-label="ถอย">▼<small>ถอย</small><small class="rear">มองด้านหลังก่อน</small></button>
+  <div class="note">กดค้าง = ขยับ<br>ปล่อยนิ้ว = หยุด</div>
+  <div class="note2">เลเซอร์ไม่เห็น<br>ข้างหลังหุ่น</div>
+</div>
+
+<button class="fast" id="fast" type="button">เร็วขึ้น: ปิด (ช้า)</button>
+<button id="stop" type="button">หยุด</button>
+<div id="stopmsg"></div>
+<p class="hint">หยุดสีแดง = หยุดทุกอย่าง (เดิน แขน บทพูด) แล้วหุ่นล็อกไว้ประมาณ 1 นาที · ถ้าหุ่นยังขยับ กดปุ่ม E-stop บนตัวหุ่น ·
+  บังคับเสร็จแล้วกลับไปทำต่อที่การ์ด (ปุ่ม "ทำเอง")</p>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const HOLD_EVERY_MS = 150;          // under the server's 0.4 s dead man's switch
+const POLL_EVERY_MS = 1000;
+// one id per page load: the server lets one phone drive at a time
+const SID = (() => {
+  const a = new Uint8Array(12);
+  (window.crypto || window.msCrypto).getRandomValues(a);
+  return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+})();
+
+// the back link: only to the two card pages of this listener
+(() => {
+  const want = new URLSearchParams(location.search).get('back');
+  if (want === '/event-control' || want === '/ceremony-control') $('back').href = want;
+})();
+
+let caps = { fwd: 0.25, back: 0.10, turn: 0.5, slow: 0.5 };
+let canDrive = false;
+let fast = false;
+let held = null;                    // {dir, press, pointerId, btn}
+let pressNo = 0;
+let seq = 0;
+
+function say(t, cls) { const m = $('msg'); m.textContent = t || ''; m.style.color = cls === 'bad' ? '#ff9ea1' : ''; }
+function buzz() { try { if (navigator.vibrate) navigator.vibrate(80); } catch (e) { /* none */ } }
+
+function speedOf(dir) {
+  const k = fast ? 1 : caps.slow;
+  if (dir === 'fwd') return { vx: caps.fwd * k, w: 0 };
+  if (dir === 'bak') return { vx: -caps.back * k, w: 0 };
+  if (dir === 'lft') return { vx: 0, w: caps.turn * k };
+  if (dir === 'rgt') return { vx: 0, w: -caps.turn * k };
+  return { vx: 0, w: 0 };
+}
+
+async function postJson(path, body, ms, keepalive) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify(body), signal: ctl.signal, keepalive: !!keepalive,
+                                  credentials: 'same-origin', cache: 'no-store' });
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+// ---- driving: only ever from a finger that is down ----
+
+async function holdOnce(h) {
+  const s = speedOf(h.dir);
+  return postJson('/event/drive', { sid: SID, press: h.press, seq: ++seq, vx: s.vx, w: s.w, fast: fast }, 1200);
+}
+
+async function pump(h) {
+  let fails = 0;
+  while (held === h) {
+    const t0 = performance.now();
+    let r = null;
+    try { r = await holdOnce(h); fails = 0; }
+    catch (e) {
+      // one lost hold is not a stop (the server zeroes by itself 0.4 s after the last one); two in a row = gone
+      if (++fails >= 2) { release('เชื่อมต่อหลุด — หยุดแล้ว (หุ่นหยุดเองถ้าไม่ได้รับคำสั่ง)'); return; }
+    }
+    if (held !== h) return;
+    if (r && !r.ok) { buzz(); release(r.error_th || 'สั่งไม่ได้', 'bad'); return; }
+    if (r) showLive(r);
+    const wait = HOLD_EVERY_MS - (performance.now() - t0);
+    if (wait > 0) await new Promise((res) => setTimeout(res, wait));
+  }
+}
+
+function press(dir, btn, pointerId) {
+  if (held) release();                                   // a second finger: the first press ends first
+  if (!canDrive) { buzz(); say($('status').textContent, 'bad'); return; }
+  held = { dir: dir, press: ++pressNo, pointerId: pointerId, btn: btn };
+  btn.classList.add('on');
+  say('');
+  pump(held);
+}
+
+// ---- every way a press ends ----
+
+function release(text, cls) {
+  const h = held;
+  held = null;
+  if (h) {
+    h.btn.classList.remove('on');
+    // keepalive: the release still goes out when the page is being hidden or left
+    postJson('/event/drive/release', { sid: SID, press: h.press, seq: ++seq }, 1500, true).catch(() => {});
+  }
+  if (text !== undefined) say(text, cls);
+}
+
+for (const btn of document.querySelectorAll('[data-dir]')) {
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { btn.setPointerCapture(e.pointerId); } catch (err) { /* older browsers: pointerup still ends it */ }
+    press(btn.dataset.dir, btn, e.pointerId);
+  });
+  const up = (e) => { if (held && held.btn === btn && held.pointerId === e.pointerId) release(); };
+  btn.addEventListener('pointerup', up);
+  btn.addEventListener('pointercancel', up);
+  btn.addEventListener('lostpointercapture', up);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+window.addEventListener('blur', () => { if (held) release('ออกจากหน้า — หยุดแล้ว'); });
+window.addEventListener('pagehide', () => release());
+document.addEventListener('visibilitychange', () => { if (document.hidden) release('ออกจากหน้า — หยุดแล้ว'); });
+
+// ---- the speed toggle and the red stop ----
+
+function showFast() {
+  const k = fast ? 1 : caps.slow;
+  $('fast').textContent = fast ? 'เร็วขึ้น: เปิด' : 'เร็วขึ้น: ปิด (ช้า)';
+  $('fast').classList.toggle('on', fast);
+  $('spd').textContent = (fast ? 'เร็ว ' : 'ช้า ') + (caps.fwd * k).toFixed(2) + ' ม./วิ';
+}
+$('fast').addEventListener('click', () => { if (held) release(); fast = !fast; showFast(); });
+
+$('stop').addEventListener('pointerdown', async (e) => {
+  e.preventDefault();
+  release('กดหยุดแล้ว');
+  $('stopmsg').textContent = 'กำลังหยุด…';
+  try {
+    const r = await postJson('/event/stop', {}, 8000);
+    const body = r && r.body;
+    $('stopmsg').textContent = (r && r.ok === false && r.error_th) ? r.error_th
+      : (body && body.error_th) ? body.error_th
+      : 'หยุดแล้ว' + ((body && body.note_th) ? ' · ' + body.note_th : '');
+  } catch (err) {
+    $('stopmsg').textContent = 'ส่งคำสั่งหยุดไม่ได้ — กดปุ่ม E-stop บนตัวหุ่นทันที';
+  }
+});
+
+// ---- what the server says ----
+
+function showLive(r) {
+  const f = $('front'), bar = $('frontbar');
+  let m = null;
+  if (typeof r.front_m === 'number') {
+    m = r.front_m;
+    f.textContent = m.toFixed(2) + ' ม.';
+  } else if (r.front_clear) {
+    m = 2.7;
+    f.textContent = 'เกิน 2.7 ม.';
+  } else {
+    f.textContent = '—';
+  }
+  const stopAt = 0.45;
+  f.className = 'num ' + (m === null ? '' : m < stopAt ? 'bad' : m < 0.8 ? 'warn' : 'ok');
+  bar.style.width = m === null ? '0' : Math.min(100, (m / 2.7) * 100) + '%';
+  bar.style.background = m === null ? 'transparent' : m < stopAt ? 'var(--bad)' : m < 0.8 ? 'var(--warn)' : 'var(--ok)';
+  $('frontstop').style.left = (stopAt / 2.7 * 100) + '%';
+  const tok = r.turn_ok || {};
+  $('lftok').textContent = tok.left === false ? 'ติด หมุนไม่ได้' : 'หมุนซ้าย';
+  $('rgtok').textContent = tok.right === false ? 'ติด หมุนไม่ได้' : 'หมุนขวา';
+  const s = r.sent || {};
+  $('sent').textContent = s.vx > 0 ? 'เดินหน้า ' + s.vx.toFixed(2) : s.vx < 0 ? 'ถอย ' + (-s.vx).toFixed(2)
+    : s.w > 0 ? 'หมุนซ้าย' : s.w < 0 ? 'หมุนขวา' : 'หยุดอยู่';
+  if (r.blocked_th && held) say(r.blocked_th, 'bad');
+}
+
+// A poll that has not answered in this long is a lost connection (review 27 Nov B2): a stalled one used to hold the
+// page on its last "พร้อม" with the arrows still live.
+const POLL_TIMEOUT_MS = 3000;
+
+async function poll() {
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+  const cut = ctl ? setTimeout(() => ctl.abort(), POLL_TIMEOUT_MS) : null;
+  try {
+    const r = await (await fetch('/event/drive?sid=' + SID, { cache: 'no-store', credentials: 'same-origin',
+                                                              signal: ctl ? ctl.signal : undefined })).json();
+    if (r.caps) { caps = r.caps; showFast(); }
+    canDrive = !!r.can_drive;
+    const st = $('status');
+    st.textContent = r.status_th || r.why_th || r.error_th || '—';
+    st.className = !r.ok || !r.can_drive ? 'bad' : r.driving ? 'go' : '';
+    if (!canDrive && held) { buzz(); release(r.why_th || r.status_th, 'bad'); }
+    const b = $('batt');
+    if (typeof r.battery === 'number') {
+      b.textContent = 'แบต ' + Math.round(r.battery) + '%' + (r.charging ? ' ⚡' : '');
+      b.classList.toggle('low', r.battery < 20);
+    } else { b.textContent = 'แบต —'; }
+    if (!held && r.last_end && r.last_end.why_th && Date.now() / 1000 - r.last_end.at < 30) say(r.last_end.why_th, 'bad');
+    for (const btn of document.querySelectorAll('[data-dir]')) btn.disabled = !canDrive;
+    showLive(r);
+  } catch (e) {
+    canDrive = false;
+    $('status').textContent = 'เชื่อมต่อหน้าคุมไม่ได้ — ถ้าหุ่นยังขยับ กดปุ่ม E-stop บนตัวหุ่น';
+    $('status').className = 'bad';
+    if (held) release('เชื่อมต่อหลุด — หยุดแล้ว', 'bad');
+    for (const btn of document.querySelectorAll('[data-dir]')) btn.disabled = true;
+    $('front').textContent = '—';                       // no number from a poll that did not answer
+    $('front').className = 'num';
+    $('frontbar').style.width = '0';
+    $('sent').textContent = '—';
+  } finally {
+    if (cut) clearTimeout(cut);
+  }
+  setTimeout(poll, POLL_EVERY_MS);
+}
+
+showFast();
+poll();
+</script>
+</body>
+</html>

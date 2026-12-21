@@ -642,8 +642,9 @@ def test_the_ceremony_file_is_the_script_whole_with_its_approvals():
     raw = json.loads(REAL_SCRIPT.read_text(encoding="utf-8"))
     assert raw["format"] == event_script.FORMAT and raw["replies"] == "cues" and raw["host_th"] == "คุณมิกิ"
     cues = event_script.cues(raw)
-    # the owner's 12 Nov script (10 scenes, 30 cues) replaced the 6 Nov one (13 cues)
-    assert len(cues) == 30 and len({c["id"] for c in cues}) == 30
+    # the owner's 12 Nov script (10 scenes, 30 cues) replaced the 6 Nov one (13 cues); 30 Nov evening +1, scene 8's
+    # s08_curtain_close (owner: "เพิ่มปิดม่านมาด้วย" -- a draft until he signs it)
+    assert len(cues) == 31 and len({c["id"] for c in cues}) == 31
     for c in cues:
         # ...or the digest of the cue before its English was added (17 Nov, "speak": "en"): a
         # draft again until the owner signs both texts -- tests/test_event_script.py holds that
@@ -674,6 +675,11 @@ def test_the_recorded_lines_moved_with_it(monkeypatch):
     # (+ the extra lines' clips, 24 Nov: the same folder, their own file -- every clip is a line of one of the two)
     extras = event_script.load(REAL_SCRIPT.with_suffix(".extra.json"))
     recorded |= {c["id"] for c in event_script.cues(extras) if event_voice.status(c, lang)["recorded"]}
+    # (+ card 1's own line as it closes the curtains, 30 Nov: a third file of its own beside them, app/event_tour.py
+    # `curtain_line_path` -- absent on a machine that never had it)
+    card1 = event_script.load(REAL_SCRIPT.with_suffix(".card1.json"))
+    if card1 is not None:
+        recorded |= {c["id"] for c in event_script.cues(card1) if event_voice.status(c, lang)["recorded"]}
     assert recorded == {e["cue"] for e in index["clips"].values()}
 
 

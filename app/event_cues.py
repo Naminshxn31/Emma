@@ -60,7 +60,7 @@ import asyncio
 import logging
 import time
 
-from app import event_script, turnlog
+from app import event_script, turnlog, voice_pace
 
 logger = logging.getLogger("condo_voice.event_cues")
 
@@ -156,6 +156,9 @@ STATE: dict = {"seq": 0, "runs": {}, "last": {}, "status": None, "said": None, "
                # the last two lines said whole, newest last ({"id", "at"}): the ceremony's live window shows her
                # their approved text (app/ceremony.py `live_extras`, owner 24 Nov "เห็นบทที่เพิ่งพูด")
                "said_log": [],
+               # the last line the room HEARD -- recorded or read, whole or cut ({"id", "at" monotonic, "cut"}): `just_said`
+               # reads it first (review 29 Nov: a read line lives only in `last`, which a refused re-press overwrites)
+               "spoke": None,
                # the cue a joke's chain presses next (app/event_order.py `_chain_watch`): read sooner by CHAIN_READ_LEAD_S
                "chained_next": None}
 #: A joke's punchline read by the live model (owner 24 Nov ~15:45, rehearsal: "พยายามให้มันเป็นบทเดียวกันเลย ไม่งั้นมันจะเปิดให้
@@ -178,7 +181,7 @@ def reset() -> None:
     global _status_refresh
     _status_refresh = None                   # (a refresh of another loop -- a test before this one -- is not ours)
     STATE.update(seq=0, runs={}, last={}, status=None, said=None, shown=None, stopped=None, audible=None,
-                 cut_gen=0, entering=0, said_log=[], chained_next=None)
+                 cut_gen=0, entering=0, said_log=[], chained_next=None, spoke=None)
 
 
 def _spawn(coro) -> asyncio.Task:
@@ -334,7 +337,7 @@ def _subtitle(run: dict, seconds: float | None = None) -> None:
     try:
         from app import face_mirror
         if seconds is None:
-            seconds = len(c.get("th") or "") / EN_CHARS_PER_S
+            seconds = len(c.get("th") or "") / EN_CHARS_PER_S / voice_pace.pace()   # (her voice as it plays)
         line = {"id": c["id"], "text": sub, "scene": c.get("scene_th"), "seconds": seconds}
         # the line's motion slide rides with it (owner 17 Nov) -- only from a signed slides
         # file, only a slide that passes its checks; none = the plain backdrop, as before
@@ -393,7 +396,17 @@ async def _recording(c: dict) -> tuple[bytes | None, str | None]:
         return None, "voice_error"
     if not isinstance(pcm, (bytes, bytearray)) or len(pcm) < 2:
         return None, "voice_changed"                     # swapped between the look and the read
-    return bytes(pcm[:len(pcm) // 2 * 2]), None
+    pcm = bytes(pcm[:len(pcm) // 2 * 2])
+    # VOICE_PACE (app/voice_pace.py): the pinned take, checked above as it is, stretched whole HERE --
+    # the one place both roads (a press, the cue tool) and everything after them take it from: the push
+    # and its hold, the subtitle's length, the room screens' copy (`_voice_ahead`), "audible". 1.0 = as is.
+    at = voice_pace.pace()
+    if at != 1.0:
+        try:
+            pcm = await asyncio.to_thread(voice_pace.stretch, pcm, at)
+        except Exception:                                # noqa: BLE001 -- the take as it is, never no line
+            logger.exception("event cue %s: its voice could not be paced -- played as recorded", c.get("id"))
+    return pcm, None
 
 
 def _voice_status(c: dict) -> dict:
@@ -408,6 +421,9 @@ def _voice_status(c: dict) -> dict:
         logger.exception("event cue %s: recording status", c.get("id"))
         return {"recorded": False}
     got["approved"] = bool(sha) and sha == c.get("approved_voice_sha256")
+    at = voice_pace.pace()
+    if at != 1.0 and isinstance(got.get("seconds"), (int, float)) and not isinstance(got["seconds"], bool):
+        got["seconds"] = round(got["seconds"] / at, 2)  # (VOICE_PACE: how long the staff will hear it, not the file)
     return got
 
 
@@ -589,7 +605,10 @@ async def play_line(line_id: str, text: str, pcm: bytes, *, lang: str = "en",
     if _running(c["id"]):
         return _end(run, error="already")
     provider = session.provider
-    if not getattr(provider, "plays_recorded", False) or _offline(provider):
+    # (the ceremony's offline voice, CEREMONY_OFFLINE_KEEP: it plays recordings and nothing else -- the
+    # sales backup's own offline call keeps `no_player`: it is not the ceremony's)
+    if not getattr(provider, "plays_recorded", False) or (
+            _offline(provider) and not getattr(provider, "keeps_ceremony", False)):
         return _end(run, error="no_player")
     run["still"] = still
     STATE["seq"] += 1
@@ -837,6 +856,7 @@ async def _recorded_line(run: dict, *, pcm: bytes | None = None, coro=None) -> N
         STATE["said"] = {"id": c["id"], "scene_th": c.get("scene_th"), "cut": not whole or stopped,
                          "show": run["picture"]["topic"] if run.get("shown") and not stopped else None,
                          "at": time.monotonic()}
+        _spoke(c["id"], cut=not whole or stopped)
         if whole and not stopped:
             STATE["said_log"] = (STATE.get("said_log") or [])[-1:] + [{"id": c["id"], "at": time.monotonic()}]
             await _note(run)
@@ -1061,6 +1081,7 @@ async def _read_line(run: dict) -> None:
                             bool(run.get("shown")) and not run.get("stopped"))
     if heard["audio"]:
         _named(run, heard["first_at"] + run["seconds"])
+        _spoke(c["id"], cut=bool(run["cut"]))         # (her voice of it was heard -- whole, or up to the red stop)
     if run.get("stopped"):
         # `cut` took the picture down and held the rest of her turn
         STATE["shown"] = None
@@ -1109,13 +1130,15 @@ async def _clip(run: dict) -> None:
     every clip ends (its `after_th`), and `lead_in` lets her last words out first.
     (A cue whose film is not on disk is not servable -- event_script `clip_missing` --
     but a film that went missing since keeps this error road.)"""
-    from app import event_host
+    from app import ceremony, event_host
 
     clip = run["cue"]["clip"]
     run["clip"] = clip
     run["rolling"] = True                    # her line is over: `cut` leaves the film to the scene's stop
     try:
-        result = await event_host.play_clip(clip, by=run["by"], lead_in=True)
+        # the ceremony never opens the big screen itself (owner 26 Nov "ห้ามเปิดจอใหญ่"): its film (s09_l02's Story) plays
+        # on a hall page already up, or says why not -- never the room PC's kiosk Chrome over that laptop
+        result = await event_host.play_clip(clip, by=run["by"], lead_in=True, open_screen=not ceremony.on())
     except Exception:                                    # noqa: BLE001
         logger.exception("event cue %s: its clip", run["id"])
         result = {"ok": False, "error": "error"}
@@ -1278,6 +1301,10 @@ async def cut(why: str = "staff") -> bool:
         # the guest's next question answered in silence (review 7 Nov, round 3).
         entry = providers.setdefault(id(live.provider), [live.provider, False, False])
         entry[1] = entry[1] or answer != "audible"
+        # an Event scene line's story with that answer (app/scene_pictures.py) comes down with it, as a cue's does
+        # (review 29 Nov: cut short, it jumped to its end and stood on the face and the hall screen)
+        up = getattr(live.provider, "scene_picture_up", None)
+        entry[2] = entry[2] or bool(callable(up) and up())
     done: dict = {}
     for provider, reading, shown in providers.values():
         stop = getattr(provider, "stop_line", None)
@@ -1363,3 +1390,109 @@ async def snapshot() -> dict:
                      "last": None if last is None else {**{k: v for k, v in last.items() if k != "at"},
                                                          "ago_s": round(wall - last["at"])}})
     return {"host_th": status["host_th"], "call": _live_call() is not None, "cues": cues}
+
+
+# ---- "just said": the line of hers the room heard last (owner 29 Nov 2026) -------------------------------------------
+#
+# "ทำการ์ดสำหรับกดง่ายๆในไอแพด โดยให้มันบอกด้วยว่าบทนี้หุ่นพึ่งพูดไป": the staff's iPad cards (client/ceremony-control.html
+# ?ipad=1) mark the line she just spoke "เพิ่งพูด", Khun Miki's question cards (client/ceremony-prompter.html ?cards=1)
+# the question it answered "Emma just said". ONE source for both views, here -- GET /ceremony/state and GET
+# /ceremony/prompter/state carry it as `just_said`, built from this module's own record of what was said (`runs`, `said`,
+# `last`) and the script file's APPROVED line. Never a word anybody said: a cue id, the order's place of it, times, and
+# the signed text of the line (CLAUDE.md "ห้ามคำลูกค้าออกจอ" -- the prompter's words come from the files only).
+
+#: How long a line she finished stays "just said" with nothing said after it. Long enough for a film after her line
+#: (4 min) and a slow question; a rehearsal's last line is not the real ceremony's (and "เริ่มต้นใหม่" clears it at once).
+JUST_SAID_KEEP_S = 900.0
+
+
+def _spoke(cue_id: str, *, cut: bool) -> None:
+    """The room heard (some of) this line -- set by the recorded path and the read path alike, once her voice of it was
+    out. `last` is no record of that: a later press of the same cue refused (no_call, quiet, still_speaking) overwrites it
+    with ok False, and a read line the red stop cut ends "stopped" with no `said` (review 29 Nov)."""
+    STATE["spoke"] = {"id": cue_id, "at": time.monotonic(), "cut": bool(cut)}
+
+
+def _approved_line(cue_id: str) -> dict:
+    """{line, lang, line_th} of a cue as she says it -- only when a person signed it (event_script.approved); otherwise
+    {line: None}. The ceremony file first, its extras (x_*, app/ceremony_extra.py) second."""
+    none = {"line": None, "lang": None, "line_th": None}
+    doc = event_script.load()
+    c = event_script.cue(cue_id)
+    if c is None and cue_id.startswith("x_"):
+        from app import ceremony_extra
+
+        doc = ceremony_extra._doc()
+        c = event_script.cue(cue_id, doc) if doc is not None else None
+    if c is None or not c.get("th") or not event_script.approved(c):
+        return none
+    said = event_script.spoken(c, doc)
+    lang = said.get("lang") or "th"
+    return {"line": said["th"], "lang": lang, "line_th": said.get("sub_th") if lang != "th" else None}
+
+
+def _order_step(cue_id: str) -> list | None:
+    """[n, i] of the running order's step that says this cue: the one pressed last when the order has it twice, the
+    first otherwise. None = not a step of the order (an extra line, a script without an order)."""
+    from app import event_order
+
+    best, best_at = None, None
+    for sc in event_order._scenes() or []:
+        if sc["n"] is None:
+            continue
+        for st in sc["steps"]:
+            if st.get("do") != "cue" or st.get("cue") != cue_id:
+                continue
+            at = (event_order.STATE["marks"].get(event_order._key(sc["n"], st["i"])) or {}).get("at")
+            at = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None
+            if best is None or (at is not None and (best_at is None or at > best_at)):
+                best, best_at = [sc["n"], st["i"]], at
+    return best
+
+
+def just_said(now: float | None = None) -> dict | None:
+    """The line of hers being said now (`ended` False), else the last one she said -- whole or cut by the red stop
+    (`cut`) -- or None: nothing said in this round, or nothing for JUST_SAID_KEEP_S.
+
+    {"cue", "at" (the server's wall clock: the press of a line being said, the end of one said), "step" ([n, i] in the
+    running order, or None), "line" (its approved text as she says it, or None), "lang", "line_th" (the approved Thai of
+    an English line), "ended", "cut"}. Ids, times and signed text only. Never raises (None)."""
+    try:
+        wall = time.time() if now is None else float(now)
+        mono = time.monotonic()
+        speaking = [r for r in list(STATE["runs"].values()) if r.get("phase") == "speaking" and not r.get("ended")]
+        if speaking:
+            run = max(speaking, key=lambda r: r.get("seq") or 0)
+            cue_id, cut, ended = run.get("id"), False, False
+            at = wall - (mono - float(run.get("pressed") or mono))
+        else:
+            best = None
+            # what the room heard: `spoke` (both paths), `said` (a recorded line, also when the red stop cut it); `last`'s
+            # ok rows only fill in -- newest wins
+            for rec in (STATE.get("spoke"), STATE.get("said")):
+                if rec and rec.get("id") and isinstance(rec.get("at"), (int, float)):
+                    at = wall - (mono - float(rec["at"]))
+                    if best is None or at > best[0]:
+                        best = (at, rec["id"], bool(rec.get("cut")))
+            for cid, last in list((STATE.get("last") or {}).items()):
+                if last.get("ok") and isinstance(last.get("at"), (int, float)) and (best is None or last["at"] > best[0]):
+                    best = (float(last["at"]), cid, bool(last.get("cut")))
+            if best is None:
+                return None
+            at, cue_id, cut = best
+            if wall - at > JUST_SAID_KEEP_S:
+                return None
+            live = _live_call()
+            ended = not (live is not None and _tail_on(getattr(live, "provider", None), mono))
+        if not isinstance(cue_id, str) or not cue_id:
+            return None
+        from app import ceremony_restart
+
+        restarted = ceremony_restart.LAST.get("at")
+        if isinstance(restarted, (int, float)) and at < restarted:
+            return None                                  # a new round: nothing of hers said in it yet
+        return {"cue": cue_id, "at": round(at, 3), "step": _order_step(cue_id), **_approved_line(cue_id),
+                "ended": bool(ended), "cut": bool(cut)}
+    except Exception:                                    # noqa: BLE001 -- the pages show no mark, the poll goes on
+        logger.exception("event cues: just said")
+        return None

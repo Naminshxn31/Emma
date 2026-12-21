@@ -198,13 +198,21 @@ REPORT_INSTRUCTION = (
 #: you." 13 bare hand-offs, after searches that had found the executives) --
 #: so no hand-off sentence at all, whole or templated: the partial-answer
 #: rule of before, plus the short bans.
+#: Robot 28 Nov (Emma Event): "มี EV Charger กี่ตัว" found 07_parking.md, whose
+#: own summary says "จำนวนหัวชาร์จยังไม่ระบุ" (the FAQ: "ยังไม่ได้ประกาศ"), and she
+#: said "จำนวนหัวชาร์จ EV ตอนนี้ ยังไม่ระบุไว้ในแบบโครงการอย่างเป็นทางการ" -- the
+#: report's own words, one spelling past the 'ไม่ได้ระบุ' ban. Both fragments added.
+#: Robot 1 Dec: a price search, then "a flat with a partial sea view" -- answered from this rule's own bare
+#: example 'วิวทะเล', with no search, as "our apartments have no sea view", twice (they do: floors 7-8, the
+#: approved view story). The example names a claim about ONE room now, and silence in a result is not a "no".
 GROUNDED_ONLY = (
     "พูดได้เฉพาะสิ่งที่เขียนอยู่ในผลนี้หรือในข้อมูลโครงการ ห้ามเติมคำบรรยายที่ผลไม่ได้บอก "
-    "เช่น ห้ามพูดว่า 'มีอุปกรณ์ครบครัน' 'ทันสมัย' 'วิวทะเล' ถ้าผลไม่ได้เขียนไว้ "
+    "เช่น ห้ามพูดว่า 'มีอุปกรณ์ครบครัน' 'ทันสมัย' 'ห้องนี้วิวทะเล' ถ้าผลไม่ได้เขียนไว้ "
+    "แต่ผลไม่ได้พูดถึงเรื่องใด ไม่ได้แปลว่าโครงการไม่มี ห้ามตอบว่าไม่มี ถูกถามเรื่องใหม่ ให้เรียกเครื่องมือของเรื่องนั้นก่อนตอบ ห้ามตอบจากผลนี้ "
     "ตอบสิ่งที่ผลนี้บอกก่อนเสมอ ถ้าผลตอบได้แค่บางส่วน ให้ตอบส่วนที่มี แล้วบอกว่าส่วนที่เหลือทีมขายจะยืนยันให้ "
     "(พูดเป็นภาษาของบทสนทนา) ห้ามพูดถึงว่าข้อมูล เอกสาร บันทึก หรือระบบของเรามีหรือไม่มีอะไร ทุกภาษา "
     "ห้ามคำว่า 'not specified' 'not available in our' 'our details' 'our records' 'I don't have' "
-    "'ไม่มีข้อมูล' 'ไม่ได้ระบุ' "
+    "'ไม่มีข้อมูล' 'ไม่ได้ระบุ' 'ยังไม่ระบุ' 'ยังไม่ได้ประกาศ' "
     "ห้ามยืนยันเกินที่ผลเขียน: ถามว่าเกลือมาจากหิมาลัยจริงไหม ผลบอกแค่ผนังก้อนเกลือ ห้ามตอบ "
     "'it is real natural salt' ให้บอกสิ่งที่ผลเขียนแล้วให้ทีมขายยืนยันที่มา")
 
@@ -256,7 +264,7 @@ def _guest_words(query: str, *, dates_ok: bool = False) -> str | None:
 #: project is done. Review 27 Oct: the route took whatever the FAQ matched, and
 #: "เงื่อนไขการชำระเงินตอนสร้างเสร็จเป็นอย่างไร" (a payment term COMMERCIAL_TERMS
 #: has no word for) came back with the payment split.
-_DATE_QUESTION = re.compile(r"เสร็จเมื่อไ|เสร็จปีไหน|complet|finish", re.IGNORECASE)
+_DATE_QUESTION = re.compile(r"เสร็จเมื่อไ|เสร็จปี|complet|finish", re.IGNORECASE)
 
 
 def _report_faq(query: str) -> list[dict]:
@@ -279,6 +287,25 @@ def _report_faq(query: str) -> list[dict]:
 
     return [h for h in hits if _DATE_QUESTION.search(question(h))
             and not (_is_commercial(question(h)) and not asks_only_a_date(question(h)))]
+
+
+def _embed_ahead(query: str) -> None:
+    """The vectors this search will ask for -- the same ones, no more -- started
+    while the word search runs (EMBED_AHEAD, retrieval.prefetch). Nothing waits
+    here."""
+    from app.config import settings as _settings
+
+    if not _settings.embed_ahead:
+        return
+    try:
+        from app.project_report import meaning_text
+        from app.tools import retrieval
+
+        guest = _guest_words(query)
+        for text in dict.fromkeys([meaning_text(query), query] + ([meaning_text(guest)] if guest else [])):
+            retrieval.prefetch(text)
+    except Exception:
+        logger.debug("could not embed ahead", exc_info=True)
 
 
 def _guest_faq(query: str, report: list[dict]) -> list[dict]:
@@ -378,6 +405,17 @@ def _ceremony_stories() -> dict:
 
 
 def _declare_search():
+    description, parameters = _declare_search_base()
+    from app import live_prices
+
+    if live_prices.enabled():
+        # LIVE_START_PRICES: the description's examples are what routes a question here (14 Oct); the
+        # price question must come here for a figure read now (app/live_prices.py). Off: same objects.
+        return description + live_prices.SEARCH_CLAUSE, parameters
+    return description, parameters
+
+
+def _declare_search_base():
     if _ceremony_stories():
         # (live probe 24 Nov: "where is the sauna", "tell us about the security system" were searched -- the examples in
         # this description win over a story, as on 14 Oct)
@@ -472,6 +510,12 @@ def _spell_names(query: str) -> str:
     blocking=True,
 )
 def search_condo_info(query: str) -> dict:
+    try:
+        from app import stories
+
+        stories.note_other_answer()          # a short story answer is not her last answer any more (STORIES_BRIEF)
+    except Exception:  # noqa: BLE001 -- never worth the search
+        pass
     slides = load_slides()
     if not slides:
         return {"ok": False, "error": "no project information available"}
@@ -495,7 +539,7 @@ def search_condo_info(query: str) -> dict:
         # often they come up is a business fact, not just a debugging one —
         # it is the evidence for filling in the blanks in the facts file.
         turnlog.record("commercial_question", query=query)
-        return {
+        commercial = {
             "ok": True,
             "found": False,
             "results": [],
@@ -511,11 +555,25 @@ def search_condo_info(query: str) -> dict:
                 "(เช่น การันตีค่าเช่า ราคาตามวิวหรือชั้น) ถ้าไม่มีห้ามพูดว่าไม่มีข้อมูลหรือไม่ทราบ ให้ส่งต่อทีมขายอย่างเป็นธรรมชาติ"
             ),
         }
+        from app import live_prices
+
+        if live_prices.enabled():
+            # LIVE_START_PRICES (app/live_prices.py): the price question is where a figure read NOW
+            # reaches a call whose prompt was built hours ago -- robot logs: every spoken starting
+            # price came with no tool call, the prompt's figure is as old as the call.
+            commercial["starting_prices"] = live_prices.search_note()
+            commercial["instruction"] = (
+                "ราคาเริ่มต้นของแต่ละแบบห้องให้ตอบตาม starting_prices ในผลนี้เท่านั้น (ล่าสุดจากระบบผังขาย "
+                "แทนตัวเลขราคาเริ่มต้นใน system prompt) ราคาของห้องเจาะจงยังให้ทีมขายยืนยัน "
+                # one source per figure: the facts' parenthetical no longer names the starting price
+                + commercial["instruction"].replace("(ราคาเริ่มต้น ค่าใช้จ่าย", "(ค่าใช้จ่าย"))
+        return commercial
 
     redirect = _story_redirect(query)
     if redirect is not None:
         return redirect
 
+    _embed_ahead(query)          # after the stories: a search they answer embeds nothing
     report = _report_hits(query)
     report = _guest_faq(query, report) + report
 

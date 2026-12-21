@@ -175,7 +175,13 @@ ERRORS_TH = {
     "no_hand": "ขั้นนี้ไม่มีอะไรเหลือให้ทำเองแล้ว — ดูหน้าจออีกครั้ง",
     # the in-box tick (third review, 23 Nov): staff's word that she is in the box, never a reflex "ถัดไป"
     "in_box_tap": ("ขั้นยืนยันหุ่นอยู่ในกล่องกด 'ถัดไป' ไม่ได้ — เมื่อหุ่นอยู่ในกล่องจริง แตะปุ่มของขั้นนี้เองสองครั้ง"),
+    # a walk step pressed again while its own walk runs (walking review 26 Nov: card 3 twice = Khun Miki, the arm, the
+    # globe, all over again)
+    "walking": "ขั้นนี้กำลังเดินอยู่ — รอให้ถึงก่อน หรือกดหยุดสีแดง",
 }
+#: A walk before card 1 was ever pressed (walking review 26 Nov: a stray double tap on card 3 walked her out of the box to
+#: Khun Miki and the globe -- the walk's own gates read the box latch, which only the in-box tick sets).
+BEFORE_OPENING_TH = "การ์ด 1 ยังไม่ได้เริ่ม (หุ่นอาจยังอยู่ในกล่อง) — ถ้าหุ่นไม่ได้อยู่ในกล่อง ข้ามการ์ด 1 ใน \"ดูบททั้งหมด\" ก่อน"
 
 #: What a live step's mark says (event_host.live_open).
 LIVE_RUNNING_TH = "Emma กำลังฟังคุณมิกิ"
@@ -199,7 +205,8 @@ def reset() -> None:
     # second press ran alongside it. conftest clears it itself between tests.
     # `chain` None: a watcher still waiting finds the order reset (`gen`) and presses nothing.
     STATE.update(marks={}, last=None, gen=int(STATE.get("gen") or 0) + 1,
-                 restored=False, persisted=None, changed_at=None, seen=None, cleared=None, chain=None)
+                 restored=False, persisted=None, changed_at=None, seen=None, cleared=None, chain=None,
+                 opener_gen=None)
     _STATIC.update(at=None, key=None, value=None)
 
 
@@ -230,6 +237,34 @@ def _visible(scenes: list[dict]) -> list[dict]:
 
 def _is_device(step: dict) -> bool:
     return step.get("do") == "device"
+
+
+def _is_globe(step: dict) -> bool:
+    """The globe's clip (owner 26 Nov): pressed the moment Khun Miki's hand is on the globe -- her reveal line ("please
+    place your hand right in the middle of the globe!") may still be heard, and that is no reason to wait."""
+    return step.get("do") == "globe"
+
+
+#: The globe step with no player for it (app/globe_clip.py, the walking chat's) on this machine...
+GLOBE_MISSING_TH = "ยังไม่มีตัวเล่นคลิปลูกโลกบนเครื่องนี้ — ทีมจอเล่นเอง"
+#: ...or with the globe's laptop not set up (GLOBE_AGENT_URL: its package on MARKETING_EMW, then robot.env + secrets).
+GLOBE_UNSET_TH = "ยังไม่ได้ตั้งเครื่องลูกโลก (GLOBE_AGENT_URL) — ทีมจอเล่นคลิปเอง ข้ามขั้นนี้ได้"
+#: The globe played, the hall heard nothing: no hall page connected (globe_clip.play `sound` False) -- the card warns
+GLOBE_NO_SOUND_TH = "ลูกโลกเล่นแล้วแต่ไม่มีเพลง — จอใหญ่ไม่ได้เชื่อม (กด 'เปิดจอใหญ่' แล้วรอแถวจอใหญ่เขียว)"
+
+
+def _globe_why() -> str | None:
+    """Why the globe step cannot be pressed now, or None: the player's `view()` (no network call -- None = its laptop is not
+    set up). Whether the laptop answers is the press's own word (globe_clip.play says why in Thai). Never raises."""
+    try:
+        from app import globe_clip
+    except Exception:                                    # noqa: BLE001 -- (not there)
+        return GLOBE_MISSING_TH
+    try:
+        return GLOBE_UNSET_TH if globe_clip.view() is None else None
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event order: the globe player's view")
+        return GLOBE_MISSING_TH
 
 
 def _flat(scenes: list[dict]) -> list[tuple[int, int]]:
@@ -690,16 +725,27 @@ def _line_busy(*, tail: bool = True) -> bool:
 
 # ---- readiness: the real gates, asked without pressing ---------------------------------------
 
+async def _prepare_films() -> None:
+    try:
+        from app import event_clips
+
+        await event_clips.prepare()
+    except Exception:                                    # noqa: BLE001 -- a film fetched late still plays
+        logger.exception("event order: the films ahead of card 2")
+
+
 def _clip_why(clip_id: str | None) -> str | None:
-    from app import event_clips, room_screens
+    """The order's film step: plays only on a hall page already up -- the order never opens the big screen itself
+    (owner 26 Nov "ห้ามเปิดจอใหญ่"; `_dispatch` passes open_screen=False, the same gate as here)."""
+    from app import event_clips, face_mirror
 
     clip = event_clips.table().get(clip_id or "")
     if clip is None:
         return event_clips.ERRORS_TH["no_clip"]
     if not clip["has_file"]:
         return event_clips.ERRORS_TH["no_file"]
-    if not room_screens.offered():
-        return event_clips.ERRORS_TH["no_screen"]
+    if not face_mirror.hall_up():
+        return event_clips.ERRORS_TH["no_hall_page"]
     return None
 
 
@@ -812,6 +858,11 @@ def _view(step: dict, ctx: dict) -> dict:
         out["label"] = "เปิดแอป Emma Event" if step.get("to") == "event" else "เปิดแอป %s" % step.get("to")
         if step.get("to") != "event":
             out.update(ready=False, why_th=ERRORS_TH["bad_step"] + ": แอป %s" % step.get("to"))
+        else:
+            from app import ceremony
+
+            if ceremony.net_down():                      # (ceremony.handoff refuses the same: card 6 in an outage)
+                out.update(ready=False, why_th=ceremony.NET_DOWN_HANDOFF_TH)
     elif do == "walk":
         from app import event_host
         from app.config import settings
@@ -829,6 +880,8 @@ def _view(step: dict, ctx: dict) -> dict:
 
         if event_box.held():
             why.append(event_walk.REASONS_TH["in_box"])  # event_walk.start refuses it (third review, 23 Nov)
+        elif _opening_unpressed():
+            why.append(BEFORE_OPENING_TH)
         if not why and ctx["latched"]:
             why.append(LATCHED_TH)                       # the app refuses it for 60 s (review 7 Nov, A6)
         if why:
@@ -865,6 +918,11 @@ def _view(step: dict, ctx: dict) -> dict:
             # pressable, and still worth a word: a rehearsal's dry run, the last command that failed,
             # the morning check that could not reach it (files and memory only: never the network)
             out["why_th"] = venue_devices.warning(step.get("device"))
+    elif do == "globe":
+        out["label"] = "คลิปลูกโลก + เสียงในห้อง (คุณมิกิวางมือแล้ว)"
+        why = _globe_why()
+        if why:
+            out.update(ready=False, why_th=why)
     elif do == "follow":
         # card 2: the whole ceremony live (app/ceremony_follow.py) -- its own gates (cue-only call, a host file)
         from app import ceremony_follow
@@ -873,6 +931,12 @@ def _view(step: dict, ctx: dict) -> dict:
         why = ceremony_follow.start_refusal()
         if why:
             out.update(ready=False, why_th=why)
+        else:
+            # pressable, and said (log review 28 Nov: on the robot's array card 2 played 1 of 16 lines right, on the
+            # collar 17 of 19): Android read the array at boot -- MIC_CARD_STATUS, app/mic_card.py. Never a refusal.
+            from app import mic_card
+
+            out["why_th"] = mic_card.warning_th()
     elif do == "manual":
         out["label"] = "ทำเอง"
         if step.get("in_box"):
@@ -889,7 +953,8 @@ def _view(step: dict, ctx: dict) -> dict:
 
         out["label"] = "เปิดตัว (การ์ด 1)"
         opening = event_tour.ceremony_view(step.get("scene"), ctx.get("opening"),
-                                           without_screen=bool(ctx.get("without_screen")))
+                                           without_screen=bool(ctx.get("without_screen")),
+                                           hand_press=bool(ctx.get("hand_press")))
         out["opening"] = opening
         why = [opening["why_th"]] if opening["why_th"] else []
         if not why and ctx["latched"]:
@@ -1039,6 +1104,7 @@ async def snapshot() -> dict | None:
             # a step of a chained pair (the joke's set-up, its punchline) says so -- only those
             chain = {"chain": chains[(sc["n"], st["i"])]} if (sc["n"], st["i"]) in chains else {}
             steps.append({"i": st["i"], "do": st["do"] or "manual", **screen, **chain, **box,
+                          **({"cue": st["cue"]} if st.get("do") == "cue" and st.get("cue") else {}),
                           "label_th": st["label_th"] or view["label"] or "?",
                           "note_th": note_th, "line_th": view["line_th"], "show_th": view["show_th"],
                           **({"line_en": view["line_en"]} if view.get("line_en") else {}),
@@ -1056,6 +1122,8 @@ async def snapshot() -> dict | None:
                                                              **({"hardware": mark["hardware"]}
                                                                 if mark.get("hardware") else {})}})
         out.append({"n": sc["n"], "title_th": sc["title_th"], "steps": steps})
+    _mark_closing(out)
+    _mark_lights_confirms(out)
     last = STATE["last"]
     nxt = _target(scenes)
     running = _running(scenes)
@@ -1063,7 +1131,61 @@ async def snapshot() -> dict | None:
             "next": list(nxt) if nxt else None, "running": list(running) if running else None,
             # the end of the order is said, not just a button gone (review 7 Nov, B8)
             "finished": nxt is None and last is not None,
+            # the red stops so far: card 1's two-part press stops itself when one came between its halves (review 26 Nov)
+            "stops": int(STATE.get("stops") or 0),
             "live": _live_view(), "cleared_th": _cleared_th()}
+
+
+def _mark_closing(out: list[dict]) -> None:
+    """The ceremony's closing line in the snapshot (`closes`: the order's last cue step when it is one staff press --
+    ceremony_follow.closing_at's own rule): the page takes two taps for it out of its turn (review 26 Nov). Never raises."""
+    try:
+        from app import ceremony_follow
+
+        last = None
+        for sc in out:
+            for st in sc["steps"]:
+                if st.get("do") == "cue" and st.get("cue"):
+                    last = st
+        if last is not None and (ceremony_follow.lines().get(last["cue"]) or {"kind": "manual"})["kind"] == "manual":
+            last["closes"] = True
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event order: the closing line")
+
+
+def _mark_lights_confirms(out: list[dict]) -> None:
+    """The "…are off/on" lines card 2 says by itself once the switches read back (`_lights_confirm`) -- `after_lights`
+    in the snapshot, so the cards page does not tell staff they must press it. Only where the robot switches that
+    moment's lights (CEREMONY_LIGHTS set for it): elsewhere they are still the staff's. Never raises."""
+    try:
+        from app import event_tour
+
+        plan = event_tour.lights_plan()
+        said = set()
+        for cue_id, moment in LIGHTS_CUES.items():
+            confirm = _confirm_after(cue_id) if moment in plan else None
+            if confirm is not None:
+                said.add((confirm["n"], confirm["i"]))
+        for sc in out:
+            for st in sc["steps"]:
+                if (sc["n"], st["i"]) in said:
+                    st["after_lights"] = True
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event order: the lines said after the lights")
+
+
+def _opening_unpressed() -> bool:
+    """The order has an opening step (card 1) that was never pressed, skipped or run in this order: no mark at all.
+    Never raises (unknown = False: the walk's other gates stand)."""
+    try:
+        for sc in _scenes() or []:
+            for st in sc.get("steps") or []:
+                if st.get("do") == "opening" and STATE["marks"].get(_key(sc["n"], st["i"])) is None:
+                    return True
+        return False
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event order: was the opening pressed")
+        return False
 
 
 def _box_of_m(scenes: list[dict]) -> float | None:
@@ -1150,7 +1272,8 @@ def _log(n, i, do, ok: bool, error: str | None, via: str) -> None:
 
 async def _play_cue(cue_id: str, show: str | None) -> dict:
     """event_cues.play, with `show` only when the step has one -- and only when this
-    event_cues takes it (it is being added alongside; without it, the line alone)."""
+    event_cues takes it (it is being added alongside; without it, the line alone). A line that says the lobby
+    lights change switches them once it has started (`_lights_for_cue`)."""
     from app import event_cues
 
     if show:
@@ -1159,11 +1282,328 @@ async def _play_cue(cue_id: str, show: str | None) -> dict:
         except (TypeError, ValueError):
             takes_show = False
         if takes_show:
-            return await event_cues.play(cue_id, by="staff", show=show)
+            result = await event_cues.play(cue_id, by="staff", show=show)
+        else:
+            result = await event_cues.play(cue_id, by="staff")
+            result = {**result, "show": {"ok": False, "error": "unsupported",
+                                         "error_th": "เครื่องนี้ยังขึ้นภาพพร้อมบทไม่ได้"}}
+    else:
         result = await event_cues.play(cue_id, by="staff")
-        return {**result, "show": {"ok": False, "error": "unsupported",
-                                   "error_th": "เครื่องนี้ยังขึ้นภาพพร้อมบทไม่ได้"}}
-    return await event_cues.play(cue_id, by="staff")
+    if isinstance(result, dict) and result.get("ok"):
+        _lights_for_cue(cue_id)
+        _curtains_for_cue(cue_id)
+    return result
+
+
+#: Scene 8's lines that SAY the lobby lights change (owner 26 Nov ~01:30, after a stand-in Khun Miki asked her to: "อยากให้
+#: เชื่อมตอนคุย ไม่เห็นปิดเปิดไฟได้" -- she said "Turning off the lobby lights now" and nothing switched). The lights go once
+#: her line has started (pressed or played by card 2's follow: both come through `_play_cue`), never before it and
+#: never when it was refused; the moments are CEREMONY_LIGHTS' own (robot.env lobby_off / lobby_on, event_tour.lights_now).
+LIGHTS_CUES = {"s08_l06": "lobby_off", "s08_l10": "lobby_on"}
+_lights_tasks: set = set()
+#: cue -> (the order's gen, the lights' state) once its switches answered at all ("done" / "partial"): the room is as the
+#: line said even when the line itself was cut after (review 26 Nov: a red stop settled s08_l06 "failed" with the lobby
+#: dark, and "turn the lights back on" was then refused as too early -- ceremony_follow._too_early reads this too)
+LIGHTS_RAN: dict = {}
+
+
+def _lights_for_cue(cue_id: str) -> bool:
+    """The lights of a scene-8 line, in the background (her line is not held for them). True = sent."""
+    moment = LIGHTS_CUES.get(str(cue_id))
+    if not moment:
+        return False
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    task = loop.create_task(_lights_then_tick(str(cue_id), moment))
+    _lights_tasks.add(task)
+    task.add_done_callback(_lights_tasks.discard)
+    return True
+
+
+#: Scene 8's curtains (owner 26 Nov ~17:51, through the walking chat: "ในฉาก 8 ("The curtains are open.") มิกิ ก็ทำตามเลย
+#: เหมือนไฟ" -- then ~18:45, on "The curtains are open." 35 s later: "มันนานไปไหม ก็บอกม่านกำลังเปิด ... แล้วก็ปล่อยมันทำงาน
+#: หุ่นก็กลับมาคุยต่อเหมือนเดิม"): once "Opening the lobby curtains now" has started, both curtains are sent open
+#: (event_tour.curtains_now: RF through the venue's Broadlink with its own Config -- VENUE_DEVICES stays off, so the order's
+#: device step stays hidden and card 2's pointer is not held by it), and the staff's confirm tick and "The curtains are
+#: open." are TAKEN at once, unsaid: her line already says they are opening, the curtains run on their own (~20-35 s), and
+#: card 2 goes on with his next question. A curtain that sent nothing (or a fresh order meanwhile) = the tick and the line
+#: stay staff's, as rehearsed. Only where this machine can send them (`event_tour.curtains_ready`).
+#: ...and closed again (owner 30 Nov evening, after both shows of the day: "เพิ่มปิดม่านมาด้วย เพราะในบทวันนี้เขามีสั่งแต่เรา
+#: ไม่มีบทตอบ" -- Khun Miki asked her to close them ~25-30 s after "Opening ..." and she answered live that she could not):
+#: "Closing the lobby curtains now" (s08_curtain_close, after s08_l16) sends both closed the same way. No staff tick and
+#: no "...are closed" line follow it (the script has none; a tick nobody presses would hold his Story question where the
+#: script is not read past): `_confirm_after` / `_tick_after` find nothing, nothing is taken.
+CURTAIN_CUES = {"s08_l14": "open", "s08_curtain_close": "close"}
+#: cue -> (the order's gen, "sent") once both curtains went out
+CURTAINS_RAN: dict = {}
+
+
+def _curtains_ready() -> bool:
+    try:
+        from app import event_tour
+
+        return bool(event_tour.curtains_ready())
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+def _curtains_for_cue(cue_id: str) -> bool:
+    """The curtains of a scene-8 line, in the background (her line is not held for them). True = started."""
+    want = CURTAIN_CUES.get(str(cue_id))
+    if not want or not _curtains_ready():
+        return False
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    task = loop.create_task(_curtains_then_tick(str(cue_id), want))
+    _lights_tasks.add(task)
+    task.add_done_callback(_lights_tasks.discard)
+    return True
+
+
+async def _curtains_then_tick(cue_id: str, want: str) -> None:
+    """Both curtains sent: the confirm tick and the "…are open" line after her line are taken at once, unsaid (the owner's
+    18:45 word: she goes on talking). A curtain that sent nothing, or a fresh order meanwhile = both stay staff's. Never
+    raises."""
+    gen = STATE["gen"]
+    try:
+        from app import event_tour
+
+        res = await event_tour.curtains_now(want, by="scene8") or {}
+        ok = bool(res.get("ok"))
+        turnlog.record("ceremony_curtains", cue=cue_id, want=want, ok=ok, done=res.get("done"), of=res.get("of"))
+        if not ok or STATE["gen"] != gen:
+            return
+        CURTAINS_RAN[cue_id] = (gen, "sent")
+        confirm = _confirm_after(cue_id)
+        if confirm is not None:
+            taken = list(confirm.get("ticks") or []) + [(confirm["n"], confirm["i"])]
+        else:
+            at = _tick_after(cue_id)
+            taken = [at] if at is not None else []
+        for n, i in taken:
+            await mark_shown(n, i, via="curtains")
+    except Exception:                                    # noqa: BLE001 -- the curtains never end the ceremony
+        logger.exception("event order: the curtains of %s", cue_id)
+
+
+def _tick_after(cue_id: str):
+    """The staff's confirm tick that follows that line in its scene ("ดับแล้ว" / "สว่างแล้ว"): (n, i), or None."""
+    scenes = _scenes()
+    for sc in scenes or []:
+        steps = sc.get("steps") or []
+        for k, st in enumerate(steps):
+            if st.get("do") == "cue" and st.get("cue") == cue_id:
+                for later in steps[k + 1:]:
+                    if _tick(later) and not later.get("in_box"):
+                        return sc["n"], later["i"]
+                    if later.get("do") == "cue":
+                        return None                       # (the next line came first: no tick of its own)
+                return None
+    return None
+
+
+def lights_ran(cue_id: str) -> bool:
+    """That line's lights switched (some or all read back) in this order (`LIGHTS_RAN`). Never raises."""
+    got = LIGHTS_RAN.get(str(cue_id))
+    return bool(got) and got[0] == STATE.get("gen")
+
+
+def curtains_ran(cue_id: str) -> bool:
+    """That line's curtains were sent (both) in this order (`CURTAINS_RAN`) -- even when the line itself was cut after
+    (a red stop during "Opening ..." leaves s08_l14 "failed" with the curtains open: his "close the curtains" is not too
+    early then -- the independent review of 30 Nov evening, the lights' 26 Nov case again). Never raises."""
+    got = CURTAINS_RAN.get(str(cue_id))
+    return bool(got) and got[0] == STATE.get("gen")
+
+
+async def _lights_then_tick(cue_id: str, moment: str) -> None:
+    """The switches, then the confirm tick when EVERY switch read back as asked ("done") -- so the "…เรียบร้อยแล้วค่ะ" line
+    after it may follow. Anything else (a switch that did not answer, "sent" without a read-back) leaves the tick to
+    staff, as before. Never raises."""
+    gen = STATE["gen"]
+    stops = _stop_gen()
+    try:
+        from app import event_tour
+
+        res = await event_tour.lights_now(moment)
+        state = (res or {}).get("state")
+        if state in ("done", "partial"):
+            LIGHTS_RAN[cue_id] = (gen, state)
+        # "เริ่มลำดับใหม่" during the up-to-3.5 s wait: the fresh order is not ticked (it would start at scene 8)
+        at = _tick_after(cue_id) if state == "done" and STATE["gen"] == gen else None
+        # (its own event name: every "event_order" row is one press's, read by n/i/via -- review 26 Nov)
+        turnlog.record("ceremony_lights", cue=cue_id, moment=moment, state=state,
+                       done=(res or {}).get("done"), of=(res or {}).get("of"), tick=list(at) if at else None)
+        if at is not None:
+            await mark_shown(at[0], at[1], via="lights")
+        if state == "done" and STATE["gen"] == gen:
+            # every switch read back as asked: card 2 says so by itself once her line is over (`_lights_confirm`)
+            task = asyncio.get_running_loop().create_task(_lights_confirm(cue_id, gen, stops))
+            _lights_tasks.add(task)
+            task.add_done_callback(_lights_tasks.discard)
+    except Exception:                                    # noqa: BLE001 -- the lights never end the ceremony
+        logger.exception("event order: the lights of %s", cue_id)
+
+
+def _confirm_after(cue_id: str) -> dict | None:
+    """The line that says a lights line came true -- "The lobby lights are off." after "Turning off the lobby lights
+    now." -- in its scene: the first line after it, when that line is one Khun Miki never asks for (host.json `manual`;
+    with no host file: one past a confirm tick), with the confirm ticks between. {"n", "i", "cue", "show", "ticks":
+    [(n, i)]}; None = no such line (the next line is his to ask, or none). Never raises."""
+    try:
+        from app import ceremony_follow
+
+        kinds = ceremony_follow.lines()
+        for sc in _scenes() or []:
+            steps = sc.get("steps") or []
+            for k, st in enumerate(steps):
+                if st.get("do") != "cue" or st.get("cue") != cue_id:
+                    continue
+                ticks: list = []
+                for later in steps[k + 1:]:
+                    if later.get("do") == "cue":
+                        kind = (kinds.get(later.get("cue")) or {}).get("kind")
+                        if _is_live(later) or not (kind == "manual" if kinds else ticks):
+                            return None
+                        return {"n": sc["n"], "i": later["i"], "cue": later["cue"], "show": later.get("show"),
+                                "ticks": ticks}
+                    if _tick(later) and not later.get("in_box"):
+                        ticks.append((sc["n"], later["i"]))
+                return None
+        return None
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event order: the line after %s", cue_id)
+        return None
+
+
+async def _lights_already(cue_id: str) -> dict | None:
+    """Owner 26 Nov ~09:00 ("หุ่นต้องรู้ไหมว่าไฟเปิดหรือปิดอยู่ อย่างไฟเปิดอยู่ มิกิบอกให้เปิด หุ่นก็ต้องตอบประมาณว่า ไฟเปิดแล้ว"): before
+    "Turning off/on the lobby lights now" the switches of its moment are read (read-only, event_tour.lights_read, at most
+    LIGHTS_READ_CAP_S). Every one already as asked = her line that says so ("The lobby lights are off." / "…are on.")
+    plays instead and nothing is switched: `_confirm_after`'s line, plus why. Anything else -- a switch that differs,
+    one that did not answer, no lights set (the PC), no such line -- None: the line goes as before. Never raises.
+
+    What this does not do: a "turn on" heard before the lights were ever off is still too early (ceremony_follow.
+    _too_early) -- the noise test of 26 Nov heard "turn off" as "turn on", and "they are on" would answer the wrong ask."""
+    try:
+        from app import event_tour
+
+        moment = LIGHTS_CUES.get(str(cue_id))
+        confirm = _confirm_after(cue_id) if moment else None
+        if confirm is None:
+            return None
+        res = await event_tour.lights_read(moment)
+        state = (res or {}).get("state")
+        if state != "none":
+            # (its own event: a "ceremony_lights" row is one switching's -- its `state` is what the switches did)
+            turnlog.record("ceremony_lights_read", cue=cue_id, moment=moment, read=state, same=(res or {}).get("read"),
+                           of=(res or {}).get("of"), instead=confirm["cue"] if state == "already" else None)
+        if state != "already":
+            return None
+        # the lights are as asked: her live "the lights are off/on" is true now (app/ceremony_recital.py act claims)
+        event_tour.note_lights("off" if moment.endswith("_off") else "on")
+        return {**confirm, "why": "already_off" if moment.endswith("_off") else "already_on"}
+    except Exception:                                    # noqa: BLE001 -- the line goes as before
+        logger.exception("event order: reading the lights before %s", cue_id)
+        return None
+
+
+async def _lights_were_so(cue_id: str, swap: dict, gen) -> None:
+    """Her "…are off/on" line played for a lights line (`_lights_already`): the room is as both lines say -- the lights
+    line counts as run (`LIGHTS_RAN`: "turn them back on" is not too early), its confirm ticks and the line said are
+    taken, so card 2 and the staff's "กด: …" do not say it again. Not in a fresh order. Never raises."""
+    try:
+        if STATE["gen"] != gen:
+            return
+        LIGHTS_RAN[str(cue_id)] = (gen, "already")
+        for n, i in list(swap.get("ticks") or []) + [(swap["n"], swap["i"])]:
+            await mark_shown(n, i, via="lights_already")
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event order: the lights already as %s says", cue_id)
+
+
+#: After every switch read back as asked, her "…are off/on" line follows "Turning … now" by itself (card 2 on) once her
+#: line is over and Khun Miki is quiet, this long after -- the gap card 2's opener leaves before its `then` (and the
+#: first look after the read-back, as `_after_opener`'s).
+LIGHTS_CONFIRM_PAUSE_S = 0.6
+LIGHTS_CONFIRM_SETTLE_S = 0.5
+#: ...waiting at most this long (from the read-back) for her line to end and him to stop talking.
+LIGHTS_CONFIRM_WAIT_S = 15.0
+
+
+async def _lights_confirm(cue_id: str, gen, stops: tuple) -> None:
+    """The switches of a lights line all read back as asked: its "…are off/on" line (`_confirm_after`) pressed the way
+    card 2 presses a line (ceremony_follow._play, every gate of the order) -- the robot knows the room is as it says
+    (owner 26 Nov ~09:00). Nothing after a red stop, a fresh order, with card 2 off or paused, while a line or his voice
+    is still going at the end of the wait, or when that line or any later step was taken meanwhile (he moved on, or
+    staff pressed it). Before this, staff pressed it ("กด: …" on the cards page) -- they still can when this said
+    nothing. Never raises."""
+    try:
+        from app import ceremony_follow, event_cues
+
+        confirm = _confirm_after(cue_id)
+        if confirm is None:
+            return
+        from app.config import settings
+
+        if not settings.ceremony_lights_confirm_line:
+            # one sentence per press (CEREMONY_LIGHTS_CONFIRM_LINE off, owner 28 Nov): the read-back line is marked said --
+            # the order and the iPad's NEXT move on -- and never played; the room's lights are the confirmation
+            out = await mark_shown(confirm["n"], confirm["i"], via="lights_quiet")
+            turnlog.record("event_order", do="lights_confirm", ok=bool(out.get("ok")), quiet=True, cue=confirm["cue"],
+                           after=cue_id, error=None if out.get("ok") else out.get("error"))
+            return
+        if not ceremony_follow.STATE.get("on"):
+            # staff press every line (no card 2): theirs to press, as before -- nothing to wait for
+            turnlog.record("event_order", do="lights_confirm", ok=False, error="follow_off", cue=confirm["cue"],
+                           after=cue_id)
+            return
+        deadline = time.monotonic() + LIGHTS_CONFIRM_WAIT_S
+        await asyncio.sleep(LIGHTS_CONFIRM_SETTLE_S)
+        while event_cues.line_audible() or ceremony_follow._host_talking():
+            if time.monotonic() > deadline or _stop_gen() != stops or STATE["gen"] != gen:
+                break
+            await asyncio.sleep(0.25)
+        await asyncio.sleep(LIGHTS_CONFIRM_PAUSE_S)
+        why = None
+        if _stop_gen() != stops:
+            why = "stopped"
+        elif STATE["gen"] != gen:
+            why = "reset"
+        elif not ceremony_follow.STATE.get("on") or ceremony_follow.STATE.get("paused"):
+            why = "follow_off"
+        elif event_cues.line_audible() or ceremony_follow._host_talking():
+            why = "busy"
+        else:
+            scenes = _scenes() or []
+            flat = _flat(scenes)
+            here = (confirm["n"], confirm["i"])
+            later = flat[flat.index(here):] if here in flat else [here]
+            # "meanwhile" = since her lights line was pressed (rehearsal 26 Nov 22:31: the globe step pressed as a test
+            # at 21:59, before card 2 even began, counted as "he moved on" -- "The lobby lights are off/on." never came).
+            # A mark restored from disk has since 0.0: never "meanwhile".
+            began = 0.0                                  # (no `next()` here: this module's own `next` is the order's press)
+            for n, i in flat:
+                if (_find(scenes, n, i) or {}).get("cue") == cue_id:
+                    began = (STATE["marks"].get(_key(n, i)) or {}).get("since", 0.0)
+                    break
+            if any((m := STATE["marks"].get(_key(n, i)) or {}).get("state") in ("done", "running")
+                   and m.get("since", 0.0) >= began for n, i in later):
+                why = "taken"
+        if why is not None:
+            turnlog.record("event_order", do="lights_confirm", ok=False, error=why, cue=confirm["cue"], after=cue_id)
+            return
+        result = await ceremony_follow._play({"n": confirm["n"], "i": confirm["i"], "cue": confirm["cue"]}, None,
+                                             "lights_confirm")
+        ok = bool(isinstance(result, dict) and result.get("ok"))
+        turnlog.record("event_order", do="lights_confirm", ok=ok, cue=confirm["cue"], after=cue_id,
+                       error=None if ok else (result or {}).get("error"))
+    except Exception:                                    # noqa: BLE001 -- staff can still press it
+        logger.exception("event order: the line after the lights of %s", cue_id)
 
 
 async def _dispatch(step: dict, mark: dict, *, press: dict | None = None) -> dict:
@@ -1178,10 +1618,42 @@ async def _dispatch(step: dict, mark: dict, *, press: dict | None = None) -> dic
             return event_host.box_arm("ceremony_tick")
         return {"ok": True}                               # a manual step: the press is it
     do = step["do"]
+    if do == "globe":
+        from app import globe_clip
+
+        result = await globe_clip.play()
+        if isinstance(result, dict) and result.get("ok") and result.get("sound") is False:
+            # (owner 26 Nov ~20:08 "ลองกดไปเพลงจอใหญ่ก็ไม่ขึ้น": the clip played on the globe with no hall page connected --
+            # the card said "✓ ทำแล้ว". A done mark that still warns, as a line's missing picture does: markWarn)
+            mark["error_th"] = GLOBE_NO_SOUND_TH
+        return result
     if do == "follow":
         from app import ceremony_follow
 
-        return await ceremony_follow.start(by="order")    # (owner 24 Nov) on for the rest of the ceremony; done at once
+        result = await ceremony_follow.start(by="order")  # (owner 24 Nov) on for the rest of the ceremony; done at once
+        if isinstance(result, dict) and result.get("ok"):
+            # card 2's own lights (CEREMONY_LIGHTS `card2`, owner 25 Nov ~18:40 "the counter on ... for card 2"; 29 Nov: all
+            # three OFF, "ให้คนโฟกัสที่จอใหญ่เท่านั้น" -- what it does is robot.env's, not this code's): set in
+            # robot.env and never sent until the walking review (26 Nov) -- after a card 1 that stopped before the wave
+            # card 2 ran in a dark lobby. Card 2 started by itself or by hand: both come here. Background, never awaited.
+            try:
+                from app import event_tour
+
+                event_tour.lights_moment("card2")
+            except Exception:                            # noqa: BLE001 -- the lights never end anything
+                logger.exception("event order: card 2's lights")
+            # the ceremony's films (s09_l02's Story, owner 26 Nov "เล่นเอง") reach the hall page ahead of their line:
+            # robot -> screen is Wi-Fi, and nothing else tells a page the ceremony did not open (event_host.big_screen
+            # is the only other caller, and the ceremony never opens the big screen). Background, never awaited.
+            asyncio.create_task(_prepare_films())
+            # the robot's array is live, not the collar (MIC_CARD_STATUS, log review 28 Nov): pressed all the same -- a
+            # done mark that still warns (markWarn), read fresh now
+            from app import mic_card
+
+            warn = mic_card.warning_th()
+            if warn:
+                mark["error_th"] = warn
+        return result
     if do == "opening":
         # card 1 as the ceremony's first step (owner 23 Nov, app/event_tour.py): the screen's countdown sent, or (staff's
         # deliberate "without the screen") the walk out about to go -- running until the card ends (`_settle`)
@@ -1190,7 +1662,8 @@ async def _dispatch(step: dict, mark: dict, *, press: dict | None = None) -> dic
         press = press or {}
         result = await event_tour.begin_ceremony(step.get("scene"), without_screen=bool(press.get("without_screen")),
                                                  order={"gen": press.get("gen"), "key": press.get("key"), "mark": mark,
-                                                        "stops": press.get("stops")})
+                                                        "stops": press.get("stops")},
+                                                 hand_after_out=press.get("hand_after_out"))
         if result.get("ok"):
             mark.update(state="running", tour=result.get("seq"))
         return result
@@ -1228,16 +1701,26 @@ async def _dispatch(step: dict, mark: dict, *, press: dict | None = None) -> dic
         return await _open_live(step, mark)
     if do == "cue":
         mark.update(state="running", cue=step["cue"], pending=True)
+        cue_id, show, swap, gen = step["cue"], step.get("show"), None, STATE["gen"]
         try:
-            result = await _play_cue(step["cue"], step.get("show"))
+            if cue_id in LIGHTS_CUES:
+                # the lights already as asked: her "…are off/on" line instead, nothing switched (`_lights_already`)
+                swap = await _lights_already(cue_id)
+                if swap is not None:
+                    cue_id, show = swap["cue"], swap.get("show")
+                    mark.update(cue=cue_id, instead_of=step["cue"])
+            result = await _play_cue(cue_id, show)
         finally:
             mark["pending"] = False
+        if swap is not None and isinstance(result, dict) and result.get("ok"):
+            result = {**result, "instead": {"cue": cue_id, "of": step["cue"], "why": swap["why"]}}
+            await _lights_were_so(step["cue"], swap, gen)
         show = result.get("show") if isinstance(result, dict) else None
         if isinstance(show, dict) and show.get("ok") is False:
             mark["error_th"] = "ภาพไม่ขึ้น: %s" % (show.get("error_th") or show.get("error") or "")
         return result
     if do == "clip":
-        result = await event_host.play_clip(step["clip"], by="staff")
+        result = await event_host.play_clip(step["clip"], by="staff", open_screen=False)
         if isinstance(result, dict) and result.get("ok"):
             # cued is not playing (review 7 Nov, B4): running until the big screen says so
             mark.update(state="running", clip_seq=event_clips.STATE.get("seq"))
@@ -1300,7 +1783,7 @@ def _close_live(scenes: list[dict], n, i, step: dict, mark: dict, via: str) -> d
 
 
 async def _run(scenes: list[dict], n, i, *, via: str, stops: tuple | None = None, chained: bool = False,
-               without_screen: bool = False) -> dict:
+               without_screen: bool = False, hand_after_out: bool | None = None) -> dict:
     """One press. Everything up to setting the press gate is synchronous: a second
     press arriving while this one awaits anything finds the gate set.
 
@@ -1334,7 +1817,7 @@ async def _run(scenes: list[dict], n, i, *, via: str, stops: tuple | None = None
             # the order now would land in the middle of it (the opening pressed again: its own readiness says so)
             _log(n, i, step["do"], False, "opening", via)
             return _refused("opening", n, i)
-        if _line_busy(tail=not chained) and not _is_live(step) and not _is_device(step):
+        if _line_busy(tail=not chained) and not _is_live(step) and not _is_device(step) and not _is_globe(step):
             # Not the live window: opening it says nothing, and it must be open BEFORE the
             # host answers -- s4_ask_view ends "บอกฉันได้เลยค่ะ" and the host replies at once;
             # refused until her tail played out, the start of that reply went up as silence
@@ -1349,6 +1832,10 @@ async def _run(scenes: list[dict], n, i, *, via: str, stops: tuple | None = None
             # once: the script walks, then speaks; shakes hands, then greets.
             _log(n, i, step["do"], False, "moving", via)
             return _refused("moving", n, i)
+        if step["do"] == "walk" and (STATE["marks"].get(_key(n, i)) or {}).get("state") == "running":
+            # its own walk is still going (or its go_spot not answered yet: walk_pending) -- not a second one
+            _log(n, i, step["do"], False, "walking", via)
+            return _refused("walking", n, i)
         if _is_device(step):
             # A venue device does not take the order's one press gate (review 20 Nov: a hub that does not
             # answer held every other step for up to VENUE_DEVICE_TIMEOUT_S): its own guard is per step --
@@ -1369,6 +1856,11 @@ async def _run(scenes: list[dict], n, i, *, via: str, stops: tuple | None = None
     try:
         ctx = await _context()
         ctx["without_screen"] = without_screen            # the opening on purpose without the screen's countdown
+        # card 1 the gamepad's way (1 Dec ~15:20, owner via chat 17): the board's map check is not its gate
+        # (event_tour._map_why) -- the press's own choice, or the event file's when the press says none
+        if step.get("do") == "opening":
+            ctx["hand_press"] = hand_after_out is True or (
+                hand_after_out is None and _file_hand_way(step))
         view = _view(step, ctx)
         if _stop_gen() != stops:
             # the red stop came while this press read its readiness (review 7 Nov, A2): it was
@@ -1390,7 +1882,8 @@ async def _run(scenes: list[dict], n, i, *, via: str, stops: tuple | None = None
             _persist(scenes)                              # a death from here on comes back "failed"
         try:
             result = await _dispatch(step, mark, press={"gen": gen, "key": _key(n, i), "stops": stops,
-                                                        "without_screen": without_screen})
+                                                        "without_screen": without_screen,
+                                                        "hand_after_out": hand_after_out})
         except Exception:                                # noqa: BLE001 -- the phone gets an answer
             logger.exception("event order: step %s.%s", n, i)
             result = {"ok": False, "error": "error", "error_th": ERRORS_TH["error"]}
@@ -1592,20 +2085,107 @@ async def _chain_watch(scenes: list[dict], chain: dict, mark: dict, stops: tuple
             chain.update(state="missed", why_th=CHAIN_WHY_TH["error"])
 
 
-async def press(n, i, *, without_screen: bool = False) -> dict:
+async def press(n, i, *, without_screen: bool = False, hand_after_out: bool | None = None) -> dict:
     """Run step (n, i), wherever the order is: staff following the host may go back
     or jump (`last` only ever moves forward). A step that is not ready is not run.
     `without_screen`: the opening step, started on purpose without the room screen's countdown (the page's own
-    two-tap button, shown only while the screen cannot count down)."""
+    two-tap button, shown only while the screen cannot count down). `hand_after_out`: the opening step only -- True =
+    card 1 ends once out of the box and the gamepad drives on (event_tour `hand_after_out`), False = the whole
+    automatic card, None = the event file's default (owner 30 Nov: "ทั้งสอง การ์ด1 แบบเดิม และจอย", chosen at the press)."""
     scenes = _scenes()
     if scenes is None:
         return _refused("no_order")
     _restore_once(scenes)
     _expire_old(scenes)
     step = _find(scenes, n, i)
-    if without_screen and (step is None or step.get("do") != "opening"):
+    if (without_screen or hand_after_out is not None) and (step is None or step.get("do") != "opening"):
         return _refused("bad_step", n, i)
-    return await _run(scenes, n, i, via="press_no_screen" if without_screen else "press", without_screen=without_screen)
+    via = ("press_no_screen" if without_screen else "press") + ("_hand" if hand_after_out is True else "")
+    # a talk pressed ends the walk's music still playing (1 Dec ~07:55, owner via chats 86/17: "พอเดินไปจอดแล้วกดบทคุย เพลง
+    # catwalk ยังเล่นอยู่" -- the gamepad's drive music, card 1's hand_after_out music: no card left to end them)
+    if step is not None and step.get("do") in ("cue", "follow", "handoff", "globe"):
+        try:
+            from app import event_tour
+
+            event_tour.walk_music_left_off("talk_press")
+        except Exception:                                # noqa: BLE001 -- the press stands
+            logger.exception("order: the walk's music at a talk press")
+    # card 2 pressed by staff after card 1 (1 Dec ~07:35, owner: "...ขับจอยไปทักแขกก่อนแล้วพอถึงจุดที่การ์ด 2 จะกดพูด"): the
+    # opener (`card2_open`, "Allow me to introduce myself once again…") is said by THIS press when card 1 ended without
+    # starting card 2 (at Khun Miki, `end_at_counter`; or out of the box, `hand_after_out`) -- once per order round
+    # (`opener_gen`), only after the opening step is done, only on a fresh start of the follow step
+    # ...and the line the opener stands for (`card2_open.instead_of`, "Hello, Khun Miki…") pressed while the opener is due
+    # (1 Dec 07:50: staff pressed it from the card-2 lines list, not the card-2 tile, and the opener never played) = card
+    # 2's own press: the follow step + the opener, which goes on with its `then`
+    if step is not None and step.get("do") == "cue" and not without_screen and hand_after_out is None:
+        fol = _follow_for_opener_line(scenes, step)
+        if fol is not None:
+            turnlog.record("event_order", n=n, i=i, do="cue", ok=True, error=None, via="press_as_card2",
+                           cue=step.get("cue"), follow=list(fol))
+            n, i = fol
+            step = _find(scenes, n, i)
+    opener = (step is not None and step.get("do") == "follow"
+              and (STATE["marks"].get(_key(n, i)) or {}).get("state") not in ("done", "running")
+              and _opening_done_before(scenes, n, i) and STATE.get("opener_gen") != STATE.get("gen"))
+    stops = _stop_gen()
+    out = await _run(scenes, n, i, via=via, without_screen=without_screen, hand_after_out=hand_after_out)
+    if opener and out.get("ok") and _stop_gen() == stops:
+        STATE["opener_gen"] = STATE.get("gen")
+        out = {**out, "opener": await _card_two_opener()}
+    return out
+
+
+def _follow_for_opener_line(scenes: list[dict], step: dict) -> tuple | None:
+    """(n, i) of card 2's follow step when `step` is the cue the opener stands for (`card2_open.instead_of`) and the opener
+    is due: card 1 (the opening) done, card 2 (the follow after it) not started, the opener not said this round. Else None.
+    Never raises."""
+    try:
+        instead, _then = _opener_pair()
+        if not instead or step.get("cue") != instead or STATE.get("opener_gen") == STATE.get("gen"):
+            return None
+        for sc in scenes:
+            steps = sc.get("steps") or []
+            for k, st in enumerate(steps):
+                if st.get("do") != "opening":
+                    continue
+                for later in steps[k + 1:]:
+                    if later.get("do") == "follow":
+                        if (STATE["marks"].get(_key(sc["n"], later["i"])) or {}).get("state") in ("done", "running"):
+                            return None
+                        if not _opening_done_before(scenes, sc["n"], later["i"]):
+                            return None
+                        return (sc["n"], later["i"])
+        return None
+    except Exception:                                    # noqa: BLE001 -- the line as pressed
+        logger.exception("order: card 2's first line as card 2")
+        return None
+
+
+def _file_hand_way(step: dict) -> bool:
+    """The event file's `tour.hand_after_out` for an opening step (event_tour.hand_after_out). Never raises."""
+    try:
+        from app import event_host, event_tour
+
+        return event_tour.hand_after_out(event_host.scene(step.get("scene")) if step.get("scene") else None)
+    except Exception:                                    # noqa: BLE001 -- the map check stays
+        logger.exception("order: the opening's way")
+        return False
+
+
+def _opening_done_before(scenes: list[dict], n, fi) -> bool:
+    """The opening step (card 1) before step (n, fi) in its scene is marked done. Never raises."""
+    try:
+        for sc in scenes:
+            if sc.get("n") != n:
+                continue
+            for st in sc.get("steps") or []:
+                if st.get("i") is not None and st["i"] >= fi:
+                    break
+                if st.get("do") == "opening":
+                    return (STATE["marks"].get(_key(n, st["i"])) or {}).get("state") == "done"
+    except Exception:                                    # noqa: BLE001 -- no opener, the press stands
+        logger.exception("order: card 1 before card 2")
+    return False
 
 
 async def next(expect: tuple[int, int] | None = None) -> dict:  # noqa: A001 -- the phone's "ถัดไป"
@@ -1663,7 +2243,7 @@ async def skip(n, i) -> dict:
     return {"ok": True, "n": n, "i": i, "do": step["do"]}
 
 
-async def mark_shown(n, i) -> dict:
+async def mark_shown(n, i, *, via: str = "shown") -> dict:
     """CEREMONY_FOLLOW_CUES off (owner 24 Nov: she answers live): the host said this cue's line and its slide went
     up on the hall screen (app/ceremony_follow.py) -- the step is marked done the way a press would, WITHOUT playing
     anything, so the pointer moves on. A running step is refused; a taken one is left as it is."""
@@ -1685,7 +2265,7 @@ async def mark_shown(n, i) -> dict:
     STATE["cleared"] = None
     _advance(scenes, n, i)
     _persist(scenes)
-    _log(n, i, step["do"], True, None, "shown")
+    _log(n, i, step["do"], True, None, via)
     return {"ok": True, "n": n, "i": i, "do": step["do"], "shown": True}
 
 
@@ -1740,6 +2320,7 @@ async def follow_after_opening() -> dict:
         if opening == "done":
             last = await _run(scenes, n, fi, via="after_opening", stops=stops)
             if last.get("ok") and _stop_gen() == stops:
+                STATE["opener_gen"] = STATE.get("gen")
                 last = {**last, "opener": await _card_two_opener()}
             if last.get("ok") or last.get("error") not in _NOT_YET:
                 return last
@@ -1778,8 +2359,13 @@ async def _card_two_opener() -> dict:
         scene_th = ((event_script.cue(then) or {}).get("scene_th") if then else None) or None
         import asyncio
 
+        if then:
+            # held from HERE, before the clip is read off disk (review 30 Nov ~02:30: a keeper tick in that gap opened
+            # the live window, and an open window is not closed by the hold)
+            STATE["opener_hold_until"] = time.monotonic() + OPENER_HOLD_MAX_S       # (`opener_holds`)
         pcm, why = await asyncio.to_thread(event_host.recorded_pcm, {"recorded": rec})
         if pcm is None:
+            STATE["opener_hold_until"] = 0.0             # no opener: card 2 listens at once
             turnlog.record("event_order", do="card2_open", ok=False, error=why, via="after_opening")
             return {"ok": False, "error": why or "missing"}
         # its film (owner 25 Nov, "อย่าลืมโมชั่นด้วยนะ"): the signed film of the line it stands in for, retitled with its
@@ -1791,8 +2377,14 @@ async def _card_two_opener() -> dict:
             slide = ceremony_slides.opener_slide(instead, rec["text"], sub, lang=rec["lang"])
         result = await event_cues.play_line("card2_open", rec["text"], pcm, lang=rec["lang"], sub_th=sub,
                                             scene_th=scene_th, slide=slide)
+        if not result.get("ok"):
+            STATE["opener_hold_until"] = 0.0             # no opener said: card 2 listens at once
         turnlog.record("event_order", do="card2_open", ok=bool(result.get("ok")), error=result.get("error"),
                        via="after_opening")
+        if result.get("ok") and instead:
+            # her greeting is said from here on, in this order (a reset bumps `gen`): `opener_stand_in` -- a question of
+            # his for `instead_of` asked DURING the opener or before `then` was pressed is `then`, not the old greeting
+            STATE["opener_gen"] = STATE["gen"]
         if result.get("ok") and then:
             task = asyncio.get_running_loop().create_task(
                 _after_opener(then, instead, stops, len(pcm) / 2 / event_host.RECORDED_RATE))
@@ -1804,10 +2396,97 @@ async def _card_two_opener() -> dict:
         return {"ok": False, "error": "error"}
 
 
+def follow_done() -> bool:
+    """Card 2 (the order's `follow` step) is marked done in this ceremony's order -- the kept order restored after a
+    server restart (`_restore_once`: same order, not yesterday's). For `ceremony._rearm_follow`. Never raises."""
+    try:
+        scenes = _scenes()
+        if not scenes:
+            return False
+        _restore_once(scenes)
+        for sc in scenes:
+            for st in sc["steps"]:
+                if st.get("do") == "follow":
+                    return (STATE["marks"].get(_key(sc["n"], st["i"])) or {}).get("state") == "done"
+        return False
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event order: is card 2 done")
+        return False
+
+
+def _opener_pair() -> tuple[str | None, str | None]:
+    """The event file's `card2_open` = (instead_of, then), or (None, None). Never raises."""
+    try:
+        from app import event_host
+
+        path = event_host._path()
+        raw = event_host._read_json(path) if path is not None else None
+        extra = raw.get("card2_open") if isinstance(raw, dict) else None
+        if not isinstance(extra, dict):
+            return None, None
+        instead = extra.get("instead_of") if isinstance(extra.get("instead_of"), str) else None
+        then = extra.get("then") if isinstance(extra.get("then"), str) else None
+        return instead, then
+    except Exception:                                    # noqa: BLE001
+        return None, None
+
+
+def opener_stand_in(cue: str | None) -> dict | None:
+    """Card 2's opener stands in for its `instead_of` line (owner 25 Nov ~18:50, "แก้เลย"): once that line is marked
+    skipped -- the opener played and her `then` line followed it (`_after_opener`), or staff skipped it -- a question of
+    the host that picks it ("how can you help us", "introduce yourself": s02_l03's own questions, reached by card 2's
+    out-of-order / asked-again path) plays the `then` line instead. Rehearsal 25 Nov 18:22: that path played the old
+    greeting "Hello, Khun Miki, and hello, everyone. I'm Emma…" -- after the opener it would introduce her a second time.
+    The line itself, never skipped (card 2 pressed by hand, no opener), plays as before. {"n", "i", "cue", "state"} of
+    the `then` step, or None. Never raises."""
+    try:
+        instead, then = _opener_pair()
+        if not cue or not instead or not then or cue != instead or then == instead:
+            return None
+        scenes = _scenes() or []
+        at = {st.get("cue"): (sc["n"], st["i"]) for sc in scenes for st in sc["steps"] if st.get("do") == "cue"}
+        if instead not in at or then not in at:
+            return None
+        said = STATE.get("opener_gen") is not None and STATE.get("opener_gen") == STATE["gen"]
+        if not said and (STATE["marks"].get(_key(*at[instead])) or {}).get("state") != "skipped":
+            return None                                  # (the skipped mark: the opener said it before a server restart)
+        mark = STATE["marks"].get(_key(*at[then])) or {}
+        state = mark.get("state")
+        # `just`: `then` is playing or was pressed moments ago -- it IS the answer to this question (review 25 Nov: a
+        # question held behind the opener's voice would otherwise play `then` a second time right after itself)
+        just = state == "running" or (state == "done" and isinstance(mark.get("at"), (int, float))
+                                      and time.time() - mark["at"] < OPENER_THEN_JUST_S)
+        return {"n": at[then][0], "i": at[then][1], "cue": then, "state": state, "just": just}
+    except Exception:                                    # noqa: BLE001
+        logger.exception("event order: the opener's stand-in")
+        return None
+
+
+#: `opener_stand_in`: the opener's `then` line pressed this recently (s) is the answer already -- not pressed again.
+#: 60 (was 40, 26 Nov): s02_l05 itself is 13.9 s, so 40 left ~26 s after her last word for Khun Miki to say his own
+#: s02_l03 line ("Hello Emma, welcome ... how you can help us" -- still in his actor script) before it replayed 14 s of
+#: the answer she had just given; applause first is enough to pass that. A real "how can you help" asked again within
+#: ~46 s of that answer is not a question anybody needs answered twice.
+OPENER_THEN_JUST_S = 60.0
+
 #: After card 2's opener: the line after it waits for her voice to be over (and the host's), at most this long past the
 #: clip's own length, then this beat -- one breath between the two lines, as between a chain's set-up and punchline.
 OPENER_THEN_SLACK_S = 12.0
 OPENER_THEN_PAUSE_S = 0.6
+
+
+def opener_holds() -> bool:
+    """Card 2's opener and its `then` line are said as one: no live window between them (owner 30 Nov ~02:05, the
+    rehearsal at 00:40: the window opened 0.6 s before s02_l05 -- the hall's logo, a gap he could talk in). True from the
+    opener's start until its `then` is pressed, its wait gives up, or OPENER_HOLD_MAX_S past the start. Never raises."""
+    try:
+        return time.monotonic() < float(STATE.get("opener_hold_until") or 0.0)
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
+#: ...that hold at most this long from the opener's start (its clip ~11 s + OPENER_THEN_SLACK_S + the press).
+OPENER_HOLD_MAX_S = 40.0
 
 
 async def _after_opener(then: str, instead: str | None, stops: tuple, seconds: float) -> None:
@@ -1821,7 +2500,10 @@ async def _after_opener(then: str, instead: str | None, stops: tuple, seconds: f
 
         deadline = time.monotonic() + seconds + OPENER_THEN_SLACK_S
         await asyncio.sleep(0.5)
-        while event_cues.line_audible() or ceremony_follow._host_talking():
+        # ...and for her to stand still (30 Nov ~08:50, card 1 + 2 on the robot: s02_l05 was refused "moving" 3 s after
+        # the opener -- the press is refused while a walk or a gesture is under way, `_robot_moving`, and her talking
+        # arms or a walk's rest settling are that); the same deadline, then the press as before (its own gate answers)
+        while event_cues.line_audible() or ceremony_follow._host_talking() or _robot_moving():
             if time.monotonic() > deadline or _stop_gen() != stops:
                 break
             await asyncio.sleep(0.25)
@@ -1852,6 +2534,8 @@ async def _after_opener(then: str, instead: str | None, stops: tuple, seconds: f
                        error=None if ok else (result or {}).get("error"))
     except Exception:                                    # noqa: BLE001 -- staff / his question still play it
         logger.exception("event order: the line after card 2's opener")
+    finally:
+        STATE["opener_hold_until"] = 0.0                 # pressed, refused or given up: the window is card 2's again
 
 
 async def opening_hand(n, i, k) -> dict:
@@ -1936,6 +2620,14 @@ def reset_order() -> dict:
     one is open, closes with it. A press still in flight keeps its gate (reset())."""
     if _live_mark() is not None:
         _live_close("reset")
+    # the walk's music card 1's `hand_after_out` leaves on under the gamepad's drive has no card to end it (30 Nov
+    # evening): a new order is a new start, as the red stop and "เริ่มต้นใหม่" (event_tour.walk_music_left_off)
+    try:
+        from app import event_tour
+
+        event_tour.walk_music_left_off("reset")
+    except Exception:                                    # noqa: BLE001 -- the reset itself stands
+        logger.exception("order: the walk's music at the reset")
     reset()
     STATE["restored"] = True
     scenes = _scenes()

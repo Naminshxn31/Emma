@@ -102,6 +102,44 @@ def encode(frames: list[tuple[Path, float]], end: float, voices, out: Path, ffmp
     return seconds
 
 
+async def _films_ready(page, wait_s: float = 90.0) -> None:
+    """--with-clips: every film of the event file with a file fetched whole by the page (its POST 'ready'), as the hall's
+    screen has them long before scene 7."""
+    from app import event_clips
+
+    want = [c["id"] for c in event_clips.table().values() if c["has_file"]]
+    end = time.monotonic() + wait_s
+    while time.monotonic() < end and not all(event_clips.STATE["ready"].get(c) is not None for c in want):
+        await asyncio.sleep(0.2)
+    print("films fetched by the page: %s" % ", ".join("%s=%s" % (c, event_clips.STATE["ready"].get(c)) for c in want))
+
+
+async def _film(clip_id: str, seconds: float, voices: list, ffmpeg: str) -> None:
+    """--with-clips: the cue's film after its line, the way event_cues._clip starts it (event_clips.play on the hall page
+    already up, after her voice): `seconds` of it, then stopped -- this is a look at how it starts, not the film. Its
+    sound goes into the recording from the moment the page said it was playing."""
+    from app import event_clips
+
+    got = await event_clips.play(clip_id, by="preview", lead_in=True, open_screen=False)
+    if not got.get("ok"):
+        print("   film %s: not started (%s)" % (clip_id, got.get("error")))
+        return
+    end = time.monotonic() + event_clips.ACK_WAIT_S + 2
+    while time.monotonic() < end and event_clips.STATE["phase"] in (event_clips.OPENING, event_clips.ASKED):
+        await asyncio.sleep(0.02)
+    began = time.time()
+    print("   film %s: %s" % (clip_id, event_clips.STATE["phase"]))
+    if event_clips.STATE["phase"] != event_clips.PLAYING:
+        return
+    await asyncio.sleep(seconds)
+    await event_clips.stop("preview")
+    path = event_clips.table()[clip_id]["path"]
+    pcm = subprocess.run([ffmpeg, "-loglevel", "error", "-i", str(path), "-t", "%.2f" % seconds, "-vn", "-ac", "1",
+                          "-ar", str(RATE), "-f", "s16le", "-"], capture_output=True, check=False).stdout
+    if pcm:
+        voices.append((pcm, began))
+
+
 async def run(args) -> int:
     import uvicorn
     from playwright.async_api import async_playwright
@@ -164,6 +202,11 @@ async def run(args) -> int:
         face_mirror.call_started()
         face_mirror.publish_json({"type": "ready", "output_rate": RATE, "profile": "ceremony"})
         await asyncio.sleep(2.0)
+        if args.with_clips:
+            from app import event_clips
+
+            await event_clips.prepare()               # (the films fetched whole ahead, as at the ceremony's start)
+            await _films_ready(page)
 
         for scene in todo:
             frames: list[tuple[Path, float]] = []
@@ -189,6 +232,8 @@ async def run(args) -> int:
                 await pv.exchange(cue, clips[cue["id"]], hosts.get(cue["id"]), None,
                                   on_voice=lambda pcm, at, cue=cue: (voices.append((pcm, at)), marks.append((cue["id"], at))),
                                   on_caption=lambda text: page.evaluate("t => window.__pvHostCaption(t)", text))
+                if args.with_clips and cue.get("clip"):
+                    await _film(cue["clip"], args.clip_seconds, voices, ffmpeg)
                 await asyncio.sleep(args.gap)
             await asyncio.sleep(args.tail)
             end = time.time()
@@ -261,6 +306,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--quality", type=int, default=88, help="the captured JPEGs' quality")
     ap.add_argument("--keep-frames", action="store_true", help="with --no-video: keep the captured frames + frames.json")
     ap.add_argument("--stall", type=float, default=0.1, help="a gap between presented frames this long (s) is a stall")
+    ap.add_argument("--with-clips", action="store_true",
+                    help="after a cue with a film (its `clip`), start it on the page as event_cues does (data/events/clips/)")
+    ap.add_argument("--clip-seconds", type=float, default=18.0, help="with --with-clips: seconds of each film, then stopped")
     args = ap.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8")

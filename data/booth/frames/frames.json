@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "size": [
+    1080,
+    1350
+  ],
+  "about": "Souvenir photo frames for the scan booth, in the check-in kiosk's look. Source: scripts/render_booth_frames.py -- render again, never edit a PNG by hand (the sha256 pins).",
+  "font": {
+    "file": "Jost-var.woff2",
+    "sha256": "8bff06e8ce4c64a544864c61baa99e5946d0317890678af4dccbc261755d2f3a",
+    "license": "SIL Open Font License 1.1 (Jost)"
+  },
+  "frames": [
+    {
+      "id": "mount",
+      "label_en": "Night sky",
+      "label_th": "ขอบท้องฟ้ายามค่ำ",
+      "file": "mount.png",
+      "sha256": "863dbeb1c33472472ebeb9e2e335e620cf09baa7ea7a7db0ded1c5d133ec41f6",
+      "window": [
+        60,
+        60,
+        960,
+        1000
+      ],
+      "background": "#02050D",
+      "date": {
+        "x": 1020,
+        "y": 1284,
+        "anchor": "rs",
+        "size": 26,
+        "weight": 400,
+        "tracking": 0.24,
+        "color": "#CFEAFF",
+        "format": "long",
+        "case": "upper"
+      }
+    },
+    {
+      "id": "view",
+      "label_en": "Emma's view",
+      "label_th": "มุมมองของ Emma",
+      "file": "view.png",
+      "sha256": "b1978fd632f00718bf20e65e96c4bb9262a9819cef38dc0f384e9667a1855d25",
+      "window": [
+        0,
+        0,
+        1080,
+        1350
+      ],
+      "background": "#02050D",
+      "date": {
+        "x": 1000,
+        "y": 1194,
+        "anchor": "rs",
+        "size": 28,
+        "weight": 400,
+        "tracking": 0.2,
+        "color": "#CFEAFF",
+        "format": "dots"
+      }
+    },
+    {
+      "id": "medal",
+      "label_en": "Round",
+      "label_th": "วงกลม",
+      "file": "medal.png",
+      "sha256": "89f662df3aaa734492cc6acafd7b08b69f8114f9e5b0ffefd6db2f5691e0408d",
+      "window": [
+        120,
+        180,
+        840,
+        840
+      ],
+      "background": "#02050D",
+      "date": {
+        "x": 540,
+        "y": 1212,
+        "anchor": "ms",
+        "size": 28,
+        "weight": 400,
+        "tracking": 0.24,
+        "color": "#CFEAFF",
+        "format": "long",
+        "case": "upper"
+      }
+    }
+  ]
+}

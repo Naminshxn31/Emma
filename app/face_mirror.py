@@ -14,8 +14,11 @@ nothing more:
     The face itself never shows the guest's words; a screen across the room
     must not be the first to.
   * A screen cannot slow the robot: every screen has its own queue, a full
-    queue drops (counted, logged once), and publishing is a put_nowait on
-    the robot's own loop -- no await on the reply path.
+    queue drops her voice (counted, logged once) -- never a message: one
+    makes room by taking out voice not yet sent, and a queue of nothing but
+    messages closes that screen so it reconnects from a fresh snapshot --
+    and publishing is a put_nowait on the robot's own loop -- no await on
+    the reply path.
   * Nothing comes back: the socket's incoming frames are read and dropped.
 
 The call socket (/ws) is never opened by a mirror: the newest connection
@@ -24,12 +27,14 @@ there takes the robot over (session.handle_connection).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import json
 import logging
 import re
 import time
 
+from app import hall_clips, hall_music
 from app.config import settings
 
 logger = logging.getLogger("condo_voice.mirror")
@@ -78,10 +83,16 @@ class _VoiceBytes(bytes):
 
 _state: dict = {"in_call": False, "rate": None, "profile": None, "story": None,
                 "clips": None, "clip": None, "subtitle": None, "subtitle_voice_at": None, "motion": None,
+                # when the last hall screen's socket closed (monotonic): `hall_seen`
+                "hall_left_at": None,
                 # the recorded line being said (`ahead`) and the one before it, for a screen back from a blink
                 "ahead": None, "ahead_prev": None,
                 # the walk's music (`catwalk`): {"track", "duck"} while a loop should be playing in the hall
-                "catwalk": None}
+                "catwalk": None,
+                # the globe's sound (`globe_sound`, owner 26 Nov): its start (monotonic) while it should be playing
+                "globe": None,
+                # the cards page's "ขึ้นโลโก้" (`logo`, owner 26 Nov): the show at rest until a line, a slide or the debut
+                "logo": False}
 _dropped = {"count": 0, "logged": False}
 #: Who wants to know the screens were told to stop (app/ceremony_reveal: the debut's walk must not go out
 #: on a hit the room never saw): called with "red_stop", "call_ended", "left_show_mode" or "slide" --
@@ -95,18 +106,222 @@ _kinds: dict = {}
 #: a screen gets, and are not a screen of the hall -- `screens()` / `screen_kinds()` (the debut's "who is
 #: watching", app/ceremony_reveal.py) leave them out.
 _film: set = set()
+#: Screens whose queue was full of messages alone when another had to go in (`_put`): closed by `serve` at its next frame.
+_lagging: set = set()
+
+
+#: The calls whose voice is on the robot's own speaker only, with CEREMONY_VOICE_ON_ROBOT: the ceremony's (24 Nov) and
+#: the Event app's (owner 29 Nov, the Event app up and the big screen open: "ทำไมเสียง emma ออกลำโพงจอใหญ่ได้ ให้เสียง
+#: ออกจากตัวหุ่น"). The sales app's call is not one: its hall voice is as it was.
+VOICE_ON_ROBOT_PROFILES = ("ceremony", "event")
+
+
+#: The staff page's switch (owner 30 Nov ~15:40, after the first show: "เพิ่มปุ๋มสำหรับให้เสียงออกจอใหญ่ได้ไหม เพราะรอบแรกที่โชว์ไป
+#: เสียงหุ่นเบา"): None = as CEREMONY_VOICE_ON_ROBOT says; True = her voice aloud on the hall's screen, and since ~16:05 the
+#: robot's own speaker silent while that screen plays (`robot_voice_muted`: "ให้เสียงหุ่นปิดไปด้วย"); False = the robot's speaker
+#: only. In memory: a server restart is the setting again.
+_hall_voice: dict = {"on": None}
+
+
+def hall_voice() -> bool:
+    """Her voice aloud on the hall's screen in the ceremony's / the Event app's call: the staff switch, else the opposite
+    of CEREMONY_VOICE_ON_ROBOT."""
+    on = _hall_voice["on"]
+    return (not bool(settings.ceremony_voice_on_robot)) if on is None else bool(on)
+
+
+def set_hall_voice(on: bool) -> bool:
+    """The staff switch (POST /event/hall-voice). A call up: every screen is told at once (`mirror_hall_voice`, its
+    `silent` = the robot only for this call's profile -- the page's mirrorHerVoice, the gain its `ready` sets); no call:
+    the next `ready` carries it. The robot face's own speaker follows (`robot_voice_muted`). Returns hall_voice()."""
+    _hall_voice["on"] = bool(on)
+    if _state["in_call"]:
+        _put(json.dumps({"type": "mirror_hall_voice", "silent": _voice_on_robot_for(_state["profile"])}))
+    logger.info("mirror: her voice on the hall's screen %s (staff)", "ON" if on else "off")
+    _robot_voice_check("switch")
+    return hall_voice()
+
+
+#: The robot face's own speaker with the switch ON (owner 30 Nov ~16:05, after the button: "ให้เสียงหุ่นปิดไปด้วยได้ไหม
+#: เพราะตอนนี้จะกดมือเอา"): her voice is the hall's alone. The robot face page plays at -80 dB (never 0: its clock --
+#: the mouth, pictures and words -- runs on that stream) on {type: robot_voice, muted}. `send`: the call's own
+#: `_send_json` (session, at its `ready`); `muted`: what that page was last told (its call starts loud = False);
+#: `watch`: the task that re-asks while it is (to be) silent (a screen gone quiet closes nothing -- below); `until`: the
+#: call's clock of when her voice ends.
+_robot_voice: dict = {"send": None, "muted": None, "watch": None, "until": None}
+#: A hall screen is ALIVE only while its page says so: {"type": "alive", "audio": <its AudioContext state>} every
+#: 1 s on /ws/mirror (voice-preview.html startMirror). Review 30 Nov: a laptop that loses its Wi-Fi, sleeps or loses
+#: power closes no socket -- `serve` ends only when uvicorn's keepalive gives up (20 s + 20 s), and the robot sat
+#: silent with the hall playing nothing for that long. queue -> (monotonic time, its audio can sound).
+_alive: dict = {}
+ALIVE_S = 3.0          # (aa: a hall dropping every 10-20 s, 16:27-16:32 -- each silent drop costs up to this + WATCH_S)
+
+
+def _aloud_hall(now: float | None = None) -> bool:
+    """A hall screen that plays sound (its /ws/mirror said sound=1) is connected, said it is alive within ALIVE_S and
+    its audio is RUNNING (one still waiting for a tap, closed, or not made yet -- 'none', a page that has had no call
+    -- sounds nothing: the robot keeps speaking until the hall proves it plays). A page from before the heartbeat never
+    says so: the robot speaks, as it did."""
+    now = time.monotonic() if now is None else now
+    for q in list(_clients):
+        kind, seen = _kinds.get(q), _alive.get(q)
+        if (q not in _film and isinstance(kind, dict) and kind.get("sound") and seen is not None
+                and now - seen[0] <= ALIVE_S and seen[1]):
+            return True
+    return False
+
+
+def note_alive(queue, raw: object) -> None:
+    """A frame a hall page sent on its /ws/mirror (`serve`'s reader): only {"type": "alive", "audio": str} means
+    anything; every other frame is dropped as it always was."""
+    if not isinstance(raw, str) or len(raw) > 200:
+        return
+    try:
+        said = json.loads(raw)
+    except ValueError:
+        return
+    if not isinstance(said, dict) or said.get("type") != "alive":
+        return
+    audio = said.get("audio")
+    _alive[queue] = (time.monotonic(), audio == "running")
+    hall_music.page_said(queue, said)          # (what the music under the logo does there: the cards page shows it)
+    _robot_voice_check("hall_alive")
+
+
+def robot_voice_muted() -> bool:
+    """The robot's own speaker silent: the staff switch PRESSED on (not CEREMONY_VOICE_ON_ROBOT=false by itself -- review:
+    that once meant "both play"), in the ceremony's / the Event app's call, while a hall screen that plays sound aloud
+    is alive (`_aloud_hall`). None (its Wi-Fi blinked, the page was closed, only a silent one is up) = the robot speaks
+    again -- her voice is never silent everywhere for longer than ALIVE_S. The sales app's call: never."""
+    return (bool(_state["in_call"]) and _state["profile"] in VOICE_ON_ROBOT_PROFILES and _hall_voice["on"] is True
+            and _aloud_hall())
+
+
+def robot_voice_to(send, until=None) -> None:
+    """The robot face's call that just sent its `ready` (session._send_json): told at the `ready`'s own
+    `publish_json`, after the profile is known. A call starts loud on the page's side (startCall), so loud is what it
+    was told: a call that is never silenced -- the sales app's, a switch left off -- gets no message at all.
+    `until`: the call's clock of when her voice ends (session._play_until, monotonic) -- the switch-over waits for it."""
+    _robot_voice.update(send=send, muted=False, until=until)
+
+
+def robot_voice_release(send) -> None:
+    """A call's end (session, synchronously, before any await): forgets the sink only if it is THAT call's -- a late
+    end of the previous call must not take a new call's (review 30 Nov: `call_ended` runs after awaits)."""
+    if _robot_voice["send"] is not None and _robot_voice["send"] == send:
+        _robot_voice.update(send=None, muted=None, until=None)
+
+
+def robot_silent() -> bool:
+    """The robot face was told to be silent and is (the staff page's lamp) -- not merely that it should be."""
+    return _robot_voice["muted"] is True
+
+
+def _robot_speaking() -> bool:
+    """Her voice still sounds on the robot by its call's clock (`until`). Unknown = not speaking."""
+    until = _robot_voice.get("until")
+    try:
+        return until is not None and float(until() or 0.0) > time.monotonic()
+    except Exception:                          # noqa: BLE001 -- a clock that cannot be read is no reason to wait
+        return False
+
+
+#: How often the watcher asks again: the switch-over after her pause, a hall whose heartbeat stopped.
+WATCH_S = 0.5
+
+
+def _robot_voice_check(why: str) -> None:
+    """Tell the robot face page when `robot_voice_muted()` changes -- and every hall page in the same breath, so that
+    exactly ONE speaker is loud (review 30 Nov, round 2: a hall that came back mid-answer played the part sent after
+    it joined while the robot still played the part it held -- two sentences at once). Silencing the robot waits for
+    her pause (`_robot_speaking`): until then the robot speaks and the hall stays silent; giving it back is at once.
+    Never raises, never awaits (tasks on the loop)."""
+    send = _robot_voice["send"]
+    if send is None:
+        return
+    muted = robot_voice_muted()
+    if muted == _robot_voice["muted"]:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return                                 # no loop (a sync test): nothing could be sent, nothing recorded as told
+    if muted and _robot_speaking():
+        _robot_voice_watch_on(loop)            # her pause: the watcher asks again
+        return
+    _robot_voice["muted"] = muted
+    loop.create_task(send({"type": "robot_voice", "muted": muted}))
+    if _state["in_call"] and _clients:
+        _put(json.dumps({"type": "mirror_hall_voice", "silent": _voice_on_robot_for(_state["profile"])}))
+    if muted:
+        _robot_voice_watch_on(loop)
+    logger.info("mirror: the robot's own speaker %s (%s)", "SILENT -- the hall plays her" if muted else "on", why)
+    from app import turnlog
+
+    turnlog.record("robot_voice", muted=muted, why=why)
+
+
+def _robot_voice_watch_on(loop) -> None:
+    watch = _robot_voice.get("watch")
+    if watch is None or watch.done():
+        _robot_voice["watch"] = loop.create_task(_robot_voice_watch())
+
+
+async def _robot_voice_watch() -> None:
+    """While the robot is silent, or should be after her pause: a hall whose heartbeat stopped (`_alive`) frees it
+    within ALIVE_S + WATCH_S -- nothing else would ask, a dead socket closing ~40 s later -- and the switch-over
+    happens in her pause."""
+    while _robot_voice["send"] is not None and (_robot_voice["muted"] is True or robot_voice_muted()):
+        await asyncio.sleep(WATCH_S)
+        _robot_voice_check("watch")
+
+
+def _voice_on_robot_for(profile: object) -> bool:
+    """The hall plays her silent. With the switch PRESSED on and a robot face that can be silenced (its call's sink):
+    exactly while the robot is NOT silent -- one loud speaker. Otherwise as before: robot only = not hall_voice()."""
+    if profile not in VOICE_ON_ROBOT_PROFILES:
+        return False
+    if _hall_voice["on"] is True and _robot_voice["send"] is not None:
+        return _robot_voice["muted"] is not True
+    return not hall_voice()
 
 
 def voice_on_robot() -> bool:
-    """Her voice is on the robot's own speaker only: CEREMONY_VOICE_ON_ROBOT, in the ceremony's call. The room
-    screen then plays it at its silent gain (voice-preview.html mirrorHerVoice) and nothing of it is replayed
-    late in the hall (room_screens.echo_tail_s)."""
-    return bool(settings.ceremony_voice_on_robot) and _state["in_call"] and _state["profile"] == "ceremony"
+    """Her voice is on the robot's own speaker only: CEREMONY_VOICE_ON_ROBOT, in the ceremony's or the Event app's
+    call. The room screen then plays it at its silent gain (voice-preview.html mirrorHerVoice) and nothing of it is
+    replayed late in the hall (room_screens.echo_tail_s)."""
+    return _state["in_call"] and _voice_on_robot_for(_state["profile"])
 
 
 def watching() -> bool:
     """Any screen connected -- the session's hook costs nothing without one."""
     return bool(_clients)
+
+
+def hall_up() -> bool:
+    """A screen OF THE HALL is connected -- not the robot's own chest frame (app/face_film.py), which gets the stream
+    but is no hall page (review 27 Nov evening: a film pressed with only the chest frame up was "playing" to nobody)."""
+    return screens() > 0
+
+
+def hall_seen(within_s: float) -> bool:
+    """A hall screen is connected, or one left no longer than `within_s` ago -- a page reloading or back from a Wi-Fi
+    blink is gone for the seconds of its own retry (app/event_clips.py HALL_BACK_S)."""
+    if hall_up():
+        return True
+    left = _state.get("hall_left_at")
+    return left is not None and time.monotonic() - left <= within_s
+
+
+def _pace_of(value: object) -> float | None:
+    """`ready`'s voice_pace (app/voice_pace.py) as the room screens may see it: a finite number in its range, or
+    None -- nothing else of a field rides through."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    from app import voice_pace
+
+    v = float(value)
+    return v if voice_pace.PACE_MIN <= v <= voice_pace.PACE_MAX and v != 1.0 else None
 
 
 def view(payload: object) -> dict | None:
@@ -125,8 +340,11 @@ def view(payload: object) -> dict | None:
             out["output_rate"] = payload["output_rate"]
         if isinstance(payload.get("profile"), str):
             out["profile"] = payload["profile"]
-        if out.get("profile") == "ceremony" and settings.ceremony_voice_on_robot:
-            out["voice_on_robot"] = True           # (the show mode's page plays her silent: the robot speaks)
+        if _voice_on_robot_for(out.get("profile")):
+            out["voice_on_robot"] = True           # (the hall's page plays her silent: the robot speaks)
+        pace = _pace_of(payload.get("voice_pace"))
+        if pace is not None:
+            out["voice_pace"] = pace               # (VOICE_PACE: a number only -- the TV's story engine scales its rates)
         return out
     if kind == "tool_result":
         result = payload.get("result")
@@ -189,10 +407,39 @@ def _put(item) -> None:
         try:
             queue.put_nowait(item)
         except asyncio.QueueFull:
+            # Her voice may be dropped on a screen that is behind; the server's own words may not (review 27 Nov: a full
+            # queue dropped the film's stop, its cue, a subtitle's end, the walk's music off). A message makes room by
+            # taking out voice that screen has not been sent yet. (A recorded line's header is its voice: it goes with it.)
+            said = not isinstance(item, (bytes, _VoiceText))
+            if said and _make_room(queue):
+                queue.put_nowait(item)
+                continue
             _dropped["count"] += 1
             if not _dropped["logged"]:
                 _dropped["logged"] = True
                 logger.warning("mirror: a room screen is not keeping up -- frames dropped (logged once)")
+            if said:
+                # nothing but messages queued and still full: that screen is gone in all but name -- its socket is
+                # closed (`serve`), and the page's own reconnect starts it again from a fresh snapshot
+                _lagging.add(queue)
+
+
+def _make_room(queue: asyncio.Queue) -> bool:
+    """One place in a full screen's queue: its oldest chunk of her live voice out -- else a recorded line's voice, all of
+    what is queued of it (half a line would be counted as the line's by the page: the cut's own road, `_purge_voice`)."""
+    q = getattr(queue, "_queue", None)
+    if q is None:
+        return False
+    for i, x in enumerate(q):
+        if isinstance(x, bytes) and not isinstance(x, _VoiceBytes):
+            del q[i]
+            return True
+    keep = [x for x in q if not isinstance(x, (_VoiceText, _VoiceBytes))]
+    if len(keep) == len(q):
+        return False
+    q.clear()
+    q.extend(keep)
+    return True
 
 
 def _purge_voice() -> None:
@@ -219,6 +466,7 @@ def publish_json(payload: object) -> None:
     if out["type"] == "ready":
         _state["rate"] = out.get("output_rate") or _state["rate"]
         _state["profile"] = out.get("profile") or _state["profile"]
+        _state["pace"] = out.get("voice_pace")   # (VOICE_PACE: a screen that joins later gets it too; none = 1.0)
         if out.get("profile") and out["profile"] != "ceremony":
             _stopped("left_show_mode")         # (the page leaves show mode on it: the debut goes with it)
     elif out["type"] == "speech_started":
@@ -228,11 +476,17 @@ def publish_json(payload: object) -> None:
         _state["story"] = out if out["result"].get("screen") in ("story", "slide") else None
     if _clients:
         _put(json.dumps(out, ensure_ascii=False))
+    if out["type"] == "ready":
+        # (the profile is known now: robot_voice_to set the sink. After the ready went out -- its voice_on_robot is the
+        # state before this check, and the screens' mirror_hall_voice must come behind it)
+        _robot_voice_check("ready")
 
 
 def publish_audio(chunk: bytes) -> None:
     """Her voice, as the face receives it (PCM16 mono at the ready's rate):
     the mirror plays it muted, so its captions and stories keep her time."""
+    if chunk:
+        hall_music.off("voice")                # (the music under the logo stops the moment Emma starts -- owner 30 Nov)
     if chunk and _state["subtitle"] is not None and _state["subtitle_voice_at"] is None:
         _state["subtitle_voice_at"] = time.monotonic()        # her voice of this line began
     if chunk and _ahead_took(bytes(chunk)):
@@ -357,10 +611,46 @@ def _voice_items(a: dict, start: int) -> list:
     if start >= len(pcm):
         return []
     size = max(2, int(_rate() * AHEAD_PIECE_S) * 2)
+    now = time.monotonic()
+    # `mono_ms` (this server's monotonic clock as the header is built) and `pos_ms` (how far the robot's own voice of
+    # the line is by then): a hall that plays her voice SILENT (CEREMONY_VOICE_ON_ROBOT) keeps the robot's time with
+    # them instead of its own -- the owner 29 Nov ~00:45: "บางที่เหมือนเสียงกับโมชั่นไม่ตรงกัน บทพูดไปแล้วแต่โมชั่นยังไม่มาเลย"
+    # (voice-preview.html mirrorVoiceAt). Monotonic, not the wall clock: the robot's clock and the laptop's are
+    # never compared, only how much later than its quickest this header reached the screen.
     items: list = [_VoiceText(json.dumps({"type": "mirror_voice", "id": a["id"], "tok": a.get("tok"),
-                                          "from": start, "bytes": len(pcm) - start}))]
+                                          "from": start, "bytes": len(pcm) - start,
+                                          "mono_ms": int(now * 1000),
+                                          "pos_ms": int(max(0.0, now - a["at"]) * 1000) if a.get("at") is not None else 0}))]
     items.extend(_VoiceBytes(pcm[i:i + size]) for i in range(start, len(pcm), size))
     return items
+
+
+#: voice_lag's numbers are believed up to this (ms): a screen a minute behind is not watching this line.
+VOICE_LAG_MAX_MS = 60000
+
+
+def voice_lag(doc) -> bool:
+    """What a hall page says about one recorded line (POST /mirror-voice-lag, voice-preview.html mirrorVoiceAt): how
+    much later than its quickest the line's voice reached it (`behind_ms`), how much of the line before was still
+    queued there (`queued_ms`), what it skipped to keep the robot's time (`skip_ms`, a SILENT hall only) and whether
+    it plays her voice silent. Numbers and the line's id only -- the turnlog row the owner's "the motion comes late"
+    (29 Nov) is measured by. Anything else is dropped."""
+    if not isinstance(doc, dict):
+        return False
+    line = doc.get("id")
+    if not isinstance(line, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", line):
+        return False
+    row: dict = {"line": line}
+    for key in ("behind_ms", "queued_ms", "skip_ms"):
+        v = doc.get(key)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not 0 <= v <= VOICE_LAG_MAX_MS:
+            return False
+        row[key] = int(v)
+    row["silent"] = doc.get("silent") is True
+    from app import turnlog
+
+    turnlog.record("hall_voice_lag", **row)
+    return True
 
 
 # ---- a clip on the screen (app/event_clips.py) --------------------------------------
@@ -368,15 +658,37 @@ def _voice_items(a: dict, start: int) -> list:
 # event file's ids and pinned hashes. Kept for a screen that connects after them -- the
 # window takes seconds to open, and a cue sent into that gap would be no clip at all.
 
+#: The hall laptop's own address of a film (app/hall_films.py): its agent, /hall-film/<the film's hash>, nothing else.
+_LOCAL_FILM = re.compile(r"https?://[A-Za-z0-9.-]+(?::\d{1,5})?/hall-film/[0-9a-f]{64}")
+
+
 def clip_prepare(rows: list[dict]) -> None:
-    _state["clips"] = [{"id": str(r["id"]), "url": str(r["url"])} for r in rows]
+    """`local` (owner 27 Nov "เก็บวิดีโอไว้ในโน้ตบุ๊กจอใหญ่"): the hall laptop's own copy of that film, tried first by the
+    page -- only that machine is served it, any other page fetches `url` from the robot as before. `hold`: the laptop is
+    fetching it -- the page waits for it (its own limit) instead of downloading the same bytes over the Wi-Fi."""
+    out = []
+    for r in rows:
+        one = {"id": str(r["id"]), "url": str(r["url"])}
+        local = r.get("local")
+        if isinstance(local, str) and _LOCAL_FILM.fullmatch(local):
+            one["local"] = local
+        elif r.get("hold") is True:
+            one["hold"] = True
+        out.append(one)
+    _state["clips"] = out
     if _clients:
         _put(json.dumps({"type": "mirror_clips", "clips": _state["clips"]}))
+
+
+def clip_list() -> list[dict] | None:
+    """The films' list the screens were last told (None = none yet)."""
+    return _state["clips"]
 
 
 def clip_play(cue: dict) -> None:
     """Replayed to a screen joining only until the next cue or stop: a browser that
     restarted mid-film starts it again, which beats a dark TV with a silent robot."""
+    hall_music.off("clip")                     # (the event's film has the hall's speakers)
     _state["clip"] = {"type": "mirror_clip_play", "seq": int(cue["seq"]),
                       "id": str(cue["id"]), "url": str(cue["url"])}
     if _clients:
@@ -387,6 +699,14 @@ def clip_stop() -> None:
     _state["clip"] = None
     if _clients:
         _put(json.dumps({"type": "mirror_clip_stop"}))
+
+
+def clip_done(seq: int) -> None:
+    """The film of cue `seq` played to its end: no longer told to a screen that joins (it would play it all again).
+    Nothing is sent -- the screens that played it have let it go themselves. A later cue held is left as it is."""
+    held = _state["clip"]
+    if held is not None and held.get("seq") == seq:
+        _state["clip"] = None
 
 
 # ---- the ceremony's subtitle (app/event_cues.py) -------------------------------------
@@ -416,6 +736,8 @@ def subtitle(cue: dict) -> None:
     if isinstance(cue.get("slide"), dict) and isinstance(cue["slide"].get("template"), str):
         out["slide"] = cue["slide"]
         _stopped("slide")                      # (a slide coming up takes the debut's place on the screen)
+    _state["logo"] = False                     # (a line of the script takes the stage back from the staff's logo)
+    hall_music.off("line")                     # (and the music under the logo: a line of hers is Emma starting)
     _state["subtitle"] = out
     _state["motion"] = None                    # a line of the script: its own slide (or none) from here
     _state["subtitle_voice_at"] = None
@@ -433,8 +755,24 @@ def motion(slide: dict | None, cue: str | None) -> None:
         out.update(id=cue[:64], slide=slide)
         _stopped("slide")                      # (a slide coming up takes the debut's place: as subtitle())
     _state["motion"] = out if "slide" in out else None
+    if "slide" in out:
+        _state["logo"] = False                 # (a slide takes the stage back from the staff's logo)
     if _clients:
         _put(json.dumps(out, ensure_ascii=False))
+
+
+def logo() -> None:
+    """The cards page's "ขึ้นโลโก้" (owner 26 Nov ~18:45 "เปิดโลโก้", then ~19:30 "พอกดขึ้นโลโก้ไม่มี"): the hall's show AT REST --
+    the film's logo held on the opening clip's last frame (voice-preview.html mirrorShowRest) -- over whatever is up. With
+    the ceremony's call on, the stage at rest before the debut is the dark opening (reveal.json `dark`), so taking a
+    slide down (`motion(None, None)`, the first try) left the LED black. The page keeps it until the call's next line,
+    a slide or the debut takes the stage back; a screen that joins meanwhile is told again (`_join`). Server-built,
+    no words."""
+    _state["motion"] = None
+    _state["story"] = None                     # (a story left up hid the logo -- 1 Dec; a screen that joins: not again)
+    _state["logo"] = True
+    if _clients:
+        _put(json.dumps({"type": "mirror_logo"}))
 
 
 def motion_now() -> dict | None:
@@ -485,8 +823,9 @@ def subtitle_cut() -> None:
 
 def live_subtitle_ok() -> bool:
     """A hall screen is connected in the ceremony's call and no cue's line is up (a line of the script has
-    its own subtitle): the only time her live words are translated at all."""
-    return bool(_clients) and _state["in_call"] and _state["profile"] == "ceremony" and _state["subtitle"] is None
+    its own subtitle): the only time her live words are translated at all. (The robot's own chest frame is no hall
+    screen: `hall_up`.)"""
+    return hall_up() and _state["in_call"] and _state["profile"] == "ceremony" and _state["subtitle"] is None
 
 
 def _live_id(turn) -> str:
@@ -531,11 +870,18 @@ def on_stop(fn) -> None:
 
 def _stopped(why: str) -> None:
     _state["reveal_until"] = None
+    if why in ("red_stop", "slide"):
+        hall_music.off(why)                    # (the music under the logo -- app/hall_music.py)
     if why in _CATWALK_STOPS:
         _state["catwalk_hit_at"] = None               # (a stop: no pictures lingering for a screen that comes back)
     if why in _CATWALK_STOPS and _state["catwalk"] is not None:
         _state["catwalk"] = None
-        _put(json.dumps({"type": "catwalk", "op": "off"}))
+        _put(json.dumps(_keep_globe({"type": "catwalk", "op": "off"}) if why != "red_stop" else {"type": "catwalk", "op": "off"}))
+    # the globe's sound: the red stop only (owner 28 Nov: card 4 plays it from Emma Event too -- a call over or a call of
+    # another app took it mid-clip, the clip playing on); the hall page holds the same rule (catwalk-music.js stop(.., globeToo))
+    if why == "red_stop" and _state.get("globe") is not None:
+        _state["globe"] = None
+        _put(json.dumps({"type": "catwalk", "op": "globe_off"}))
     for fn in list(_stop_hooks):
         try:
             fn(why)
@@ -591,8 +937,11 @@ def reveal(spec: dict) -> None:
         _state["catwalk"] = None
         if _clients:
             _put(json.dumps({"type": "catwalk", "op": "off"}))
-    _state.update(subtitle=None, motion=None, subtitle_voice_at=None, catwalk_hit_at=None)
+    # (story: a story left up by an off-script answer hid the debut on the hall -- 1 Dec; the page takes it down on this
+    # message, and a screen that joins during or after the debut must not be handed it again)
+    _state.update(subtitle=None, motion=None, subtitle_voice_at=None, catwalk_hit_at=None, logo=False, story=None)
     _state["reveal_sent"] = True
+    hall_music.off("debut")                    # (the debut has the hall's speakers)
     video = spec.get("video")
     if isinstance(video, dict) and isinstance(video.get("src"), str) and _ASSET.fullmatch(video["src"]):
         out["video"] = {"src": video["src"], "at_s": round(float(video["at_s"]), 3),
@@ -629,6 +978,7 @@ def catwalk(op: str, track: str = "walk") -> bool:
         if not show_mode():
             return False
         now = _state["catwalk"] = {"track": track if track in _CATWALK_TRACKS else "walk", "duck": False}
+        hall_music.off("walk")                       # (the hall's speakers are the walk's)
         out = {"type": "catwalk", "op": "walk", **now}
     else:
         if op in ("duck", "unduck"):
@@ -641,9 +991,67 @@ def catwalk(op: str, track: str = "walk") -> bool:
             # (a screen that blinks during the handshake keeps the pictures the hit lets linger -- review 25 Nov)
             _state["catwalk_hit_at"] = time.monotonic() if op == "hit" else None
         out = {"type": "catwalk", "op": op}
+        if op == "off":
+            _keep_globe(out)                             # (a walk's end after card 4: the walk's music, not the globe's)
     if _clients:
         _put(json.dumps(out))
     return True
+
+
+#: The globe's sound (owner 26 Nov ~13:20, the end of the ceremony at the LED globe: staff press when Khun Miki's hand is on
+#: it; the clip plays on the globe from its own laptop -- app/globe_clip.py -- and has no sound track; the sound is the hall's).
+#: Once, never a loop; her voice silences it like the walk's music; `globe_off` and the red stop end it. A screen that joins
+#: meanwhile does not start it half way.
+#: Owner 28 Nov ("เวลากดการ์ด 4 กับเล่นคลิปลูกโลก อยากให้มีเสียง ... ให้เริ่มตรงนี้เลย", chose the hall's speakers): card 4 plays it
+#: from Emma Event too, NOT only in the ceremony's show mode (the rehearsal's press from Emma Event had no sound: sound=false),
+#: and the call over / the show mode left no longer end it (the clip on the globe plays on whatever the calls do); `from_s` =
+#: where the globe's picture starts (the laptop's agent v9: 0:08), the sound from the same second.
+GLOBE_OPS = ("play", "stop")
+#: The globe's sound is taken to be on this long after its play (the clip is 84 s): a screen that joins then is not told
+#: `off` for it (`_catwalk_join`).
+GLOBE_SOUND_S = 90.0
+
+
+def _keep_globe(off: dict) -> dict:
+    """An `off` (the walk's music) said while the globe's sound should be on: marked `keep_globe`, so the hall page ends the
+    walk's music only (catwalk-music.js) -- its `off` used to end the globe's too, and since 28 Nov a walk's end, a call over
+    or a screen's rejoin can come mid-clip (card 4 from Emma Event)."""
+    at = _state.get("globe")
+    if at is not None and time.monotonic() - at < GLOBE_SOUND_S:
+        off["keep_globe"] = True
+    return off
+
+
+def globe_sound(op: str, from_s: float = 0.0) -> bool:
+    """`play` / `stop` the globe's sound on the hall's screen(s), `play` from `from_s` seconds into it. False = nothing was
+    sent: the switch (CATWALK_MUSIC) off, no `catwalk_globe` file, or no screen connected. Never raises."""
+    try:
+        if not settings.catwalk_music or op not in GLOBE_OPS:
+            return False
+        if op == "play":
+            from app import catwalk_music
+
+            if "globe" not in catwalk_music.addresses():
+                return False
+            _state["globe"] = time.monotonic()
+            hall_music.off("globe")                      # (the hall's speakers are the globe's)
+            out = {"type": "catwalk", "op": "globe"}
+            try:
+                at = float(from_s or 0.0)
+            except (TypeError, ValueError):
+                at = 0.0
+            if 0.0 < at <= 60.0:
+                out["from_s"] = round(at, 2)
+        else:
+            _state["globe"] = None
+            out = {"type": "catwalk", "op": "globe_off"}
+        if not hall_up():                                # (the robot's chest frame alone is no hall to play it in)
+            return False
+        _put(json.dumps(out))
+        return True
+    except Exception:                                    # noqa: BLE001 -- the clip plays without its sound
+        logger.exception("mirror: the globe's sound")
+        return False
 
 
 def _catwalk_join() -> list[str]:
@@ -658,6 +1066,8 @@ def _catwalk_join() -> list[str]:
         return []
     now = _state["catwalk"] if show_mode() else None
     out = {"type": "catwalk", "op": "walk", "back": True, **now} if now else {"type": "catwalk", "op": "off"}
+    if not now:
+        _keep_globe(out)                                 # (a hall screen back from a blink keeps the globe's sound -- 28 Nov)
     hit_at = _state.get("catwalk_hit_at")
     if not now and show_mode() and hit_at is not None and time.monotonic() - hit_at < CATWALK_LINGER_S:
         out["linger"] = True
@@ -668,7 +1078,7 @@ def call_started() -> None:
     # (no line of the call before: a call replaced mid-reading never says call_ended)
     _drop_live_voice()
     _purge_voice()
-    _state.update(in_call=True, story=None, subtitle=None, motion=None, ahead=None, ahead_prev=None)
+    _state.update(in_call=True, story=None, subtitle=None, motion=None, ahead=None, ahead_prev=None, logo=False)
     if _clients:
         _put(json.dumps({"type": "mirror_start"}))
 
@@ -677,6 +1087,9 @@ def call_ended() -> None:
     _stopped("call_ended")
     _purge_voice()
     _state.update(in_call=False, story=None, subtitle=None, motion=None, ahead=None, ahead_prev=None)
+    # (no call: not silent. The sink is the session's to forget -- robot_voice_release, before any await of its end; a
+    # late end of the call before must not take a new call's. Told loud here = a dead socket, or a new call: safe.)
+    _robot_voice_check("call_ended")
     if _clients:
         _put(json.dumps({"type": "mirror_end"}))
 
@@ -705,7 +1118,10 @@ def _join(now: float, resume: tuple[str, int, int] | None) -> tuple[list[str], l
     """`snapshot`'s messages, and her voice of the recorded line being said for the screen to queue right
     behind them: from where the robot is in it (its subtitle's `late`) -- or, for a screen back from a blink
     that still plays it (`resume`), from where its own copy of it ends, its subtitle not sent again."""
-    hello: dict = {"type": "mirror_hello", "in_call": _state["in_call"]}
+    # (`mono_ms`: the first stamp of this socket -- what a later line's `mirror_voice` is compared with, mirrorVoiceAt)
+    hello: dict = {"type": "mirror_hello", "in_call": _state["in_call"], "mono_ms": int(time.monotonic() * 1000)}
+    if settings.hall_screen_left_pct > 0:
+        hello["left"] = round(float(settings.hall_screen_left_pct), 1)   # (HALL_SCREEN_LEFT_PCT: the box in front)
     voice: list = []
     a = _state["ahead"]
     resumed = None
@@ -728,10 +1144,14 @@ def _join(now: float, resume: tuple[str, int, int] | None) -> tuple[list[str], l
             ready["output_rate"] = _state["rate"]
         if _state["profile"]:
             ready["profile"] = _state["profile"]
-        if _state["profile"] == "ceremony" and settings.ceremony_voice_on_robot:
+        if _voice_on_robot_for(_state["profile"]):
             ready["voice_on_robot"] = True
+        if _state.get("pace"):
+            ready["voice_pace"] = _state["pace"]
         out.append(json.dumps({"type": "mirror_start"}))
         out.append(json.dumps(ready))
+        if _state["logo"]:
+            out.append(json.dumps({"type": "mirror_logo"}))     # (after `ready`: its show mode ends a rest)
         if _state["story"]:
             out.append(json.dumps(_state["story"], ensure_ascii=False))
         held = _state["subtitle"]
@@ -771,6 +1191,8 @@ def _join(now: float, resume: tuple[str, int, int] | None) -> tuple[list[str], l
     if until is None and _state.get("reveal_sent"):
         out.append(json.dumps({"type": "ceremony_reveal_stop"}))
     out += _catwalk_join()
+    out += hall_music.join()
+    out += hall_clips.join()                   # (the big screen's clip at rest -- app/hall_clips.py, 1 Dec)
     return out, voice
 
 
@@ -790,6 +1212,8 @@ async def serve(ws, kind: dict | None = None, *, film: bool = False) -> None:
         _film.add(queue)
     if kind is not None:
         _kinds[queue] = kind
+    if not film:
+        _robot_voice_check("hall_joined")      # (alive only from its first heartbeat: `note_alive` silences the robot)
     for item in voice:                         # her voice of the line being said, right behind the snapshot
         try:
             queue.put_nowait(item)
@@ -801,6 +1225,8 @@ async def serve(ws, kind: dict | None = None, *, film: bool = False) -> None:
             message = await ws.receive()
             if message.get("type") == "websocket.disconnect":
                 return
+            if not film and message.get("text"):
+                note_alive(queue, message.get("text"))     # (its heartbeat: the robot's own speaker follows)
 
     reader = None
     try:
@@ -814,6 +1240,8 @@ async def serve(ws, kind: dict | None = None, *, film: bool = False) -> None:
                 getter.cancel()
                 break
             item = getter.result()
+            if queue in _lagging:
+                break                          # a message could not be queued for it (`_put`): it reconnects afresh
             if isinstance(item, bytes):
                 await ws.send_bytes(item)
             else:
@@ -821,11 +1249,21 @@ async def serve(ws, kind: dict | None = None, *, film: bool = False) -> None:
     except Exception:
         pass                                   # the screen went: nothing to report
     finally:
+        if queue in _clients and queue not in _film:
+            _state["hall_left_at"] = time.monotonic()     # (a hall page reloading is back in seconds: `hall_seen`)
         _clients.discard(queue)
         _kinds.pop(queue, None)
         _film.discard(queue)
+        _alive.pop(queue, None)
+        hall_music.forget(queue)
+        _robot_voice_check("hall_left")        # (no aloud hall screen left: the robot speaks at once)
+        lagged = queue in _lagging
+        _lagging.discard(queue)
         if reader is not None:
             reader.cancel()
+        if lagged:
+            with contextlib.suppress(Exception):
+                await ws.close(code=1013)      # "try again later": the page's own reconnect, from a fresh snapshot
 
 
 def reset() -> None:
@@ -833,6 +1271,13 @@ def reset() -> None:
     _clients.clear()
     _kinds.clear()
     _film.clear()
+    _lagging.clear()
     _state.update(in_call=False, rate=None, profile=None, story=None, clips=None, clip=None, subtitle=None,
-                  reveal_until=None, reveal_sent=False, motion=None, ahead=None, ahead_prev=None, catwalk=None)
+                  reveal_until=None, reveal_sent=False, motion=None, ahead=None, ahead_prev=None, catwalk=None,
+                  logo=False, hall_left_at=None, globe=None, catwalk_hit_at=None)
+    _state.pop("pace", None)
     _dropped.update(count=0, logged=False)
+    _robot_voice.update(send=None, muted=None, watch=None, until=None)
+    _alive.clear()
+    hall_music.reset()
+    hall_clips.reset()

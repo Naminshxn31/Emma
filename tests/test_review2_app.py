@@ -222,12 +222,53 @@ def test_the_draft_counts_as_watched_only_from_the_playbacks_on_done():
 
 def test_head_known_is_false_from_the_start_of_a_head_sequence_until_its_on_done():
     body = code_only(read(BODY))
-    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech)")
-    reset = play.index("if (head) headKnown = false;")
+    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech, boolean armOut)")
+    reset = play.index("if (movesHead) headKnown = false;")
     call = play.index("arm.playFrames(poseFrames,")
     known = play.index("if (head) headKnown = true;")
-    assert play.index("if (head && !headKnown) sequence.add(BodyGestures.headPrefix());") < reset < call < known
+    assert play.index("BodyGestures.Frame prefix = head ? headPrefixNow() : null;") < reset < call < known
+    assert play.index("if (prefix != null) sequence.add(prefix);") < reset
     assert body.count("headKnown = true;") == 1
+    # a recorded pose on ch7/ch8 moves the head too (review 8 Dec): it forgets the look's position
+    assert "final boolean movesHead = head || BodyGestures.touchesHead(frames);" in play
+    assert "if (movesHead) headLost();" in play
+
+
+def test_a_voice_gesture_from_a_holding_speech_beat_rests_the_arm():
+    """Review 8 Dec: a speech beat "holding" frees busy with the arm out; a guest's head gesture
+    then took the arm, the pending rest found "running" and did nothing, and head frames rest
+    nothing -- the arm stayed out. Every head gesture is verified since 8 Dec."""
+    body = code_only(read(BODY))
+    request = method(body, "synchronized String request(String id)")
+    assert request.index('boolean armOut = "holding".equals(phase);') < request.index("begin(id, now, false, armOut)")
+    assert "if (armOut) ui.removeCallbacksAndMessages(TIMERS);" in request
+    begin = method(body, "private int begin(String id, long now, boolean speech, boolean armOut)")
+    assert "play(id, gen, frames, speech, armOut)" in begin
+    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech, boolean armOut)")
+    assert "final boolean restAfter = armOut || BodyGestures.restAfter(frames);" in play
+    # every other caller is as before: no rest it did not ask for
+    assert body.count("begin(id, now, false, armOut)") == 1
+
+
+def test_a_verified_id_plays_its_own_frames_over_an_old_pose():
+    """Review 8 Dec: head_left/right could have been recorded as needs_mapping/direction_known
+    poses (under the old "ch7 + is image-right" belief); verified, they cannot be overwritten,
+    so a saved pose would win forever."""
+    body = code_only(read(BODY))
+    frames = method(body, "private List<BodyGestures.Frame> framesFor(String id)")
+    assert "if (pose != null && !BodyGestures.VERIFIED.equals(BodyGestures.builtInStatus(id)))" in frames
+
+
+def test_a_look_says_the_head_left_the_centre_a_head_gesture_left_it_at():
+    """8 Dec: headKnown stayed true through every look after a head gesture, so the next one
+    played no prefix from wherever the head follow had turned the head."""
+    body = code_only(read(BODY))
+    look = method(body, "private void sendLook(int toPan, int toTilt)")
+    assert look.index("headKnown = false;") < look.index("arm.writeLine(line);")
+    begin = method(body, "private int begin(String id, long now, boolean speech, boolean armOut)")
+    assert "headPrefixNow()" in begin and "HEAD_PREFIX_MS" not in begin
+    now = method(body, "private BodyGestures.Frame headPrefixNow()")
+    assert "BodyGestures.headPrefixFrom(headPosition(SystemClock.elapsedRealtime()), headKnown)" in now
 
 
 # ---- 24: a voice gesture's connect cannot arm the operator's manual keys ----

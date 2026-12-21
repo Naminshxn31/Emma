@@ -242,6 +242,9 @@ html.app-shell body.emma-story .mascot-wrap { width: min(calc(30 * var(--es-vw))
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
 }
 .es-big.plan .es-ph img { object-fit: contain; padding: calc(3 * var(--es-vw)); }
+/* a wide picture shown whole (the timeline strips, on white): on the face and the room TV too (25 Nov) */
+.es-big.es-fit .es-ph { background: #fff; }
+.es-big.es-fit .es-ph img { object-fit: contain; }
 .es-big .es-lab { padding: calc(3 * var(--es-vw)) calc(4.4 * var(--es-vw)) calc(3.4 * var(--es-vw)); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: calc(1 * var(--es-vh)) calc(3 * var(--es-vw)); }
 .es-big .es-t { font-size: calc(5.6 * var(--es-vw)); font-weight: 700; letter-spacing: .06em; }
 .es-big .es-s { display: block; font-size: calc(3.3 * var(--es-vw)); font-weight: 400; letter-spacing: 0; color: #b9bee6; }
@@ -283,6 +286,8 @@ html.app-shell body.emma-story .mascot-wrap { width: min(calc(30 * var(--es-vw))
 .es-row .es-th.plan { background: #f4f5fb; }
 .es-row .es-th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .es-row .es-th.plan img { object-fit: contain; padding: calc(1.2 * var(--es-vw)); }
+.es-row .es-th.es-fit { background: #fff; }
+.es-row .es-th.es-fit img { object-fit: contain; }
 .es-big.plan.plan-dark .es-ph, .es-row .es-th.plan.plan-dark { background: #0b1033; }
 .es-row .es-tx { min-width: 0; flex: 1; }
 .es-row b { display: block; font-size: calc(4.6 * var(--es-vw)); letter-spacing: .04em; line-height: 1.15; }
@@ -416,6 +421,9 @@ button.es-card { font: inherit; color: inherit; padding: 0; text-align: left; di
 .es-spbase { transform-origin: 100% 0; transition: transform .85s var(--es-out), opacity .4s ease; z-index: 3; }
 .es-spbase.inset { transform: translate3d(calc(-3 * var(--es-vw)), calc(3 * var(--es-vw)), 0) scale(.34); }
 .es-photo { z-index: 2; }
+/* the next picture of the same frame (`shots`, Story.cut): over the one before it, opacity only */
+.es-cut { opacity: 0; transition: opacity .7s ease; }
+.es-cut.on { opacity: 1; }
 .es-photo .es-label { left: calc(3.5 * var(--es-vw)); bottom: calc(3 * var(--es-vw)); z-index: 3; }
 .es-photo .es-shade { position: absolute; left: 0; right: 0; bottom: 0; height: 40%; z-index: 1; background: linear-gradient(transparent, rgba(6, 7, 22, .7)); }
 .es-rows { position: absolute; left: calc(5 * var(--es-vw)); right: calc(5 * var(--es-vw)); display: flex; flex-direction: column; gap: calc(1.5 * var(--es-vh)); }
@@ -945,6 +953,92 @@ button.es-card { font: inherit; color: inherit; padding: 0; text-align: left; di
 .es-nb-r span { font-size: calc(3.2 * var(--es-vw)); font-weight: 600; line-height: 1.2; }
 .es-nb-r small { font-size: calc(2.7 * var(--es-vw)); color: #b9bee6; }
 
+/* ---- the answer screens (30 Nov, owner: "อะไรที่เราเคยทำที่ไม่ใช่โมชั่น ที่มีโชว์แค่
+   รูปภาพทำเป็นโมชั่นเลยทั้งหมด"): the room card, the floor plan with its live
+   sale status and an answer picture (emma-story.js TEMPLATES.unit / plan /
+   picture). One column of words with its picture in it, placed in JS from
+   the picture's own shape; the same motion as the stories, transform and
+   opacity only. */
+.es-ucol {
+  position: absolute; left: calc(6 * var(--es-vw)); right: calc(6 * var(--es-vw)); top: calc(15 * var(--es-vh));
+  display: flex; flex-direction: column; align-items: stretch; gap: calc(1.5 * var(--es-vh));
+}
+.es-ucol > * { flex: none; }
+.es-ucol .es-box { position: relative; }
+.es-uhead { display: flex; flex-direction: column; gap: calc(.4 * var(--es-vh)); }
+.es-utrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: calc(1 * var(--es-vh)) calc(3 * var(--es-vw)); }
+.es-ukick { margin: 0; font-size: calc(3.2 * var(--es-vw)); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgb(var(--es-teal)); }
+.es-utitle { font-size: calc(9.4 * var(--es-vw)); font-weight: 800; line-height: 1.04; letter-spacing: .01em; }
+.es-pcol .es-utitle { font-size: calc(7.6 * var(--es-vw)); }
+.es-upics { display: flex; justify-content: center; gap: calc(3 * var(--es-vw)); }
+/* a drawing on its paper; the frame's edges trace in teal (.es-edge) */
+.es-box.es-paper { background: #f4f5fb; border-color: rgba(var(--es-teal), .4); }
+.vp-stage .es-root img.es-uplan { padding: calc(2.4 * var(--es-vw)); }
+/* the scan line rides the top of the drawing as it rises (.es-rise), then goes */
+.es-scan { position: absolute; left: 0; right: 0; top: 0; height: calc(.5 * var(--es-vw)); z-index: 2; background: rgb(var(--es-teal)); transition: opacity .35s ease 1.2s; }
+.es-rise.on > .es-scan { opacity: 0; }
+/* a status layer drawn across the plan, left to right: the window moves, the
+   layer stays (transforms only, as .es-rise). The plan under it never moves:
+   it is up whole when the page acknowledges the render (review 30 Nov) */
+.es-wipe, .es-wipe-in { position: absolute; inset: 0; overflow: hidden; transition: transform 1.15s var(--es-io); }
+.es-wipe { transform: translate3d(-100%, 0, 0); }
+.es-wipe-in { transform: translate3d(100%, 0, 0); }
+.es-wipe.on, .es-wipe.on > .es-wipe-in { transform: none; }
+.es-player { z-index: 2; }
+/* the window and the picture in it move together or the rooms slide under their colours */
+.es-player, .es-player > .es-wipe-in { transition-duration: .95s; }
+.es-pshapes { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.es-pshapes > * { stroke: rgba(255, 255, 255, .35); stroke-width: .08; }
+.es-pshapes.es-tone-sold > * { fill: rgba(192, 85, 90, .72); }
+.es-pshapes.es-tone-reserved > * { fill: rgba(224, 163, 58, .72); }
+.es-pshapes.es-tone-available > * { fill: rgba(53, 196, 106, .16); }
+/* (every class here es- prefixed: the room screen's page also styles the ceremony acts, whose parts use bare short names) */
+.es-pshapes > .es-dim { opacity: .18; }
+/* a picture that is not there: what belongs in it, in its frame */
+.es-ublank { position: absolute; inset: 0; display: grid; place-items: center; padding: calc(4 * var(--es-vw)); text-align: center; font-size: calc(3.6 * var(--es-vw)); color: #6a7196; }
+.es-ufacts { display: flex; flex-wrap: wrap; gap: calc(1.4 * var(--es-vw)); }
+.es-uf {
+  font-size: calc(4 * var(--es-vw)); font-weight: 700; white-space: nowrap;
+  padding: calc(1.3 * var(--es-vw)) calc(2.8 * var(--es-vw)); border-radius: 999px;
+  background: rgba(var(--es-violet), .2); border: 1px solid rgba(var(--es-violet), .55);
+}
+.es-uf.es-em { color: rgb(var(--es-teal)); background: rgba(var(--es-teal), .12); border-color: rgba(var(--es-teal), .6); font-variant-numeric: tabular-nums; }
+.es-ustat {
+  display: inline-flex; align-items: center; gap: calc(1.8 * var(--es-vw));
+  font-size: calc(3.7 * var(--es-vw)); font-weight: 700; padding: calc(1.1 * var(--es-vw)) calc(3 * var(--es-vw)) calc(1.1 * var(--es-vw)) calc(2.4 * var(--es-vw));
+  border-radius: 999px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .14);
+}
+.es-ustat i { position: relative; width: calc(2.6 * var(--es-vw)); height: calc(2.6 * var(--es-vw)); border-radius: 50%; background: currentColor; }
+.es-ustat i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: calc(.45 * var(--es-vw)) solid currentColor; opacity: 0; }
+.es-ustat.on i::after { animation: es-ping 1.4s ease-out .3s 2; }
+.es-ustat.es-tone-available { color: #33d17a; }
+.es-ustat.es-tone-reserved { color: #e0a33a; }
+.es-ustat.es-tone-sold { color: #e06b6b; }
+/* bottom-left beside Emma's corner (right: clear of her, as .es-taps); in the words' column on the TV */
+.es-ubot { position: absolute; left: calc(6 * var(--es-vw)); right: calc(30 * var(--es-vw)); bottom: calc(4 * var(--es-vh)); display: flex; flex-direction: column; gap: calc(.9 * var(--es-vh)); }
+.es-ucol .es-ubot { position: relative; left: auto; right: auto; bottom: auto; }
+.es-unote { font-size: calc(4.1 * var(--es-vw)); font-weight: 600; color: rgb(var(--es-amber)); }
+.es-ufoot { font-size: calc(2.7 * var(--es-vw)); color: #9aa0cc; letter-spacing: .02em; }
+.es-plegend { display: flex; flex-wrap: wrap; gap: calc(1.6 * var(--es-vw)); }
+.es-pkey {
+  display: inline-flex; align-items: center; gap: calc(1.3 * var(--es-vw));
+  font-size: calc(3.6 * var(--es-vw)); font-weight: 700; padding: calc(1.2 * var(--es-vw)) calc(2.8 * var(--es-vw)) calc(1.2 * var(--es-vw)) calc(2.2 * var(--es-vw));
+  border-radius: 999px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .12);
+}
+.es-pkey i { width: calc(3.2 * var(--es-vw)); height: calc(3.2 * var(--es-vw)); border-radius: calc(.8 * var(--es-vw)); border: 1px solid rgba(255, 255, 255, .35); }
+.es-pkey b { font-variant-numeric: tabular-nums; }
+.es-pkey.es-tone-sold i { background: rgba(192, 85, 90, .9); }
+.es-pkey.es-tone-reserved i { background: rgba(224, 163, 58, .9); }
+.es-pkey.es-tone-available i { background: rgba(53, 196, 106, .3); }
+/* the room TV's answer picture (voice-preview.html showMirrorSlide, in the
+   story frame): it lands like a story's frame and one light crosses it */
+.vp-stage-inner > img.mirror-pic.es-arrive {
+  opacity: 0; transform: translate3d(0, calc(2.2 * var(--es-vh)), 0) scale(.985);
+  transition: opacity .45s ease, transform .9s cubic-bezier(.16, 1, .3, 1);
+}
+.vp-stage-inner > img.mirror-pic.es-arrive.on { opacity: 1; transform: none; }
+.es-mirror-fx { position: absolute; overflow: hidden; pointer-events: none; }
+
 /* ---- the room TV's landscape stage (Story.land, 29 Oct) ----
    The same parts, laid out across the stage by the templates' landscape
    branches (left/top/width in px); here only what a portrait rule says
@@ -967,6 +1061,9 @@ button.es-card { font: inherit; color: inherit; padding: 0; text-align: left; di
 .es-land .es-dock.two .es-row .es-v { font-size: calc(3.9 * var(--es-vw)); }
 /* a list beside a map: each place's time under its name */
 .es-land .es-ar-b > .es-ar-v { display: block; margin-top: calc(.3 * var(--es-vh)); }
+/* the answer screens beside their picture (30 Nov): the plan's key one under another */
+.es-land .es-plegend.es-pcolumn { flex-direction: column; align-items: flex-start; }
+.es-land .es-ucol .es-utitle { font-size: calc(8 * var(--es-vw)); }
 
 
 @media (prefers-reduced-motion: reduce) {

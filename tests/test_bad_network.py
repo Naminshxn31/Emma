@@ -765,3 +765,64 @@ def test_the_stage3_dial_leaves_the_call_as_it_was(monkeypatch):
     call = ("gemini-3.8-live", "h-38", old_cm, old_session)
     assert seen["mid"] == call, "the dial touched the call's state"
     assert (provider.model, provider._resume_handle, provider._cm, provider._session) == call
+
+
+# ---- the transcript budget's held text does not cross a rejoin --------------
+
+class _SaysThenDrops(Live):
+    """One pass of messages, then the server closes it (what the SDK raises)."""
+
+    def __init__(self, messages, error):
+        super().__init__()
+        self.messages = list(messages)
+        self.error = error
+
+    async def receive(self):
+        for message in self.messages:
+            yield message
+        raise self.error
+
+
+def test_text_held_for_her_voice_is_not_carried_into_the_next_reply_after_a_drop(monkeypatch, rows):
+    """Review 28 Nov: TranscriptBudget holds a transcript that comes ahead of her
+    audio and lets it out as her audio comes. A story's transcript in its first
+    second, then a 1011: the next reply's audio released the OLD story's
+    unspoken tail into the new caption, and her own first words queued behind it."""
+    provider = _provider(monkeypatch)
+    second = b"\x00\x08" * provider.output_sample_rate           # 1 s of audio
+    story = "ที่นี่มีสระทั้งกลางแจ้ง บนชั้นสาม และใต้ดินค่ะ " * 10      # far past 120 + 40/s
+    old = _SaysThenDrops([_message(output_transcription=types.SimpleNamespace(text=story),
+                                   model_turn=types.SimpleNamespace(
+                                       parts=[types.SimpleNamespace(inline_data=types.SimpleNamespace(data=second))]))],
+                         _api_error(1011, "Internal error encountered."))
+    reply = [_message(output_transcription=types.SimpleNamespace(text="สวัสดีค่ะ"),
+                      model_turn=types.SimpleNamespace(
+                          parts=[types.SimpleNamespace(inline_data=types.SimpleNamespace(data=second))])),
+             _message(model_turn=types.SimpleNamespace(
+                 parts=[types.SimpleNamespace(inline_data=types.SimpleNamespace(data=second * 20))])),
+             _message(turn_complete=True)]
+    new = Live(passes=[reply])
+    provider._session = old
+    provider._resume_handle = "handle"
+
+    async def connect():
+        provider._session = new
+        provider._cm = _Cm()
+
+    monkeypatch.setattr(provider, "_connect", connect)
+
+    async def run():
+        texts, rejoined = [], False
+        stream = provider._receive_events()
+        async for event in stream:
+            if event.kind == "assistant_transcript" and provider._session is new:
+                rejoined = True
+                texts.append(event.text)
+            if event.kind == "turn_complete":
+                break
+        await stream.aclose()
+        return texts, rejoined
+
+    texts, rejoined = asyncio.run(asyncio.wait_for(run(), 5))
+    assert rejoined, "the call went on on the new socket"
+    assert "".join(texts) == "สวัสดีค่ะ", texts

@@ -6,8 +6,11 @@ import android.content.Intent;
 import android.util.Log;
 
 /**
- * Opens the app after Android boots -- the event build only: declared in
- * src/event/AndroidManifest.xml, which build.gradle overlays for -PemmaApp=event.
+ * Opens the app after Android boots -- the sales and event builds, never the ceremony:
+ * declared in src/sales/AndroidManifest.xml (the plain build, owner 3 Dec 2026: the
+ * floor-1 lobby's daily app) and src/event/AndroidManifest.xml (-PemmaApp=event), the
+ * overlays build.gradle picks; src/main and src/ceremony do not declare it. The command
+ * names this package (getPackageName), so one class starts whichever app it is in.
  *
  * 4 Nov 2026: Android power-cycled itself three times (pstore: RK806 ON=0x20,
  * OFF=0x02, reason none = cut at the PMIC; cause unknown). The nav board survives,
@@ -19,8 +22,15 @@ import android.util.Log;
  * Android 15 blocks an activity start from a receiver in the background, so this
  * goes through su, the way every other shell of this app does (RootShell): a root
  * `am start` is not a background app. Off a thread: su can wedge (review2 #25), and
- * goAsync keeps the process for the few tries. A plain build does not declare the
- * receiver: the sales room's app does not start doing this after a pull.
+ * goAsync keeps the process for the few tries.
+ *
+ * Android sends no BOOT_COMPLETED to a force-stopped package until something opens it
+ * again (27 Nov: the ceremony app had force-stopped Emma Event, the robot rebooted, and
+ * no app came up). Every Emma build force-stops the other two before it takes the arm
+ * or the base (MainActivity.stopConflictingVendorApp), so the sales app stays shut after
+ * a reboot once Emma Event or Emma Ceremony has run, until it is opened by hand. And with
+ * both the sales and the event app installed, only one may keep this receiver enabled
+ * (pm disable on the robot), or both start at boot and each force-stops the other.
  */
 public final class BootReceiver extends BroadcastReceiver {
     private static final String TAG = "EmmaBoot";

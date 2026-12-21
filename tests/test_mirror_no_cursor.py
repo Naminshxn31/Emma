@@ -13,7 +13,10 @@ def test_the_rules():
     page, stage = PAGE.read_text(encoding="utf-8"), STAGE.read_text(encoding="utf-8")
     assert "  html.mirror, html.mirror * { cursor: none !important; }" in page
     assert "  html, body, body * { cursor: none !important; }" in stage
-    assert "f.src = '/assets/story-stage.html?v=20261124-d';" in page                # (a new address: not the cached frame)
+    # (a new address: not the cached frame -- 26 Nov: -d -> -ev when the stage moved to the -ev engine and -mk scenes;
+    # the same address would let the room screen's Chrome keep the -d stage, which loads the -c engine;
+    # 30 Nov: -ev -> -ao, the stage loads the -ao engine with the answer screens' motion)
+    assert "f.src = '/assets/story-stage.html?v=20261207-ap';" in page
 
 
 def test_in_chromium():

@@ -255,6 +255,11 @@ async def run(args) -> int:
                 await pv.exchange(prev, clips[prev["id"]], None, None)
                 await asyncio.sleep(1.0)
         await page.evaluate("t => { document.title = t; }", title)
+        if args.with_clips:
+            from app import event_clips
+
+            await event_clips.prepare()                # (the films fetched whole ahead, as at the ceremony's start)
+            await first._films_ready(page)
 
         plate_on = """() => { const d = document.createElement('div'); d.id = 'rec-plate';
             d.style.cssText = 'position:fixed;inset:0;background:rgb(255,0,255);z-index:2147483647'; document.body.appendChild(d); }"""
@@ -291,6 +296,8 @@ async def run(args) -> int:
                 await pv.exchange(cue, clips[cue["id"]], hosts.get(cue["id"]), None,
                                   on_voice=lambda pcm, at: voices.append((pcm, at)),
                                   on_caption=lambda text: page.evaluate("t => window.__pvHostCaption(t)", text))
+                if args.with_clips and cue.get("clip"):     # (its film after the line, as event_cues starts it)
+                    await first._film(cue["clip"], args.clip_seconds, voices, ffmpeg)
                 await asyncio.sleep(args.gap)
             await asyncio.sleep(args.tail)
             end_at = time.time()
@@ -359,6 +366,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tail", type=float, default=2.5, help="seconds after a scene's last line")
     ap.add_argument("--no-host", action="store_true", help="without Khun Miki's stand-in questions")
     ap.add_argument("--keep-raw", action="store_true", help="keep the window's raw recording beside the clip")
+    ap.add_argument("--with-clips", action="store_true",
+                    help="after a cue with a film (its `clip`), start it on the page as event_cues does (data/events/clips/)")
+    ap.add_argument("--clip-seconds", type=float, default=18.0, help="with --with-clips: seconds of each film, then stopped")
     args = ap.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8")

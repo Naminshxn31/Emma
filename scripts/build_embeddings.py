@@ -50,7 +50,10 @@ def main() -> int:
     if provider == "local":
         print("(ครั้งแรกจะดาวน์โหลดโมเดล ~470MB หลังจากนั้นทำงานออฟไลน์ ไม่ใช้โควตา)")
 
-    cache = Path(settings.slides_dir).expanduser() / "embeddings.npz"
+    from app.tools.retrieval import model_cache_path
+
+    # this model's file only: --force under bge-m3 must not delete MiniLM's (review 9 Dec)
+    cache = model_cache_path(Path(settings.slides_dir).expanduser() / "embeddings.npz")
     if cache.exists() and not args.force:
         print("มีอยู่แล้ว: %s" % cache)
         print("ถ้าแก้สไลด์แล้วอยากสร้างใหม่ ใช้ --force")

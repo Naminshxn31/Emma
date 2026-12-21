@@ -4,6 +4,11 @@
      itself three times, the app stayed closed, and no app = no server = no staff page. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 26 Nov 2026: Emma Event opens Emma Ceremony (MainActivity.openApp, the cards page's button). Since
+         Android 11 another package's launch intent is null unless this one declares it may see it. -->
+    <queries>
+        <package android:name="com.emma.robot.ceremony" />
+    </queries>
     <application>
         <receiver
             android:name="com.emma.robot.control.BootReceiver"

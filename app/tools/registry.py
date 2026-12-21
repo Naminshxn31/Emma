@@ -270,6 +270,21 @@ def allowed(entry: Tool) -> bool:
     # walk (app/event_walk.py).
     if profile in _STAFF_WALKED and entry.name in _EVENT_DENIED:
         return False
+    # "รู้ไหมฉันเป็นใคร" (app/tools/guest_name.py, owner 29 Nov): the Emma Event app's own robot-face call, with
+    # EVENT_GUEST_NAMES on -- the sales app, the ceremony and the PC never see it.
+    if entry.group == "guest_name":
+        from app import guest_name
+
+        if profile != "event" or robot_face_session.get() is None or not guest_name.offered():
+            return False
+    # The lobby's lights by voice (app/tools/lights.py, owner 3 Dec 2026): the robot face's own call of the sales app,
+    # with LOBBY_LIGHTS set. Not the ceremony app -- its lights are its script's cues (event_tour, "ไม่งั้นจะปนกัน") --
+    # nor the Event app, whose prompt says staff run the lights (event_host.VENUE_BY_STAFF): never two rules at once.
+    if entry.group == "lights":
+        from app import lobby_lights
+
+        if robot_face_session.get() is None or profile != "condo" or not lobby_lights.offered():
+            return False
     # EmmaJoke answers anything EXCEPT the project. Stated in its prompt and
     # enforced here, because a prompt is a request and this is a fact.
     if profile == "joke" and entry.group in _JOKE_DENIED:
@@ -323,7 +338,7 @@ async def dispatch(name: str, args: dict[str, Any] | None) -> dict[str, Any]:
 #: What the model is told when a tool is refused in a cue-only ceremony. No sentence of
 #: hers is quoted (a quoted sentence is one she says, CLAUDE.md); her reply is dropped too.
 CUE_ONLY_REFUSAL = ("ช่วงพิธีเปิดนี้ Emma พูดเฉพาะบทที่ทีมงานกด ห้ามใช้เครื่องมือและห้ามตอบเอง "
-                    "ยกเว้นคำสั่งหยุด ไม่ต้องพูดอะไร")
+                    "ไม่ต้องพูดอะไร")      # (25 Nov: no stop by voice in the ceremony app's call, app/robot_nav.py)
 
 
 def _cue_only_refuses() -> bool:
@@ -530,11 +545,31 @@ def model_view(name: str, result: object) -> object:
     object back -- their function responses are byte-identical."""
     entry = _REGISTRY.get(name)
     result = _with_event_scene(result)
+    result = _with_live_prices(result)
     if entry is None or not entry.screen_only or not isinstance(result, dict):
         return result
     if not any(key in result for key in entry.screen_only):
         return result
     return {k: v for k, v in result.items() if k not in entry.screen_only}
+
+
+def _with_live_prices(result: object) -> object:
+    """LIVE_START_PRICES (app/live_prices.py): a call whose prompt was built before the sales system's
+    starting prices changed -- the prompt is built once per call, and the robot's calls run for hours --
+    gets the figures read now beside its tool results (the road known to reach the model, CLAUDE.md).
+    Only while they differ from what its prompt says; never waits (this runs on the event loop). Off,
+    or nothing to add: the same object back."""
+    from app.config import settings
+
+    if not getattr(settings, "live_start_prices", False) or not isinstance(result, dict) \
+            or "starting_prices" in result:
+        return result
+    from app import live_prices
+
+    note = live_prices.call_note()
+    if note is None:
+        return result
+    return {**result, "starting_prices": note}
 
 
 def _with_event_scene(result: object) -> object:
@@ -549,20 +584,29 @@ def _with_event_scene(result: object) -> object:
         return result
     from app import event_host
 
+    guest = None
     if profile == "event":
         note, live = event_host.scene_note(), None
+        # EVENT_GUEST_NAMES (owner 29 Nov "เวลาคุยกันอยู่ก็มีชื่อเขาไปด้วยไหม"): who the camera names in front,
+        # beside every result of the Event app's call -- the road known to reach her (app/guest_name.py).
+        from app import guest_name
+
+        if guest_name.offered():
+            guest = guest_name.note()
     else:
         note = event_host.ceremony_note()
         # the ceremony's live step staff opened (event_host.live_open): its brief, here --
         # the channel known to reach the model
         live = event_host.live_note()
-    if note is None and live is None:
+    if note is None and live is None and guest is None:
         return result
     out = dict(result)
     if note is not None:
         out["event_scene"] = note
     if live is not None:
         out["event_live"] = live
+    if guest is not None:
+        out["guest_in_front"] = guest
     return out
 
 

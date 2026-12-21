@@ -120,8 +120,13 @@ def test_the_real_files_after_ceremony_roam_keeps_clear_of_the_counter_and_the_g
     assert stops[0] == "entrance"
     points = [doc["spots"][s]["pose"][:2] for s in stops]
     assert len(points) >= 3
-    for spot in ("beside_host", "beside_globe"):
-        q = doc["spots"][spot]["pose"][:2] if doc["spots"][spot].get("pose") else event_host.spot_steps(doc["spots"][spot])[-1]["to"]
+    # where the guests stand after the ceremony: at the counter's spot, and AT THE GLOBE -- not where she stands beside
+    # it: since 26 Nov her point is (-6.52, 0.37), 0.2 m west of (-6.32, 0.33), the point the globe itself held her
+    # 0.21 m short of (measured on the robot). The globe did not move; the point it stopped her short of is its side
+    places = {"beside_host": doc["spots"]["beside_host"]["pose"][:2] if doc["spots"]["beside_host"].get("pose")
+              else event_host.spot_steps(doc["spots"]["beside_host"])[-1]["to"], "beside_globe": (-6.32, 0.33)}
+    assert math.hypot(doc["spots"]["beside_globe"]["pose"][0] + 6.32, doc["spots"]["beside_globe"]["pose"][1] - 0.33) < 0.3
+    for spot, q in places.items():
         assert min(math.hypot(p[0] - q[0], p[1] - q[1]) for p in points) >= 2.2, spot
     for a, b in zip(points, points[1:] + points[:1]):
         assert event_host.hazard_on_line(*a, *b) is None, (a, b)
@@ -643,7 +648,9 @@ def test_a_walk_out_of_the_dock_leaves_by_its_corridor_when_the_dock_says_so(eve
     dock = {"pose": [-7.11, -6.78, 169.6], "approach": [-9.0, -6.2], "leave_by_approach": True}
     steps = [{"do": "undock"}, {"to": [-8.6, 0.2], "speed": 0.3, "label": "x"}]
     out = event_host.leave_the_dock(steps, (-7.11, -6.78), dock)
-    assert [s_.get("to") for s_ in out] == [None, [-9.0, -6.2], [-8.6, 0.2]] and out[1]["speed"] == 0.3
+    # (since the walking audit of 29 Nov the corridor is our own glide along the lane, not the board's MoveTo)
+    assert [_goes(s_) for s_ in out] == [None, [-9.0, -6.2], [-8.6, 0.2]] and out[1]["speed"] == 0.3
+    assert out[1]["glide"] == [[-9.0, -6.2]] and out[1]["lane"] is True and "to" not in out[1]
     assert out[0] == {"do": "undock"} and out[-1] == steps[-1]
     # the dock's own word: without it (floor 2, every route file until now) nothing changes
     assert event_host.leave_the_dock(steps, (-7.11, -6.78), dict(dock, leave_by_approach=False)) == steps
@@ -656,7 +663,12 @@ def test_a_walk_out_of_the_dock_leaves_by_its_corridor_when_the_dock_says_so(eve
     assert event_host.leave_the_dock(there, (-7.11, -6.78), dock) == there
     assert event_host.leave_the_dock([{"do": "dock"}], (-7.11, -6.78), dock) == [{"do": "dock"}]
     # and the hazards are checked on the legs as they will be walked
-    assert event_host.route_from(steps, (-7.11, -6.78), dock)[1]["to"] == [-9.0, -6.2]
+    assert event_host.route_from(steps, (-7.11, -6.78), dock)[1]["glide"] == [[-9.0, -6.2]]
+
+
+def _goes(step: dict):
+    """Where a step takes her: a MoveTo's point, a glide's last point; None for the rest."""
+    return step.get("to") or ((step.get("glide") or [None])[-1])
 
 
 def test_at_the_dock_is_its_lane_up_to_the_approach_point_not_a_circle_round_it(event):
@@ -704,7 +716,7 @@ def test_a_walk_resumed_after_she_was_put_on_the_dock_leaves_by_the_corridor_too
 
     stopped(dock)
     assert asyncio.run(event_walk.resume_last())["ok"]
-    assert [s_.get("to") for s_ in started[-1]] == [None, [-9.0, -6.2], [-8.6, 0.2]], started[-1]
+    assert [_goes(s_) for s_ in started[-1]] == [None, [-9.0, -6.2], [-8.6, 0.2]], started[-1]
     # a dock that does not ask for that way out: the steps left, as they always were -- and
     # nothing is asked of the board for it (no pose read, no re-routing)
     asked = []
@@ -751,7 +763,7 @@ def test_the_corridor_out_is_asked_for_with_no_hazards_in_the_file(event, monkey
     monkeypatch.setattr(robot_chassis, "pose", pose)
     steps = [{"do": "undock"}, {"to": [-9.0, -5.2], "speed": 0.3}]
     out = asyncio.run(event_host.steps_from_here(steps, {"hazards": []}))
-    assert [s_.get("to") for s_ in out] == [None, [-9.0, -6.2], [-9.0, -5.2]]
+    assert [_goes(s_) for s_ in out] == [None, [-9.0, -6.2], [-9.0, -5.2]]
     monkeypatch.setattr(event_host, "dock_doc", lambda doc: dict(dock, leave_by_approach=False))
     assert asyncio.run(event_host.steps_from_here(steps, {"hazards": []})) == steps
 

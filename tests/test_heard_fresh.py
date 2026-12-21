@@ -193,3 +193,39 @@ def test_session_records_per_session_captions_with_the_utterance_id():
     cap = heard.latest_caption(sess)
     assert cap.text == "ยกแขนซ้าย" and cap.utterance == "3"
     assert heard.last() == "ซ้าย"
+
+
+def test_joined_caption_is_the_one_before_and_the_newest_as_one():
+    """8 Dec (robot 7 Dec 13:49 "ยก แขน" ... " ซ้าย"): read for the body gestures only, and only
+    the caption right before the newest, begun at most JOIN_GAP_S ahead of it, not yet spent."""
+    s = S()
+    heard.mark_activity(s, now=100.0)
+    heard.record("ยก แขน", s, utterance_id="1", now=100.2)
+    heard.mark_activity(s, now=102.8)
+    heard.record(" ซ้าย", s, utterance_id="2", now=103.2)
+    joined = heard.joined_caption(s, now=103.5)
+    assert joined is not None and joined.text == "ยก แขน ซ้าย" and joined.at == 103.2
+    assert heard.consume(s, joined)
+    assert heard.joined_caption(s, now=103.6) is None        # spent, both of them
+    assert heard.caption_for(s, now=103.6) is not None and not heard.consume(s, heard.caption_for(s, now=103.6))
+
+
+def test_joined_caption_refuses_a_gap_a_stale_newest_and_a_forgotten_session():
+    s = S()
+    heard.record("ยก แขน", s, utterance_id="1", now=100.0)
+    heard.mark_activity(s, now=106.5)
+    heard.record("ซ้าย", s, utterance_id="2", now=106.6)
+    assert heard.joined_caption(s, now=106.7) is None        # 6.6 s apart > JOIN_GAP_S
+    t = S()
+    heard.record("ยก แขน", t, utterance_id="1", now=200.0)
+    heard.mark_activity(t, now=201.0)
+    heard.record("ซ้าย", t, utterance_id="2", now=201.2)
+    heard.mark_activity(t, now=202.0)                         # new speech, its words not here yet
+    assert heard.joined_caption(t, now=202.1) is None
+    u = S()
+    heard.record("ยก แขน", u, utterance_id="1", now=300.0)
+    heard.mark_activity(u, now=301.0)
+    heard.record("ซ้าย", u, utterance_id="2", now=301.2)
+    heard.forget(u)
+    heard.record("ซ้าย", u, utterance_id="3", now=301.5)
+    assert heard.joined_caption(u, now=301.6) is None        # forget drops the one before too

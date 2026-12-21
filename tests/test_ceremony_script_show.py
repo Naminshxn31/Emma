@@ -24,8 +24,9 @@ from app.tools import registry
 from tests.test_ceremony_follow import fol, real_lines  # noqa: F401 -- fixtures
 from tests.test_event_order import call, calls, event, rows  # noqa: F401 -- fixtures
 
+# (s07_l07 out of the order since 30 Nov (owner: "หุ่นจะไม่มีเป็นอันขาด"))
 ORDER = ["s02_l03", "s02_l09", "s03_l03", "s04_l03", "s04_l06", "s04_l09", "s04_l15", "s05_l03", "s05_l06",
-         "s05_l11", "s06_l03", "s06_l05", "s07_l02", "s07_l07", "s08_l06", "s08_l10", "s08_l14", "s09_l02"]
+         "s05_l11", "s06_l03", "s06_l05", "s07_l02", "s08_l06", "s08_l10", "s08_l14", "s09_l02"]
 # How he might really ask -- none of these is a variant's own wording word for word
 SAID = {
     "s02_l03": ["Emma, how can you help us today?", "So Emma, what can you help us with?"],
@@ -35,7 +36,6 @@ SAID = {
     "s04_l06": ["What about our facilities, Emma?", "Tell us about the facilities."],
     "s06_l03": ["What about the depth of the swimming pool?"],
     "s07_l02": ["Emma, please play the technology video."],
-    "s07_l07": ["What does this page show?"],
     "s08_l06": ["Emma, please turn off the lobby lights.", "Turn the lights off please."],
     "s08_l10": ["Emma, please turn the lights back on.", "Turn the lights back on please."],
     "s08_l14": ["Please open the curtains.", "And what about the curtains, Emma?"],
@@ -93,7 +93,9 @@ def test_a_question_of_one_word_is_never_a_variant_and_not_listed_generic(real_l
     asks = {k: v for k, v in follow._compiled().items() if follow.ASK in k}
     assert asks and all(len(v) >= 2 for v in asks.values())
     assert all(follow.ASK not in c for c in follow.generic_cues("any"))
-    assert set(follow.generic_cues()) == {"s04_l09", "s04_l15", "s05_l06", "s06_l05", "s07_l07", "s08_l10", "s08_l14"}
+    # (+ s08_curtain_close, 30 Nov evening: a short command line, as the lights and the open curtains are)
+    assert set(follow.generic_cues()) == {"s04_l09", "s04_l15", "s05_l06", "s06_l05", "s07_l07", "s08_l10", "s08_l14",
+                                          "s08_curtain_close"}
 
 
 def _story_tool_allowed(profile):
@@ -340,7 +342,7 @@ SHEET = {   # the questions on Khun Miki's page, in order (artifact "Khun Miki's
     "s05_l06": "I would like a sea view.", "s05_l11": "Please print the quotation.",
     "s06_l03": "What if a customer asks for more detail, like the height of the building?",
     "s06_l05": "You really do know the details very well.", "s07_l02": "Emma, please play the technology video.",
-    "s07_l07": "What does this page show?", "s08_l06": "Emma, please turn off the lobby lights.",
+    "s08_l06": "Emma, please turn off the lobby lights.",
     "s08_l10": "Emma, please turn the lights back on.", "s08_l14": "Please open the curtains.",
     "s09_l02": "Emma, please play the story video.",
 }
@@ -809,7 +811,7 @@ def test_a_question_far_ahead_needs_to_be_asked_and_a_joke_her_name(real_lines, 
     assert go("Wow, you remember the details very well, Emma.")[0]["cue"] == "s04_l09"
     # gone past and never said: his plain words are enough; being said right now: nothing
     marks["3.0"] = {"state": "skipped"}
-    monkeypatch.setitem(event_order.STATE, "last", (7, 3))
+    monkeypatch.setitem(event_order.STATE, "last", (7, 2))   # s07_l07 (29 Nov: the LED-page tick before it is out)
     assert follow._elsewhere_match(["where our project is located"], [])[0]["cue"] == "s03_l03"
     marks["3.0"] = {"state": "running"}
     assert follow._elsewhere_match(["where is our project located?"], []) is None
@@ -834,8 +836,9 @@ def test_one_word_of_a_question_counts_for_the_next_two_only(real_lines, monkeyp
         assert r["verdict"] == "match" and r["cue"] == "s05_l11", said
     assert follow.decide_windows(["is in the quotation"], ORDER[i - 2:i + 3])["verdict"] != "match"
     assert follow.decide_windows(["We have the quotation for our customers and the whole family ready"], ORDER[i:i + 5])["verdict"] != "match"
-    j = ORDER.index("s07_l07")
-    assert follow.decide_windows(["Dashboard show."], ORDER[j:j + 5])["cue"] == "s07_l07"
+    # "Dashboard show." was the dashboard's (s07_l07); out of the order since 30 Nov, the cues after the video do not take it
+    j = ORDER.index("s07_l02")
+    assert follow.decide_windows(["Dashboard show."], ORDER[j:j + 5])["verdict"] != "match"
 
 
 def test_question_one_is_said_whole_again_with_both_its_lines(real_lines, monkeypatch):

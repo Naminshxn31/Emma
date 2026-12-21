@@ -131,7 +131,12 @@ def test_flags_catch_telling_the_guest_there_is_no_information():
                  "I don't have the specific completion date in my current information.",
                  "I don't have that specific date available here.",
                  "Specific details about the nearest restaurant are not specified in our current "
-                 "project information."):
+                 "project information.",
+                 # robot 28 Nov (Emma Event), the report's own words
+                 "สำหรับจำนวนหัวชาร์จ EV ตอนนี้ ยังไม่ระบุไว้ในแบบโครงการอย่างเป็นทางการ นะคะ",
+                 "จำนวนหัวชาร์จยังไม่ได้ประกาศค่ะ",
+                 # robot 28 Nov 22:43 (card 2), her live answer to "a massage room?" -- the report has none
+                 "I apologize, but this information isn't included in our details."):
         assert "t0:says_no_info" in harness.flags_for({"expect": {}}, [dict(base, said=said)], "")
     for said in ("เรื่องนี้ทีมขายของเราจะให้รายละเอียดได้ครบที่สุดค่ะ สอบถามที่โต๊ะทีมขายได้เลยนะคะ",
                  "Our sales team can confirm the water depth for you.",

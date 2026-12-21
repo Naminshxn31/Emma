@@ -27,7 +27,7 @@ from tests.test_emma_robot_body_nav_app import (
     ARM_MOTION, BODY, GESTURES, ROOT, _javac, code_only, gate_of, method, read,
 )
 
-PLAY = "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech)"
+PLAY = "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech, boolean armOut)"
 OWN = "private void playOwnHandshake(int gen)"
 
 PROBE = r"""
@@ -91,8 +91,10 @@ def test_the_vendors_handshake_alone_and_our_frames_still_inside_every_rule(prob
     assert probe["own"] == "false", "owner 25 Nov: the vendor's handshake"
     assert probe["vendor_only"] == "true", "owner 25 Nov: group 6, then its rest group 99 -- nothing of ours"
     assert probe["problem"] == "null"
-    # the 9 Nov pageant's first pose seen on the robot "like a handshake", wrist at rest
-    assert probe["offer"] == "1500 {2=1500, 3=1700, 4=1500, 6=1380}"
+    # the 9 Nov pageant's first pose seen on the robot "like a handshake", wrist at rest. The hand goes out in
+    # 1 s since 28 Nov (owner: every arm gesture "เร็วขึ้น ยกเว้นเอามือลงหลังจับมือ" -- 1.5 s before): the elbow's
+    # rest -> 1700 in 1000 ms is raise_right_arm's, played since 15 Oct. The way DOWN keeps its 3 s.
+    assert probe["offer"] == "1000 {2=1500, 3=1700, 4=1500, 6=1380}"
     assert probe["lower"] == "3000 {2=1500, 3=1300, 4=1500, 6=1500}"
     assert probe["channels"] == "[2, 3, 4, 6]"
     assert probe["offer_clamps"] == "null"
@@ -162,7 +164,7 @@ MUTATIONS = {
     # the elbow past the clamp
     "arm_range_3": ("frame(HANDSHAKE_OFFER_MS, 2, 1500, 3, 1700,", "frame(HANDSHAKE_OFFER_MS, 2, 1500, 3, 1800,"),
     # a fast flick out
-    "frame_ms": ("static final int HANDSHAKE_OFFER_MS = 1500;", "static final int HANDSHAKE_OFFER_MS = 500;"),
+    "frame_ms": ("static final int HANDSHAKE_OFFER_MS = 1000;", "static final int HANDSHAKE_OFFER_MS = 500;"),
     # the head
     "channel_8": ("frame(HANDSHAKE_OFFER_MS, 2, 1500,", "frame(HANDSHAKE_OFFER_MS, 8, 1500, 2, 1500,"),
 }

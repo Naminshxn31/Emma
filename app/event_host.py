@@ -57,6 +57,7 @@ import os
 import re
 import time
 from pathlib import Path
+from typing import Callable
 
 from app import ceremony, event_pageant, event_walk, turnlog
 from app.config import settings
@@ -76,6 +77,15 @@ FORWARD_SPOT = "forward"
 FORWARD_NAME_TH = "ด้านหน้า"
 FORWARD_MAX_M = 2.0
 FORWARD_SPEED = 0.15
+#: The walk OUT OF THE BOX (a `walk_out_of_box` scene: card 1, the ceremony's opening) -- 0.15 until 25 Nov ~21:15 (owner,
+#: after card 1's rehearsal: "เพิ่มความเร็วหุ่นตอนไปถึงจุดที่จะทักทายท่านางงาม"): the board_walk ceiling (FORWARD_SPEED_MAX), the box's
+#: 1.3 m in ~5 s, not ~9; its holds (ahead, the arm's side) unchanged. That walk only (review 25 Nov: FORWARD_SPEED also
+#: walks a pageant scene's walk ahead, the box's "finish" walk and the dock relearn -- and board_walk's pose-jump
+#: allowance grows with the speed asked): every other walk ahead stays at FORWARD_SPEED.
+#: Back to 0.15 at 26 Nov ~00:00: at 0.25 three of six walks out failed the moment she left the dock (a 10-12 deg turn of her
+#: own, or the pose keeping 71% of what was asked: wheels slipping on the dock plate), at 0.15 six of six passed tonight.
+#: The roll on into the corner keeps the time it saves (no stand at the box's mouth).
+BOX_FORWARD_SPEED = 0.15
 #: A pageant scene's walk ahead also stands still for things on the robot's right (board_walk
 #: `right_clear_m`): the arm is out to that side (10 Nov's side pose). An estimate past the base's
 #: edge -- the elbow and hand reach ~0.5-0.6 m from the centre at shoulder height (not measured).
@@ -154,6 +164,10 @@ def reset() -> None:
     RELEARN.update(phase=None, msg_th=None, at=None, first=None)
     RELEARN_RUN.update(since=None)
     _cache.update(key=None, doc=None)
+    _RELEARNT_STALE.update(key=None, value=None)
+    _SHOWING.update(n=0)
+    _CEREMONY_HOME.update(run=None, pending=0)
+    _MEET_DONE.clear()
     event_walk.reset()
     event_pageant.reset()
     from app import event_clips, event_tour
@@ -654,6 +668,12 @@ def keep_off_hazards(steps: list[dict], start: tuple, dock: dict | None = None) 
                     out.append({"to": list(point), "speed": float(step.get("speed") or DEFAULT_SPEED),
                                 "label": "อ้อม" + hazard["name_th"]})
             at = target
+        elif step.get("glide"):
+            # our own lines (the dock's way out as a glide, leave_the_dock): the next leg is checked from where they end
+            try:
+                at = (float(step["glide"][-1][0]), float(step["glide"][-1][1]))
+            except (IndexError, KeyError, TypeError, ValueError):
+                pass
         out.append(step)
     return out
 
@@ -665,10 +685,16 @@ def keep_off_hazards(steps: list[dict], start: tuple, dock: dict | None = None) 
 #: corner at 0.8 m out and 0.29 at 1.0 in the simulator, against 0.19 by the approach point.
 _DOCK_LANE_HALF_M = 0.7
 _DOCK_LANE_SHORT_M = 0.3
+#: The dock's own `leave_lane_m` (floor1.json, optional; walking audit 29 Nov): the lane ends this far out at the most,
+#: not only 0.3 m short of the approach point. The box by the multimedia door puts the approach at card 1's corner, 2.95 m
+#: out, and screen_end on the dock's line 1.9 m out (the way home from there is one reverse): every walk from screen_end
+#: went out by the approach first -- card 3's meet 34-35 s in the simulator against 22.8 without that corner. Absent (or
+#: not a number over 0) = as before.
+_DOCK_LANE_MIN_M = 0.3
 
 
 def at_the_dock(start: tuple, dock: dict) -> bool:
-    """Is `start` in the dock's lane, nearer the dock than its approach point?"""
+    """Is `start` in the dock's lane, nearer the dock than its approach point (and than its `leave_lane_m`)?"""
     try:
         dx, dy, deg = (float(v) for v in dock["pose"])
         ax, ay = float(dock["approach"][0]), float(dock["approach"][1])
@@ -678,7 +704,11 @@ def at_the_dock(start: tuple, dock: dict) -> bool:
     out = (float(start[0]) - dx) * ux + (float(start[1]) - dy) * uy
     aside = (float(start[0]) - dx) * -uy + (float(start[1]) - dy) * ux
     reach = (ax - dx) * ux + (ay - dy) * uy
-    return abs(aside) <= _DOCK_LANE_HALF_M and -0.3 <= out < reach - _DOCK_LANE_SHORT_M
+    lane = reach - _DOCK_LANE_SHORT_M
+    cap = dock.get("leave_lane_m")
+    if isinstance(cap, (int, float)) and not isinstance(cap, bool) and cap > 0:
+        lane = min(lane, max(float(cap), _DOCK_LANE_MIN_M))
+    return abs(aside) <= _DOCK_LANE_HALF_M and -0.3 <= out < lane
 
 
 def leave_the_dock(steps: list[dict], start: tuple, dock: dict | None) -> list[dict]:
@@ -704,14 +734,34 @@ def leave_the_dock(steps: list[dict], start: tuple, dock: dict | None) -> list[d
         return steps
     if not at_the_dock(start, dock):
         return steps
-    first = next((i for i, s in enumerate(steps) if s.get("to")), None)
-    if first is None:
+    # The first step that moves her: a `to`, or a `glide` (29 Nov, the simulator on the box by the multimedia door: a
+    # glide out of the box -- "event dock -> beside_globe" -- set off on its first point and turned ~75 deg in the box's
+    # mouth, the base on the box's front-left post; only `to` walks went out by the approach). A walk that starts by
+    # going straight out of the box (the debut's `forward`) is out along the lane already: as it was.
+    first = next((i for i, s in enumerate(steps) if s.get("to") or s.get("glide") or s.get("forward")), None)
+    if first is None or steps[first].get("forward"):
         return steps
-    tx, ty = float(steps[first]["to"][0]), float(steps[first]["to"][1])
+    step = steps[first]
+    if step.get("to"):
+        tx, ty = float(step["to"][0]), float(step["to"][1])
+        if math.hypot(tx - ax, ty - ay) < _DOCK_APPROACH_SAME_M:
+            return steps                                 # it goes there first already
+        # our own glide along the lane, not the board's MoveTo (walking audit 29 Nov, the simulator: the by-hand walk to
+        # Khun Miki from 1.3 m out of the box -- after "เดินออกให้ครบ" -- turned at the approach with the arms 0.05-0.15 m
+        # from the south wall by the multimedia door, where the board's MoveTo ends 0.1-0.3 m off; as a glide 0.21-0.22
+        # m, the same time). `lane`: event_tour.glide_steps takes its point in as the first of a walk it glides
+        out = {"glide": [[ax, ay]], "speed": float(step.get("speed") or DEFAULT_SPEED),
+               "label": "ออกจากแท่นทางเดียวกับที่เข้า", "lane": True}
+        return steps[:first] + [out] + steps[first:]
+    pts = step.get("glide")
+    try:
+        tx, ty = float(pts[0][0]), float(pts[0][1])
+    except (IndexError, KeyError, TypeError, ValueError):
+        return steps
     if math.hypot(tx - ax, ty - ay) < _DOCK_APPROACH_SAME_M:
-        return steps                                     # it goes there first already
-    out = {"to": [ax, ay], "speed": float(steps[first].get("speed") or DEFAULT_SPEED), "label": "ออกจากแท่นทางเดียวกับที่เข้า"}
-    return steps[:first] + [out] + steps[first:]
+        return steps                                     # it glides there first already
+    # (the approach as the glide's first point: one walker, straight out along the lane, then on as it was)
+    return steps[:first] + [dict(step, glide=[[ax, ay], *[list(p) for p in pts]])] + steps[first + 1:]
 
 
 def route_from(steps: list[dict], start: tuple, dock: dict | None) -> list[dict]:
@@ -760,7 +810,8 @@ async def walk_steps(spot: dict | None, doc: dict, *, head_on: bool = False) -> 
     here = await event_tour._where()
     if here is None:
         return await steps_from_here(event_tour.head_on_steps(spot, steps) if head_on else steps, doc)
-    return event_tour.leg_steps(spot, here, dock_doc(doc), head_on=head_on)
+    # standing at a spot with a `leave_via` (the globe's, 26 Nov): out by its way first (event_tour.leave_step)
+    return event_tour.leg_steps(spot, here, dock_doc(doc), head_on=head_on, spots=doc.get("spots"))
 
 
 #: The robot's spots file is there but does not parse (a power cut mid-write): nothing is written over
@@ -816,9 +867,38 @@ def _save_recorded(update, *, dock: dict | None = None) -> None:
 #: out of the dock) and the file is 60 kB of paths read on the server's loop (review 17 Nov).
 _dock_cache: dict = {"key": None, "dock": None}
 
+#: A dock re-learnt at the robot is that dock only this near the route file's (walking review 29 Nov): the re-learn's own
+#: lidar search is board_walk's DOCK_FIND_RADIUS_M (0.30) / DOCK_FIND_TURN_DEG (8) round the FILE's pose
+#: (`_relearn_dock`), so every good re-learn is inside these. Further = the box moved since (28 Nov: the spots file still
+#: held the east box (-6.934, -6.907, 164.9) after floor1.json's dock went to the multimedia door (-12.70, -6.58, -17.7),
+#: 5.8 m away -- "กลับแท่น" would have reversed 1.9 m blind toward the old box, the new box's approach in front of it):
+#: the file's pose, a warning, and the morning card's row red (`stale_relearn`, event_readiness).
+RELEARNT_MAX_M = 0.30
+RELEARNT_MAX_DEG = 10.0
+#: The re-learnt pose last left out (`dock_doc`): {"pose", "file", "off_m", "turn_deg", "recorded_at"} or None.
+_RELEARNT_STALE: dict = {"key": None, "value": None}
 
-def dock_doc(doc: dict) -> dict | None:
-    """floor1.json's dock (pose + approach), which board_walk's dock needs."""
+
+def relearnt_off(learnt_pose, file_pose) -> tuple[float, float]:
+    """(metres, degrees) between a re-learnt dock pose and the route file's. Pure."""
+    off = math.hypot(float(learnt_pose[0]) - float(file_pose[0]), float(learnt_pose[1]) - float(file_pose[1]))
+    turn = abs((float(learnt_pose[2]) - float(file_pose[2]) + 180.0) % 360.0 - 180.0)
+    return off, turn
+
+
+def stale_relearn(doc: dict | None = None) -> dict | None:
+    """The re-learnt dock `dock_doc` leaves out now (too far from the route file's: RELEARNT_MAX_*), or None."""
+    doc = load() if doc is None else doc
+    if not doc:
+        return None
+    dock_doc(doc)
+    return _RELEARNT_STALE["value"]
+
+
+def dock_doc(doc: dict, *, relearnt: bool = True) -> dict | None:
+    """floor1.json's dock (pose + approach), which board_walk's dock needs -- its pose the one re-learnt at the robot
+    when there is one near enough the file's (RELEARNT_MAX_M / RELEARNT_MAX_DEG). `relearnt` False: the file's pose
+    always (the re-learn's own search, `_relearn_dock`)."""
     name = doc.get("route_file")
     if not name:
         return None
@@ -832,11 +912,33 @@ def dock_doc(doc: dict) -> dict | None:
     if dock is None:
         return None
     dock = dict(dock)
-    learnt = doc.get("dock_relearnt")
+    learnt = doc.get("dock_relearnt") if relearnt else None
     if learnt:
         # re-learnt at the robot this setup (owner 19 Nov: the dock is put down again every time):
         # its pose over the route file's -- the approach, the way home and the line's offset stay
-        dock["pose"] = list(learnt["pose"])
+        stale = None
+        try:
+            off, turn = relearnt_off(learnt["pose"], dock["pose"])
+            if off > RELEARNT_MAX_M or turn > RELEARNT_MAX_DEG:
+                stale = {"pose": list(learnt["pose"]), "file": list(dock["pose"]), "off_m": round(off, 2),
+                         "turn_deg": round(turn, 1), "recorded_at": learnt.get("recorded_at")}
+        except (KeyError, IndexError, TypeError, ValueError):
+            stale = {"pose": learnt.get("pose"), "file": dock.get("pose"), "off_m": None, "turn_deg": None,
+                     "recorded_at": learnt.get("recorded_at")}
+        if stale is None:
+            dock["pose"] = list(learnt["pose"])
+            _RELEARNT_STALE.update(key=None, value=None)
+        else:
+            mark = (str(stale["pose"]), str(stale["file"]))
+            if _RELEARNT_STALE["key"] != mark:
+                logger.warning("the dock re-learnt at the robot (%s, %s) is %s m / %s deg from the route file's %s -- "
+                               "NOT used (the box moved since?): the file's pose; re-learn it ('วัดแท่นใหม่')",
+                               stale["pose"], stale["recorded_at"], stale["off_m"], stale["turn_deg"], stale["file"])
+                turnlog.record("event_walk", phase="dock_relearnt_stale", off_m=stale["off_m"],
+                               turn_deg=stale["turn_deg"])
+            _RELEARNT_STALE.update(key=mark, value=stale)
+    elif relearnt:
+        _RELEARNT_STALE.update(key=None, value=None)
     return dock
 
 
@@ -848,6 +950,13 @@ def spot_steps(spot: dict | None) -> list[dict] | None:
         return None
     if spot.get("dock"):
         return [{"do": "dock"}]
+    if spot.get("straight"):
+        # card 1's Khun Miki at the globe (30 Nov): our own straight line from its `from` point -- the plan as the
+        # phone shows it; a real walk builds it from where she stands (event_tour.leg_steps -> straight_steps)
+        from app import event_tour
+
+        line = event_tour.straight_steps(spot)
+        return None if line is None else [{"do": "undock"}] + line
     if spot.get("steps"):
         return [{"do": "undock"}] + [dict(s) for s in spot["steps"]]
     pose = spot.get("pose")
@@ -925,8 +1034,12 @@ def robot_moving() -> bool:
 
 
 def mic_deaf() -> bool:
-    """What the providers' `send_audio` asks per frame: the mic goes up as silence."""
-    return cue_only_closed() and not robot_moving()
+    """What the providers' `send_audio` asks per frame: the mic goes up as silence. Robot moving or not since
+    25 Nov: the mic opened while she moved only so a spoken stop could reach the stop tools, and in the ceremony
+    app's call those no longer stop anything (owner "ไม่ฟังภาษาไทยกับคำว่าหยุด", app/robot_nav.py
+    `voice_stop_refused`) -- the open mic only let the room's Thai in (20:27: "ไป ต่อ เกิน ไป แล้ว" cut card 1)
+    and could cut her recorded line as a barge-in while she walked or shook hands."""
+    return cue_only_closed()
 
 
 def live_open(*, cue_id: str, brief_th: str | None, max_s: float | None = None) -> bool:
@@ -1013,6 +1126,14 @@ def _basics() -> tuple[str, str, str, list[str]]:
 #: The staff-walk rule, in both blocks: a guest's "พาไป..." never reaches the wheels.
 STAFF_WALKS = ("การเดินของหุ่นทีมงานเป็นคนสั่งเท่านั้น ถ้าแขกขอให้พาไปที่ไหน ให้บอกว่าจะให้ทีมงานช่วยพาไป หรือชี้ทางให้ "
                "ห้ามบอกว่ากำลังเดินไปเอง")
+#: The venue's lights, curtains, screen and sound are the staff's (review 26 Nov, finding 6): the base prompt's rule 7
+#: ("ควบคุมไฟ/แอร์ด้วยเครื่องมือ") and no such tool on the robot -- asked to turn the lights off, she said "ขออภัยค่ะ
+#: ดิฉันไม่มีเครื่องมือสำหรับควบคุมไฟ..." (robot, 26 Nov 10:41) and "The light control feature is not available..." (24 Nov
+#: 18:01): her insides, to guests who just watched the lights go off by themselves. Short fragments quoted, never a whole
+#: sentence she could say back (CLAUDE.md: a full sentence in an instruction is a sentence she says).
+VENUE_BY_STAFF = ("ไฟ ม่าน และเสียงในงานวันนี้ ทีมงานเป็นคนควบคุม ถ้าแขกขอให้เปิด ปิด หรือเปลี่ยน ให้บอกสั้นๆ ว่าวันนี้ทีมงาน"
+                  "ดูแลส่วนนั้นอยู่ แล้วชวนคุยเรื่องโครงการต่อ ห้ามบอกว่าทำแล้ว และห้ามพูดถึงเครื่องมือ ระบบ หรือฟีเจอร์ของตัวเอง "
+                  "(เช่น 'ไม่มีเครื่องมือ' 'feature')")
 #: ...and what is not in the file's facts.
 NO_EVENT_FACT = ("เรื่องของงานที่ไม่อยู่ในข้อมูลข้างบน (กำหนดการ เวลา ของที่ระลึก ที่จอดรถของงาน) ห้ามแต่ง "
                  "ให้บอกอย่างเป็นธรรมชาติว่าทีมงานที่จุดลงทะเบียนช่วยดูให้ได้")
@@ -1032,6 +1153,7 @@ def event_block() -> str:
         "[หุ่นเดินถึง...] มาจากระบบ ไม่ใช่คำพูดของแขก ให้ทำตามทันทีโดยไม่ต้องทวนคำสั่ง และพูดเป็นภาษาของบทสนทนา",
         "ฉากที่เลือกอยู่จะติดมากับผลของเครื่องมือทุกครั้ง (event_scene) ให้ตอบให้เข้ากับฉากนั้น",
         STAFF_WALKS,
+        VENUE_BY_STAFF,
     ]
     if facts:
         lines.append("ข้อมูลงานที่พูดได้ (พูดได้เฉพาะเท่านี้):")
@@ -1301,13 +1423,24 @@ def _spawn(coro) -> None:
 CEREMONY_SAYS = ("event_clip_end",)
 
 
-async def _say(text: str, source: str, still, *, held_language: bool = True) -> bool:
+async def _say(text: str, source: str, still, *, held_language: bool = True,
+               picture: tuple | None = None) -> bool:
     """events.announce for the event host. True = the text reached the model.
     `held_language=False`: the text fixes its own language (a quoted sentence said word for
     word) -- the 🌐 menu's "answer only in X" after it is two orders in one turn (the ceremony
-    cues' rule, events.announce)."""
+    cues' rule, events.announce).
+    `picture`: app/scene_pictures.prepare's answer for this line (owner 29 Nov, "บทไหนภาพไม่ขึ้นก็ทำโมชั่นเลย"):
+    queued the moment the text is out (`put_up`, nothing awaited in between), so the story goes up ahead of her
+    reply's first words -- a line that never went out puts nothing up."""
     from app import events
 
+    if picture is not None:
+        from app import scene_pictures
+
+        sent = await _say(text, source, still, held_language=held_language)
+        if sent:
+            scene_pictures.put_up(picture)
+        return sent
     if source not in CEREMONY_SAYS:
         # Owner 9 Nov, "ไม่งั้นจะปนกัน": nothing of the event host is said into the ceremony --
         # a scene's walk arriving, the roam going home. Asked again after announce's wait
@@ -1514,7 +1647,11 @@ async def _say_line(text: str, source: str, sc: dict, seq: int, stops_seen: int 
     recorded = await _say_recorded(sc, still) if sc.get("recorded") else None
     if recorded is None:
         fixed = _QUOTED.search(text) is not None         # a quoted sentence: its language is its own
-        said = await (_say(text, source, still, held_language=False) if fixed else _say(text, source, still))
+        # the scene's story with this line (`show`, app/scene_pictures.py): checked now, put up when the text is out
+        shown = await _scene_picture(sc, scene_pictures_kind(source), still)
+        pic = {"picture": shown} if shown is not None else {}      # (none = the call exactly as before)
+        said = await (_say(text, source, still, held_language=False, **pic) if fixed
+                      else _say(text, source, still, **pic))
     else:
         said = recorded
         if recorded:
@@ -1591,6 +1728,25 @@ async def _say_line(text: str, source: str, sc: dict, seq: int, stops_seen: int 
     ok = bool(result.get("ok"))
     turnlog.record("event_gesture", scene=sc["id"], action=gesture, ok=ok, error=result.get("error"))
     _perform(sc, seq, "done", said=True, gesture_ok=ok, gesture_error_th=None if ok else result.get("error_th"))
+
+
+def scene_pictures_kind(source: str) -> str | None:
+    """The kind of scene line `_say_line` says for `source` (app/scene_pictures.SOURCE_KIND), None = no picture."""
+    from app import scene_pictures
+
+    return scene_pictures.SOURCE_KIND.get(source)
+
+
+async def _scene_picture(sc: dict, kind: str | None, still=None):
+    """app/scene_pictures.prepare for this line of `sc` -- None when the scene names no story for it (no await then:
+    a scene without `show` goes exactly as before). `still` = the press's own: with no call up, the staff bell rings
+    first (review 29 Nov: the check ran before the line's announce rang it -- the line went out bare)."""
+    from app import scene_pictures
+
+    story = scene_pictures.topic(sc, kind)
+    if story is None:
+        return None
+    return await scene_pictures.prepare(story, str(sc.get("id") or ""), kind, still=still)
 
 
 def _system(tag: str, body: str) -> str:
@@ -1929,14 +2085,21 @@ async def ahead_steps(sc: dict, doc: dict) -> list[dict] | dict:
             return refuse("no_pose", "อ่านตำแหน่งหุ่นไม่ได้ เช็คของบนพื้นข้างหน้าไม่ได้ — ไม่เดิน")
         if hazard is not None:
             return refuse("hazard", "ข้างหน้ามี%s ที่เลเซอร์มองไม่เห็น — ไม่เดิน" % hazard["name_th"])
-    step = {"forward": metres, "speed": FORWARD_SPEED, "label": "เดินออกไปข้างหน้า"}
+    return [ahead_step(sc)]
+
+
+def ahead_step(sc: dict) -> dict:
+    """The one step of a scene's `forward_m` (`ahead_steps` once its floor-hazard check passed), pure:
+    scripts/floor_sim.py walks the same (`debut_steps`, the ceremony's walk out)."""
+    step = {"forward": float(sc["forward_m"]), "speed": BOX_FORWARD_SPEED if sc.get("walk_out_of_box") else FORWARD_SPEED,
+            "label": "เดินออกไปข้างหน้า"}
     if sc.get("pageant") and not sc.get("walk_out_of_box"):
         # the pageant's arm out to the right on the way; out of the box it is down (owner 23 Nov) -- and the box's side
         # right beside her would hold the walk for good
         step["right_clear_m"] = PAGEANT_RIGHT_CLEAR_M
     if sc.get("walk_out_of_box"):
         step["short_ok"] = False                         # all of it, or not out (board_walk's "near enough" is not)
-    return [step]
+    return step
 
 
 async def debut_walk(sc: dict) -> dict:
@@ -1959,10 +2122,11 @@ def ceremony_refusal() -> dict:
     return {"ok": False, "error": CEREMONY_ERROR, "error_th": CEREMONY_ERROR_TH}
 
 
-async def resume() -> dict:
+async def resume(*, stops_seen: int | None = None) -> dict:
     """เดินต่อ: the stopped walk from the step it reached, nothing announced again.
     On arrival she says the scene's line if it is still that scene's spot. Not while the
-    ceremony app is on: the Event page's button (the ceremony's walks are its own steps)."""
+    ceremony app is on: the Event page's button (the ceremony's walks are its own steps).
+    `stops_seen`: the press's `event_walk.stops()` -- a red stop while the steps are planned (pose reads) = no walk."""
     if ceremony_now():
         return ceremony_refusal()
     run = event_walk.current()
@@ -1970,13 +2134,18 @@ async def resume() -> dict:
     on_end, on_event = _count_only, None
     if run is not None and sc is not None and _here(sc) == run.spot:
         on_end, on_event = _callbacks(sc, _spot(run.spot), STATE["seq"])
-    walk = await event_walk.resume_last(on_end=on_end, on_event=on_event)
+    walk = await event_walk.resume_last(on_end=on_end, on_event=on_event, stops_seen=stops_seen)
     if walk.get("ok") and on_end is not _count_only and (STATE["perform"] or {}).get("phase") in ("cut", "stopped"):
         # the walk that was cut goes on: its line (and wave) waits for the arrival again -- the red
         # "never got there" left up read as a fault, and a press of start would stop this walk
         _perform(sc, STATE["seq"], "walking", said=None, gesture_ok=None, gesture_error_th=None)
     return {"ok": bool(walk.get("ok")), "walk": walk,
             **({} if walk.get("ok") else {"error": walk.get("error"), "error_th": walk.get("error_th")})}
+
+
+#: "ตั้งตำแหน่งที่แท่น" in the shut box: the remembered pose written, the board's Q read back under the walk's bar.
+BOX_LOW_Q_TH = ("ใส่ตำแหน่งที่จำไว้ในกล่องให้บอร์ดแล้ว แต่บอร์ดยังไม่แน่ใจตำแหน่ง (Q %s ต้องได้ %s) — เปิดประตูกล่องให้เลเซอร์"
+                "มองเห็นห้องสัก 5 วิ แล้วกดใหม่")
 
 
 async def dock_pose() -> dict:
@@ -1988,6 +2157,25 @@ async def dock_pose() -> dict:
     out = await event_walk.set_dock_pose(dock)
     if out.get("ok") or out.get("error") != "fit" or not dock:
         return out
+    # the room not seen at the dock's pose: maybe the box's door is shut (owner 27 Nov: "จนกว่างานจะเริ่มมันจะอยู่ในกล่อง")
+    # -- the shut box seen as remembered (app/box_view.py) puts its remembered pose back, door shut, nothing moved; only
+    # when that pose is this dock's (review 27 Nov: the box moved after its view was learned, and the OLD pose went back)
+    try:
+        from app import box_view
+
+        boxed = await box_view.set_pose_if_seen(dock)
+    except Exception:                                    # noqa: BLE001 -- the look below, as before
+        logger.exception("dock pose: the box view")
+        boxed = {"ok": False}
+    turnlog.record("event_walk", phase="dock_pose_box", ok=bool(boxed.get("ok")), error=boxed.get("error"),
+                   match=boxed.get("match"), turn=boxed.get("turn"), q=boxed.get("q"), off_m=boxed.get("off_m"))
+    if boxed.get("ok"):
+        return {"ok": True, "fit": out.get("fit"), "q": boxed.get("q"), "by": "box_view", "match": boxed.get("match")}
+    if boxed.get("error") == "low_q":
+        # written, and the board does not trust it (Q under the walk's own bar): the look round the dock cannot help with
+        # the door shut -- the room seen can
+        return {"ok": False, "error": "box_low_q", "q": boxed.get("q"), "fit": out.get("fit"),
+                "error_th": BOX_LOW_Q_TH % (boxed.get("q"), event_walk.MIN_QUALITY)}
     look = await event_walk.find_dock_pose(dock, set_it=False)
     word = look.get("found") or {}
     if word.get("ok") and word.get("on_dock") and float(word.get("shift_m") or 0) >= RELEARN_SAME_M:
@@ -2055,11 +2243,16 @@ def _relearn_note(phase: str, msg_th: str | None) -> None:
 def relearn_view() -> dict:
     """The phone's line for the dock: the last re-learn's phase and words, and whether the dock
     was re-learnt TODAY (a morning check: the dock is put down again at every setup)."""
-    learnt = (load() or {}).get("dock_relearnt")
+    doc = load() or {}
+    learnt = doc.get("dock_relearnt")
     today = time.strftime("%Y-%m-%d")
+    # a re-learnt pose the walks leave out (too far from the route file's dock: dock_doc) is no re-learn of TODAY's
+    # dock either -- the morning card says it, red (walking review 29 Nov)
+    stale = stale_relearn(doc) if learnt else None
     return {"phase": RELEARN["phase"], "msg_th": RELEARN["msg_th"], "at": RELEARN["at"],
             "running": _relearn_running(), "recorded_at": (learnt or {}).get("recorded_at"),
-            "today": bool(learnt and str(learnt.get("recorded_at") or "").startswith(today))}
+            "today": bool(learnt and stale is None and str(learnt.get("recorded_at") or "").startswith(today)),
+            "stale": stale}
 
 
 async def _docking_status() -> str | None:
@@ -2111,7 +2304,11 @@ async def _relearn_dock(stops_seen: int | None) -> dict:
     if event_walk.walking():
         return {"ok": False, "error": "walking", "error_th": event_walk.REASONS_TH["walking"]}
     doc = load() or {}
-    dock = dock_doc(doc)
+    # round the route FILE's dock pose, never a re-learnt one (walking review 29 Nov): a re-learn of the box where it stood
+    # before is what this button must be able to replace -- searched round itself it never found the box moved (it
+    # answered "not found" / "edge"), and only a hand edit of the robot's spots file got the new one in. So every re-learn
+    # lies inside dock_doc's RELEARNT_MAX_* of the file's pose, and is the dock the walks use.
+    dock = dock_doc(doc, relearnt=False)
     if not dock:
         return {"ok": False, "error": "no_dock", "error_th": event_walk.REASONS_TH["no_dock"]}
 
@@ -2198,7 +2395,7 @@ async def _relearn_measure(run) -> None:
     if status != "on_dock":
         _relearn_note("failed", RELEARN_TH["not_docked"])
         return
-    dock = dock_doc(load() or {})
+    dock = dock_doc(load() or {}, relearnt=False)         # the first look's centre (`_relearn_dock`): the file's
     if not dock:
         _relearn_note("failed", event_walk.REASONS_TH["no_dock"])
         return
@@ -2302,12 +2499,14 @@ def _clip_ended(seq: int):
     return ended
 
 
-async def play_clip(clip_id: str, *, by: str = "staff", lead_in: bool = False) -> dict:
+async def play_clip(clip_id: str, *, by: str = "staff", lead_in: bool = False, open_screen: bool = True) -> dict:
     """Staff's button, the host's words and a scene's `clip` all start one here, so all
-    end the same way. Not in the normal mode by voice: event_clip checks that itself."""
+    end the same way. Not in the normal mode by voice: event_clip checks that itself.
+    `open_screen=False`: the ceremony's order (event_clips.play)."""
     from app import event_clips
 
-    return await event_clips.play(clip_id, by=by, lead_in=lead_in, on_end=_clip_ended(STATE["seq"]))
+    return await event_clips.play(clip_id, by=by, lead_in=lead_in, on_end=_clip_ended(STATE["seq"]),
+                                  open_screen=open_screen)
 
 
 async def start_scene(scene_id: str, *, stop_index: int = 0, stops_seen: int | None = None) -> dict:
@@ -2398,7 +2597,7 @@ async def start_scene(scene_id: str, *, stop_index: int = 0, stops_seen: int | N
                      **({"gesture": "pageant"} if sc["pageant"] else {}))
         if text:
             # and the red stop: the walk it announces is over (review 10 Nov)
-            _spawn(_say(text, "event_scene", lambda: STATE["seq"] == seq and event_walk.stops() == seen))
+            _spawn(_say_start(sc, text, lambda: STATE["seq"] == seq and event_walk.stops() == seen))
         if (sc["pageant"] or sc["say_on_walk"]) and not sc.get("walk_out_of_box"):
             # ...except the pageant (owner 9 Nov: "โบกไปด้วยระหว่างเดิน"): once the wheels turn --
             # and a say_on_walk scene's line with it (owner 10 Nov: "เดินไปด้านหน้าพร้อมโบกมือและพูด").
@@ -2418,6 +2617,12 @@ async def start_scene(scene_id: str, *, stop_index: int = 0, stops_seen: int | N
     clip = await play_clip(sc["clip"], by="scene", lead_in=bool(text)) if sc["clip"] else None
     return {"ok": True, "scene": scene_id, "stop": STATE["stop"], "walk": walk,
             "approach": approach, "clip": clip, "roam": roam, "speaks": bool(text)}
+
+
+async def _say_start(sc: dict, text: str, still) -> bool:
+    """The line as a scene's walk sets out, with the scene's `start` story when it names one (app/scene_pictures.py)."""
+    shown = await _scene_picture(sc, "start", still)
+    return await _say(text, "event_scene", still, **({"picture": shown} if shown is not None else {}))
 
 
 async def _on_walk(sc: dict, seq: int, run, stops_seen: int) -> None:
@@ -2453,12 +2658,23 @@ async def _on_walk(sc: dict, seq: int, run, stops_seen: int) -> None:
         await _say_line(text, "event_walk_line", sc, seq, stops_seen, on_walk=True)
 
 
-async def next_stop(*, stops_seen: int | None = None) -> dict:
+#: "ไปจุดถัดไป" pressed from a page that showed another stop (`next_stop`'s `at`).
+NEXT_STALE_TH = "หุ่นไปจุดอื่นแล้ว (หน้าจอยังไม่อัปเดต) — ดูว่าตอนนี้หุ่นอยู่จุดไหน แล้วค่อยกดใหม่"
+
+
+async def next_stop(*, stops_seen: int | None = None, at: int | None = None, scene_id: str | None = None) -> dict:
+    """"ไปจุดถัดไป": the stop after the one she is at. `at` (and `scene_id`) = the stop (and scene) the page showed as hers
+    when it was pressed: any other now = refused (review 27 Nov B1: a retry after a press whose answer never came, or a
+    second phone, walked her one table further each time -- STATE["stop"] + 1 of a stop already moved on). None = as
+    before."""
     if ceremony_now():
         return ceremony_refusal()
     sc = current()
     if sc is None or not sc.get("stops"):
         return {"ok": False, "error": "no_stops", "error_th": "ฉากนี้ไม่มีจุดถัดไป"}
+    if (at is not None and at != STATE["stop"]) or (scene_id is not None and scene_id != sc["id"]):
+        turnlog.record("event_scene", scene=sc["id"], refused="stale_next", at=at, stop=STATE["stop"])
+        return {"ok": False, "error": "stale", "error_th": NEXT_STALE_TH}
     nxt = STATE["stop"] + 1
     if nxt >= len(sc["stops"]):
         return {"ok": False, "error": "last_stop", "error_th": "นี่คือจุดสุดท้ายของฉากนี้แล้ว"}
@@ -2496,21 +2712,90 @@ async def go_stop(index: int, *, stops_seen: int | None = None) -> dict:
             "speaks": bool(text) or bool(walk and walk.get("ok"))}
 
 
-async def go_spot(spot_id: str, *, stops_seen: int | None = None, head_on: bool = False) -> dict:
+async def _start_gate_again(spot_id: str, name: str, build, still, **start_kw) -> dict:
+    """event_walk.start of the steps `build()` gives (awaited, from where she stands now), asked again while the map's
+    start gates refuse it (board_walk's Q / the lidar's fit: event_tour._GATE_STOP) -- every event_tour.GATE_AGAIN_GAP_S
+    for event_tour.GATE_AGAIN_S from the first refusal, card 1's legs' own rule (walking audit 29 Nov: Khun Miki and two
+    guests round her at the globe covered the walls the board's map has -- the lidar 0.13-0.19 on it -- and "กลับแท่น" was
+    refused 10 of 10 in the simulator, never asked again; card 1's legs had GATE_AGAIN since 26 Nov). `still()` False (a
+    person's stop, another press) = no more. Any other answer is the walk's, as before. -> the last start's answer."""
+    from app import event_tour
+
+    first = None
+    steps = await build()
+    while True:
+        walk = await event_walk.start(spot_id, name, steps, **start_kw)
+        if walk.get("ok") or walk.get("error") != "gate":
+            return walk
+        reason = event_tour._refused_out(walk).get("reason") or ""
+        if not (isinstance(reason, str) and event_tour._GATE_STOP.match(reason)) or not still():
+            return walk
+        now = time.monotonic()
+        first = now if first is None else first
+        if now - first + event_tour.GATE_AGAIN_GAP_S > event_tour.GATE_AGAIN_S:
+            return walk
+        turnlog.record("event_walk", phase="gate_again", spot=spot_id, reason=reason[:120])
+        await asyncio.sleep(event_tour.GATE_AGAIN_GAP_S)
+        if not still():
+            return walk
+        steps = await build()
+
+
+async def go_spot(spot_id: str, *, stops_seen: int | None = None, head_on: bool = False,
+                  dock_checked: bool = False) -> dict:
     """Walk only (the staff page's spot list): no scene, nothing said. `head_on`: card 1's walk to a handshake done by
-    hand (event_tour.event_hand, event_order.opening_hand) -- the way in the card would have come (walk_steps)."""
+    hand (event_tour.event_hand, event_order.opening_hand) -- the way in the card would have come (walk_steps).
+
+    A spot with a `meet` (card 3's beside_globe, owner 26 Nov ~00:20) is walked to in three parts, all in this call:
+    the meet's spot, its gesture there, then this spot (`_meet`). The answer is the LAST walk's (its run id is what the
+    ceremony order's mark follows to "done"): the press takes the walk in and the gesture, ~30 s more than a plain walk
+    -- the order's mark is "running" all that time, and fails with the reason when card 3 ends before the last walk.
+
+    Walking audit 29 Nov: the walk's first turn before the map's gates (event_tour.turn_first), and a walk those gates
+    refuse asked again (`_start_gate_again`). The dock's spot (`dock`) pressed from the spot list with her beside the dock,
+    off its contacts: refused as "กลับแท่น" refuses it (`_at_the_dock_off_contacts`; `dock_checked`: go_home asked it)."""
     doc = load() or {}
     spot = (doc.get("spots") or {}).get(spot_id)
     if spot is None:
         return {"ok": False, "error": "no_spot", "error_th": "ไม่พบจุดนี้"}
+    if spot.get("dock") and not dock_checked:
+        # the spot list's "แท่นชาร์จ" is go_home's map walk without go_home: the same rule (walking review 29 Nov #2) --
+        # an inch off the contacts beside the guests is not a walk out to the approach and a 1.9 m reverse back
+        at_dock = await _at_the_dock_off_contacts(dock_doc(doc))
+        if at_dock is not None:
+            turnlog.record("event_walk", phase="refused", spot=spot_id, reason="at_dock")
+            return {"ok": False, "error": "at_dock", "error_th": at_dock}
     from app import event_roam
 
     await event_roam.stop("staff")                       # her walk now, not the list's
     await event_pageant.end("spot")
     await event_walk.stop("replaced")
     STATE["seq"] += 1
+    seq = STATE["seq"]
     seen = event_walk.stops() if stops_seen is None else stops_seen
     show = spot.get("show") if isinstance(spot.get("show"), dict) else {}
+    if show:
+        # card 3 pressed while a film still plays (the Story video, condo-voice-75's cue clip): staff pressing card 3 means
+        # "move on" -- the film's quiet would drop both of the walk's recorded lines (card 3 review 26 Nov)
+        try:
+            from app import event_clips
+
+            if event_clips.active():
+                await event_clips.stop("card3")
+                turnlog.record("event_walk", phase="film_stopped", spot=spot_id)
+        except Exception:                                # noqa: BLE001 -- never the walk's end
+            logger.exception("spot %s: the film before the walk", spot_id)
+    # a walk to this spot has its lights (owner 25 Nov ~18:40, card 3: "เปิดอันที่สามเพิ่มมา"; CEREMONY_LIGHTS spot.<id>)
+    # -- sent once a walk of this press has STARTED (the meet's walk in, or the walk itself): review 27 Nov #6, they
+    # went with the press, and a walk refused (in_box, arm_not_rest, pose_busy, the hand drive) switched them all the same
+    from app import event_tour
+
+    lit = {"sent": False}
+
+    def lights() -> None:
+        if not lit["sent"]:
+            lit["sent"] = True
+            event_tour.lights_moment("spot." + spot_id)
     if show:
         # card 3 (owner 25 Nov ~04:40: "ตอนไปการ์ด 3 จอก็ไม่ควรขึ้นของการ์ด 2 ไหม"): card 2's last slide down, the hall's
         # stage back to its held logo (face_mirror.motion(None, None) -- condo-voice-75's tested way down; a no-op when
@@ -2521,27 +2806,426 @@ async def go_spot(spot_id: str, *, stops_seen: int | None = None, head_on: bool 
             face_mirror.motion(None, None)
         except Exception:                                # noqa: BLE001 -- the screen never stops a walk
             logger.exception("spot %s: card 2's slide down", spot_id)
-    walk = await event_walk.start(spot_id, spot["name_th"], await walk_steps(spot, doc, head_on=head_on),
-                                  dock=dock_doc(doc), on_end=_arrived_show(spot_id, show, seen) if show else _count_only,
-                                  stops_seen=stops_seen)
-    if walk.get("ok") and show.get("first"):
+    meet = None if head_on else meet_of(spot, doc.get("spots") or {})
+    met = None
+    if meet is not None and _meet_fresh(spot_id):
+        # card 3 again after its walk on ended short (owner 26 Nov "C", review #4): Khun Miki was invited a moment ago --
+        # on to the globe from where she stands, not back to the counter for a second invitation
+        met = {"ok": True, "skipped": "fresh"}
+        turnlog.record("event_walk", phase="meet_skipped", spot=spot_id,
+                       ago_s=round(time.time() - float(_MEET_DONE.get("at") or 0.0), 1))
+    elif meet is not None:
+        met = await _meet(spot_id, meet, doc, seq, seen, line=show.get("first") if show else None, on_walk=lights)
+        if not met.get("ok"):
+            # card 3 ends here (a stop, another press, not at Khun Miki): never on to the globe by itself
+            return {"ok": False, "walk": met.get("walk"), "meet": met, "error": met.get("error"),
+                    "error_th": met.get("error_th")}
+    async def spot_walk() -> list[dict] | None:
+        steps = await walk_steps(spot, doc, head_on=head_on)
+        if met is not None and met.get("skipped"):
+            steps = past_points_dropped(steps, await event_tour._where())
+        if met is not None:
+            steps = after_invitation_steps(steps)       # Khun Miki follows her from here: every turn at the slow rate
+        return event_tour.turn_first(steps)             # its first turn before the map's gates (walking audit 29 Nov)
+
+    walk = await _start_gate_again(spot_id, spot["name_th"], spot_walk,
+                                   lambda: STATE["seq"] == seq and event_walk.stops() == seen,
+                                   dock=dock_doc(doc),
+                                   on_end=_arrived_show(spot_id, show, seen, spot.get("pose")) if show else _count_only,
+                                   # after the meet: any person's stop since the PRESS refuses it, and it is not the
+                                   # press -- the page's poll keeps it alive, as card 1's later legs (event_tour)
+                                   **({"stops_seen": seen, "beat": False} if met is not None else {"stops_seen": stops_seen}))
+    if walk.get("ok"):
+        lights()                                         # (sent already when the meet's walk in started)
+    if met is not None:
+        turnlog.record("event_walk", phase="meet_on", spot=spot_id, ok=bool(walk.get("ok")),
+                       error=None if walk.get("ok") else walk.get("error"))
+        # what a press again reads (`_meet_fresh`): the invitation's time (a skipped meet keeps the first one's), and the
+        # walk on -- the latest run now, and whether it set out at all
+        cur = event_walk.current()
+        _MEET_DONE.update(spot=spot_id, at=(_MEET_DONE.get("at") if met.get("skipped") else time.time()),
+                          at_m=time.monotonic(),
+                          run=getattr(cur, "id", None),
+                          onward=(walk.get("run") or {}).get("id") if walk.get("ok") else None)
+    said_at_meet = bool(((met or {}).get("gesture") or {}).get("said_first"))
+    if walk.get("ok") and show.get("first") and ((met or {}).get("skipped") or said_at_meet):
+        # her line was said with the invitation's arm at Khun Miki (owner 27 Nov), or a moment ago (pressed again): the
+        # hall's music with the walk on at once -- the walk's own start leaves it to the line (event_walk._catwalk).
+        # Only while THIS walk still goes (review 27 Nov): stopped or over by now, its end (event_walk._catwalk "end")
+        # has been and gone, and music started after it would play on with nothing to end it
+        if _walk_still_on(walk):
+            event_tour.music("walk", track="walk")
+    elif walk.get("ok") and show.get("first") and not (met or {}).get("skipped"):
+        # (card 3 again after a short walk on: "one more surprise ... Emma will take you there" was said already)
         # owner 25 Nov 01:57 (card 3): "หุ่นกับมิกิว่ามีอะไรจะเซอร์ไพรอีกอย่าง ถ้าอยากรู้ ... emma พาไปดูเอง" -- and after
         # rehearsal 5: "การ์ด 3 ตอนพูดก็เดินไปด้วยเลยไหม". Over the walk, once it has set out (its arm rested first: her
         # talking arm cannot take the rest away -- rehearsal 5's arm_not_rest; while the wheels turn the app refuses
         # her gestures). Not said (no take, a stop) = the walk as ever.
         _spawn(_walk_line(spot_id, show["first"], seen))
-    return {"ok": bool(walk.get("ok")), "walk": walk, **({} if walk.get("ok") else
-                                                          {"error": walk.get("error"),
-                                                           "error_th": walk.get("error_th")})}
+    return {"ok": bool(walk.get("ok")), "walk": walk, **({"meet": met} if met is not None else {}),
+            **({} if walk.get("ok") else {"error": walk.get("error"), "error_th": walk.get("error_th")})}
+
+
+# ---- card 3's meet: to Khun Miki, the invitation, then the globe (owner 26 Nov ~00:20) -----------------------------
+# Owner, after the rehearsal: "ตอนจะให้มิกิไปลูกโลก ให้หุ่นเดินมาหามิกิที่หน้าเคาน์เตอร์แล้วก็เอามือซ้ายขึ้นเหมือนเชิญ ให้เดินตามมา".
+# A spot's `meet` in the event file: {"spot": <id>, "gesture": <body id>, "hold_s": s, "glide": m/s}. Taken off = the walk
+# straight to the spot, as before. Every part is the robot's own path, nothing new: the walk in is card 1's counter leg
+# (event_tour.leg_steps, head-on, glided), each walk goes through event_walk.start (the arm rested before the wheels,
+# the red stop, the page's heartbeat, the face), the gesture is staff's press (robot_body.staff_request) asked only
+# with no walk on (the app and robot_face_link refuse an arm while the server walks).
+
+#: The least time she stands with the invitation from when the arm goes up, whatever the app says (`hold_s` is kept in
+#: 0..this). The arm's own hold and its way down are the recorded pose's (BodyGestures: the frames, the last stretched
+#: to >= 2 s, then group 99): the server cannot hold an arm up, only wait for it to be down.
+MEET_HOLD_MAX_S = 6.0
+#: The app's "started" for the gesture within this of its accepted request; its terminal row ("done") within
+#: MEET_DONE_S -- a recorded pose is at most 12 s (BodyGestures.MAX_TOTAL_MS) and group 99 a few more. Neither = the
+#: walk on is still asked: its own arm rest is the app's answer on the arm (busy = no walk, card 3 ends there).
+MEET_START_S = 8.0
+MEET_DONE_S = 30.0
+#: How often the walk in and the arm are looked at.
+MEET_TICK_S = 0.2
+#: A walk in that has not ended in this long is stopped (its own switches end it long before: event_walk.NO_OUTPUT_S).
+MEET_WALK_MAX_S = 300.0
+#: For the phone, when card 3 ended at the meet.
+MEET_ERRORS_TH = {
+    "meet_cut": "ไม่ถึงข้างคุณมิกิ — ไม่เดินไปลูกโลกต่อ",
+    "replaced": "มีการกดคำสั่งอื่นระหว่างการ์ด 3 — ไม่เดินไปลูกโลกต่อ",
+    "arm_stopped": "แขนถูกหยุดระหว่างท่าเชิญ (ปุ่มหยุด/B บนหุ่น) — ไม่เดินไปลูกโลกต่อ",
+}
+
+
+def meet_of(spot: dict | None, spots: dict) -> dict | None:
+    """A spot's `meet`, checked: {"spot", "gesture", "hold_s", "glide"} or None (none, or one that cannot be done --
+    logged: the walk then goes straight to the spot, as before the meet). The meet's spot is another spot she can stand
+    at (not this one, not the dock, not one that walks on from another); the gesture an arm id of the robot's (never a
+    stop, never the handshake: its hand is held out for someone to take, and the app's own lowering of it is not ours to
+    wait for here)."""
+    raw = (spot or {}).get("meet")
+    if raw is None:
+        return None
+    if not getattr(settings, "card3_meet", True):
+        # owner 29 Nov, card 3's times (~69 s, most of it slow turns with Khun Miki behind her): "ไปลูกโลกตรงเลย" --
+        # CARD3_MEET off: no walk to Khun Miki first, no invitation; straight to the spot (he walks over himself).
+        # The meet stays in the event file: on again = as it was
+        return None
+    from app import robot_contracts as rc
+
+    target = raw.get("spot") if isinstance(raw, dict) else None
+    there = spots.get(target) if isinstance(target, str) else None
+    gesture = raw.get("gesture") if isinstance(raw, dict) else None
+    hold = raw.get("hold_s", 0.0) if isinstance(raw, dict) else None
+    glide = raw.get("glide") if isinstance(raw, dict) else None
+    from app import event_tour
+
+    ok = (there is not None and target != (spot or {}).get("id") and not there.get("dock") and not there.get("from_spot")
+          and spot_steps(there) is not None
+          and _gesture_ok(gesture) and gesture != "handshake" and rc.BODY_KINDS.get(gesture) == "arm"
+          and isinstance(hold, (int, float)) and not isinstance(hold, bool) and 0.0 <= float(hold) <= MEET_HOLD_MAX_S
+          and (glide is None or (isinstance(glide, (int, float)) and not isinstance(glide, bool)
+                                 and event_tour.GLIDE_MIN <= float(glide) <= event_tour.GLIDE_MAX)))
+    if not ok:
+        logger.warning("spot %s: its meet %r cannot be done -- walked to straight, as before", (spot or {}).get("id"), raw)
+        return None
+    return {"spot": target, "gesture": gesture, "hold_s": float(hold), "glide": None if glide is None else float(glide)}
+
+
+def meet_leg(there: dict, here, dock: dict | None, meet: dict, *, spots: dict | None = None) -> list[dict] | None:
+    """The walk to the meet's spot from `here` (x, y, heading deg): card 1's counter leg -- the spot's head-on point first
+    (`head_on_m`), then straight in, glided at the meet's speed when it has one (event_tour.leg_steps). Pure:
+    scripts/floor_sim.py walks the same. `spots` (the event file's): standing at a spot with a `leave_via` -- the
+    globe's own, card 3 pressed again there -- out by that way first (event_tour.leave_step), as every other walk from
+    there (walk_steps). Review 26 Nov: without them the meet from the globe was ONE glide at 0.6 m/s from (-6.52, 0.37)
+    to Khun Miki's head-on point whose centre line ran through the cabinet's box (x -7.7..-6.7, y -2.0..-0.7), next to
+    card 1's guests' places -- where the lidar may not see it."""
+    from app import event_tour
+
+    # its first turn before the map's gates (event_tour.turn_first, walking audit 29 Nov: card 3 pressed at the guests')
+    return event_tour.turn_first(event_tour.leg_steps(there, here, dock, head_on=True, glide=meet.get("glide"),
+                                                      spots=spots))
+
+
+#: Card 3 pressed again (owner 26 Nov "C", review #4: a guest on the corner 45 s, or the red stop, and the press walked her
+#: back to Khun Miki and invited him again): the invitation this recent, and nothing walked since but its own walk on --
+#: which did not arrive, or never set out = on to the globe, no second invitation. Anything else = the meet as ever.
+MEET_FRESH_S = 300.0
+#: {"spot", "at": the invitation's time.time(), "run": the latest run after the walk on was asked, "onward": its id | None}
+_MEET_DONE: dict = {}
+
+
+def _meet_fresh(spot_id: str) -> bool:
+    m = _MEET_DONE
+    if m.get("spot") != spot_id or time.time() - float(m.get("at") or 0.0) > MEET_FRESH_S:
+        return False
+    run = event_walk.current()
+    if getattr(run, "id", None) != m.get("run"):
+        return False                                     # something walked since: the meet again
+    try:
+        from app import event_drive
+
+        if event_drive.driven_within(max(0.0, time.monotonic() - float(m.get("at_m") or 0.0))):
+            return False                                 # driven by hand since (no Run of event_walk): the meet again
+    except Exception:                                    # noqa: BLE001 -- not knowing: the meet again
+        return False
+    if m.get("onward") is None:
+        return True                                      # the walk on never set out: nothing walked since the invitation
+    return getattr(run, "state", None) not in ("arrived", "starting", "walking")
+
+
+def past_points_dropped(steps: list[dict] | None, here) -> list[dict] | None:
+    """The walk on again from where it stopped: the first glide's leading points she is already past dropped (past a
+    point = beyond it along its line to the next one), so a stop between the corner and the globe does not walk back to
+    the corner -- turning round with Khun Miki behind her. The last point is always kept. Pure."""
+    if not steps or here is None:
+        return steps
+    out = [dict(s) for s in steps]
+    for s in out:
+        pts = s.get("glide")
+        if not pts:
+            continue
+        pts = [list(p) for p in pts]
+        while len(pts) > 1:
+            (ax, ay), (bx, by) = pts[0][:2], pts[1][:2]
+            if (float(here[0]) - ax) * (bx - ax) + (float(here[1]) - ay) * (by - ay) <= 0:
+                break
+            pts.pop(0)
+        s["glide"] = pts
+        break
+    return out
+
+
+def after_invitation_steps(steps: list[dict] | None) -> list[dict] | None:
+    """The walk on to the spot after the meet's invitation (card 3: from Khun Miki's spot to the globe), every turn in it
+    at the watched turn's rate, event_tour.TURN_W_SPIN 0.3: the glides' own (their `w_spin`, board_walk `_glide_turn`)
+    and the turn steps. Review 26 Nov: Khun Miki follows her from there -- BEHIND her, where the lidar does not look --
+    and the walk's first turn (~112 deg, to the first point west) is right next to him, at board_walk.GLIDE_W_SPIN 0.5
+    until then (board_walk TURN_W_SPIN_MAX's note: a guest behind her was touched in the simulator at the quicker rate;
+    the globe's own turn out was 0.3 already). A step that asks slower keeps its own. Pure. The price: ~7.5 s more of
+    turning on the way -- 51 -> 58.5 s from Khun Miki's spot to the globe in scripts/floor_sim.py's lobby (seeds 4-6,
+    card 1's guests standing or not; a gate before the robot, not a measurement of it)."""
+    from app import event_tour
+
+    if not steps:
+        return steps
+    slow = float(event_tour.TURN_W_SPIN)
+    out = []
+    for s in steps:
+        if s.get("glide") or (s.get("do") == "turn" and s.get("face") is not None):
+            asked = s.get("w_spin")
+            s = dict(s, w_spin=min(float(asked), slow) if isinstance(asked, (int, float)) and not isinstance(asked, bool)
+                     else slow)
+            last = s.get("face_w_spin")
+            if s.get("glide") and isinstance(last, (int, float)) and not isinstance(last, bool) and float(last) > slow:
+                s["face_w_spin"] = slow                  # the glide's last turn's own rate (the globe's): never quicker
+        out.append(s)
+    return out
+
+
+async def _meet(spot_id: str, meet: dict, doc: dict, seq: int, seen: int, *, line: dict | None = None,
+                on_walk: Callable[[], None] | None = None) -> dict:
+    """Parts 1 and 2 of a walk with a `meet`: the walk to the meet's spot, watched to its end, then the gesture there,
+    waited out. {"ok": True, "gesture": {...}} = on to the spot; {"ok": False, "error", "error_th", "walk"} = card 3 ends
+    here. A person's stop (any of them: `stops()`), another press (STATE["seq"]), the walk in not arriving, the arm
+    stopped on the robot -- each ends it. The gesture refused or never answered does NOT: logged, and on."""
+    from app import event_tour
+
+    there = (doc.get("spots") or {})[meet["spot"]]
+
+    def still() -> bool:
+        return STATE["seq"] == seq and event_walk.stops() == seen
+
+    async def meet_walk() -> list[dict] | None:
+        here = await event_tour._where()
+        return (meet_leg(there, here, dock_doc(doc), meet, spots=doc.get("spots")) if here is not None
+                else await steps_from_here(event_tour.head_on_steps(there, spot_steps(there)), doc))
+
+    # refused by the map's gates (card 3 pressed at the guests', people round her): asked again (`_start_gate_again`)
+    walk = await _start_gate_again(meet["spot"], there["name_th"], meet_walk, still, dock=dock_doc(doc),
+                                   on_end=_count_only, stops_seen=seen)
+    turnlog.record("event_walk", phase="meet_walk", spot=spot_id, to=meet["spot"], ok=bool(walk.get("ok")),
+                   error=None if walk.get("ok") else walk.get("error"))
+    if not walk.get("ok"):
+        return {"ok": False, "error": walk.get("error"), "error_th": walk.get("error_th"), "walk": walk, "part": "walk"}
+    if on_walk is not None:
+        on_walk()                                        # the press's walk has started (go_spot's spot lights)
+    run = event_walk.current()
+    want = (walk.get("run") or {}).get("id")
+    t0 = time.monotonic()
+    while run is not None and (want is None or run.id == want) and run.state in ("starting", "walking"):
+        if time.monotonic() - t0 > MEET_WALK_MAX_S:
+            with contextlib.suppress(Exception):
+                await event_walk._stop_run(run, "cancelled")
+            break
+        await asyncio.sleep(MEET_TICK_S)
+    arrived = run is not None and (want is None or run.id == want) and run.state == "arrived"
+    view = run.view() if run is not None else None
+    if not still():
+        return _meet_ended(spot_id, "replaced" if STATE["seq"] != seq else "stopped", view)
+    if not arrived and run is not None and (want is None or run.id == want) and _reached_low_q(run):
+        # at Khun Miki, the Q check after the last step's point and heading (event_tour._reached_low_q's rule, walking
+        # audit 29 Nov): she stands there -- the invitation, and the walk on asks Q at its own start gate
+        turnlog.record("event_walk", phase="meet_low_q_end", spot=spot_id, reason=(run.reason or "")[:120])
+        arrived = True
+    if not arrived:
+        reason = getattr(run, "reason", None)
+        return _meet_ended(spot_id, "meet_cut", view,
+                           detail_th=(view or {}).get("reason_th") or event_walk.REASONS_TH.get(reason or "", reason))
+    gesture = await _meet_gesture(spot_id, meet, still, line=line, seen=seen)
+    if not still():
+        return _meet_ended(spot_id, "replaced" if STATE["seq"] != seq else "stopped", view)
+    if gesture.get("state") == "stopped":
+        return _meet_ended(spot_id, "arm_stopped", view)
+    return {"ok": True, "gesture": gesture, "walk": walk}
+
+
+def _reached_low_q(run) -> bool:
+    """card 3's meet walk ended ONLY on board_walk's Q check of its LAST step (event_tour._LOW_Q_END: that check comes
+    after the step reached its point and its heading) -- she stands at Khun Miki's. The walking review's fix 4 for card
+    1's legs (event_tour._reached_low_q), the same rule: a walker that set out, its last step's line, no stop of anyone's
+    (a person's stop is the caller's `still()`, asked first)."""
+    from app import event_tour
+
+    if getattr(run, "state", None) not in ("stopped", "failed") or not getattr(run, "saw_started", False):
+        return False
+    reason = getattr(run, "reason", None)
+    m = event_tour._LOW_Q_END.match(reason) if isinstance(reason, str) else None
+    return m is not None and int(m.group(1)) == len(getattr(run, "steps", None) or [])
+
+
+def _meet_ended(spot_id: str, why: str, view: dict | None, *, detail_th: str | None = None) -> dict:
+    if why == "stopped":
+        key = event_walk.STATE.get("last_stop") or "staff"
+        th = event_walk.REASONS_TH.get(key, key)
+    else:
+        th = MEET_ERRORS_TH[why] + (" (%s)" % detail_th if detail_th else "")
+    turnlog.record("event_walk", phase="meet_ended", spot=spot_id, why=why)
+    return {"ok": False, "error": why, "error_th": th, "walk": {"ok": False, "run": view}}
+
+
+#: Card 3's invitation under way (`_meet_gesture`, from its first tick to its answer): its line and its left arm are ONE
+#: gesture, and her talking arm (app/speech_gestures.py) keeps out of it -- `meet_holds_arm`.
+_MEETING = {"n": 0}
+
+
+def meet_holds_arm() -> bool:
+    """Her talking arm (speech_gestures._why_not) keeps out: card 3's invitation is under way (`_MEETING`), or a spot's
+    reveal shows (`_SHOWING`: the right hand and the arrival line at the globe). Rehearsal 28 Nov 01:27:12: the
+    invitation's line got a talking beat (raise_left_arm, 0.8 s into it -- SPEECH_GESTURE_FIRST_S, the same 0.8 s as
+    event_tour.HAND_AFTER_LINE_S), the invitation's own left arm was refused `busy` ten times until the line was over,
+    then went up again in silence for 7.3 s (owner: "เหมือนพูดไปประโยคหนึ่ง อีกประโยคเงียบ")."""
+    return _MEETING["n"] > 0 or _SHOWING["n"] > 0
+
+
+async def _meet_gesture(spot_id: str, meet: dict, still, *, line: dict | None = None, seen: int | None = None) -> dict:
+    """`_meet_gesture_held` with the arm held from her talking beats all through it (`meet_holds_arm`)."""
+    _MEETING["n"] += 1
+    try:
+        return await _meet_gesture_held(spot_id, meet, still, line=line, seen=seen)
+    finally:
+        _MEETING["n"] -= 1
+
+
+async def _meet_gesture_held(spot_id: str, meet: dict, still, *, line: dict | None = None,
+                             seen: int | None = None) -> dict:
+    """The meet's gesture, standing: asked once the base is still (as card 1's handshake: the arm is refused
+    `navigating` while the base moves), then its rows waited for -- "done" (the arm down: the recorded pose ends in group
+    99) and at least `hold_s` from when it went up. {"state": done | failed | stopped | refused | silent | no_end | gone}.
+    Only "stopped" ends card 3 (the arm stopped on the robot: B, the red stop); the rest are logged and she walks on --
+    the walk's own rest of the arm is then the app's word on it."""
+    from app import robot_body
+
+    gesture = meet["gesture"]
+    deadline = time.monotonic() + STILL_WAIT_S
+    while _robot_settling() and still() and time.monotonic() < deadline:
+        await asyncio.sleep(0.25)
+    if not still():
+        return {"state": "gone"}
+    # the spot's `first` line WITH the invitation (owner 27 Nov rehearsal: "เชิญที่เสียงกับท่าไม่พร้อมกันมันดีเลย์ไป" --
+    # the left arm went up at 10:50:12, "Khun Miki, there's one more thing ..." came at 10:50:29 on the walk on): it starts
+    # just before the arm (then "มือทำก่อนเสียง": HAND_AFTER_LINE_S), and is over before the walk on
+    said_seen = event_walk.stops() if seen is None else seen
+    # `first`: her line's first word out (True) or not coming (False) -- `_spot_line` itself goes on to the END of her
+    # voice, so it says the word through `on_first` (review 27 Nov: the arm's lead counted from the task being made)
+    talk: dict = {"task": None, "first": None}
+
+    def say() -> None:
+        if line and talk["task"] is None and still():
+            talk["task"] = asyncio.ensure_future(_spot_line(spot_id, line, said_seen, "first",
+                                                            on_first=lambda ok: talk.update(first=bool(ok))))
+
+    def first():
+        if talk["first"] is not None:
+            return talk["first"]
+        return event_tour.first_word(talk["task"])       # (over without saying = not coming)
+
+    async def said() -> bool:
+        if talk["task"] is None:
+            return False
+        try:
+            return bool(await talk["task"])
+        except Exception:                                # noqa: BLE001 -- a line never ends card 3
+            logger.exception("spot %s: the invitation's line", spot_id)
+            return False
+
+    from app import event_tour
+
+    if line:
+        # her line FIRST, the arm event_tour.HAND_AFTER_LINE_S after its first word (owner 27 Nov after the rehearsal:
+        # "มือทำก่อนเสียง")
+        say()
+        if await event_tour.hand_after_line(first, lambda: None if still() else "gone") is not None:
+            if talk["task"] is not None:
+                talk["task"].cancel()
+            return {"state": "gone"}
+    asked = time.time()
+    result = await _gesture(gesture)
+    if not result.get("ok"):
+        turnlog.record("event_walk", phase="meet_gesture", spot=spot_id, gesture=gesture, ok=False,
+                       state="refused", error=result.get("error"))
+        say()                                            # no arm: the invitation in words all the same
+        return {"state": "refused", "error": result.get("error"), "error_th": result.get("error_th"),
+                "said_first": await said()}
+    t0 = time.monotonic()
+    up: float | None = None
+    state = None
+    while True:
+        if not still():
+            if talk["task"] is not None:
+                talk["task"].cancel()
+            return {"state": "gone"}
+        st = robot_body.STATE
+        if st.get("last_action") == gesture and float(st.get("at") or 0.0) >= asked:
+            state = st.get("state")
+            if state == "started" and up is None:
+                up = time.monotonic()
+                say()
+            if state in ("failed", "stopped"):
+                break
+            if state == "done" and time.monotonic() >= (up if up is not None else t0) + meet["hold_s"]:
+                break
+        waited = time.monotonic() - t0
+        if state is None and waited > MEET_START_S:
+            state = "silent"
+            break
+        if waited > MEET_DONE_S:
+            state = "no_end"
+            break
+        await asyncio.sleep(MEET_TICK_S)
+    turnlog.record("event_walk", phase="meet_gesture", spot=spot_id, gesture=gesture, ok=state == "done", state=state,
+                   seconds=round(time.monotonic() - t0, 1))
+    if state != "stopped":
+        say()                                            # (no "started" row heard: said now, before the walk on)
+    return {"state": state, "said_first": await said()}
 
 
 #: A spot's `show` line: her voice over within this (s) before what comes next.
 SHOW_LINE_MAX_S = 20.0
 
 
-async def _spot_line(spot_id: str, rec: dict, seen: int, what: str) -> bool:
+async def _spot_line(spot_id: str, rec: dict, seen: int, what: str, *, on_first=None) -> bool:
     """A spot's recorded `show` line (pinned like a scene's `recorded`), through event_cues.play_line as the debut's and
-    Khun Miki's are, and waited out. Not played (not this take, no call, a stop) = nothing said, logged."""
+    Khun Miki's are, and waited out. Not played (not this take, no call, a stop) = nothing said, logged. `on_first(said)`:
+    told once play_line answers -- her first word out, or not coming (card 3's invitation counts its arm from it)."""
     from app import event_cues, event_tour
 
     entry = _recorded_entry({"id": "spot %s %s" % (spot_id, what), "recorded": rec})
@@ -2554,6 +3238,9 @@ async def _spot_line(spot_id: str, rec: dict, seen: int, what: str) -> bool:
                                                     lang=entry.get("lang") or "en", scene_th=spot_id,
                                                     still=lambda: event_walk.stops() == seen)
                 said, error = bool(result.get("ok")), result.get("error")
+                if on_first is not None:
+                    with contextlib.suppress(Exception):
+                        on_first(said)
                 deadline = time.monotonic() + SHOW_LINE_MAX_S
                 while said and event_tour._her_voice_on() and time.monotonic() < deadline \
                         and event_walk.stops() == seen:
@@ -2563,6 +3250,16 @@ async def _spot_line(spot_id: str, rec: dict, seen: int, what: str) -> bool:
             error = "error"
     turnlog.record("event_walk", phase="show_line", spot=spot_id, what=what, said=said, error=None if said else error)
     return said
+
+
+def _walk_still_on(walk: dict | None) -> bool:
+    """`walk` (event_walk.start's answer) is the walk now and its wheels have not ended: what the music started after
+    `start` answered asks (its end -- event_walk._catwalk, an `on_end` -- runs in the same synchronous stretch that
+    sets the run's state, so a walk seen going here has not had it yet). Sync: nothing awaited between this and the music."""
+    rid = ((walk or {}).get("run") or {}).get("id") if isinstance(walk, dict) else None
+    run = event_walk.current()
+    return (bool((walk or {}).get("ok")) and run is not None and run.state in ("starting", "walking")
+            and (rid is None or getattr(run, "id", None) == rid))
 
 
 def _music(op: str) -> None:
@@ -2598,30 +3295,103 @@ async def _walk_line(spot_id: str, rec: dict, seen: int) -> None:
             event_tour.music("walk", track="walk")
 
 
-def _arrived_show(spot_id: str, show: dict, seen: int):
+#: The globe's last turn refused at the spot (`_reached_but_the_turn`): this close to the spot's pose still counts.
+SHOW_WITHOUT_TURN_M = 0.40
+
+
+def _reached_but_the_turn(run, pose) -> bool:
+    """Card 3 review 26 Nov: the walk's LAST step(s) are only turns at the spot, and board_walk refused one ("no room to
+    turn": Khun Miki, who was just invited to follow, or a photographer within ~13 cm of her arm as she turns) -- the
+    glide got there. The reveal (line, right hand, the globe's picture) still comes; a bumper or anything else does not.
+    Since 28 Nov the globe's turn out is the glide's own `face` (one turn, no halves): a glide held at the spot in that
+    turn past the walk's patience stops "step N: no room to turn ..." with the glide itself the step not done -- the same
+    case, when she stands at the spot (its last point is the spot: `pose`)."""
+    reason = str(getattr(run, "reason", "") or "")
+    if getattr(run, "state", None) != "stopped" or not re.match(r"(step \d+: )?no room to turn", reason):
+        return False
+    steps = getattr(run, "steps", None) or []
+    rest = steps[int(getattr(run, "done", 0) or 0):]
+    if rest and isinstance(rest[0], dict) and rest[0].get("glide") and rest[0].get("face") is not None:
+        rest = rest[1:] or [{"do": "turn"}]              # stopped in the glide's last turn (it is at the spot: below)
+    if not rest or any(not isinstance(s, dict) or s.get("do") != "turn" for s in rest):
+        return False
+    at = getattr(run, "last_at", None)
+    if not (isinstance(pose, (list, tuple)) and len(pose) >= 2 and isinstance(at, (list, tuple)) and len(at) >= 2):
+        return False
+    try:
+        return math.hypot(float(at[0]) - float(pose[0]), float(at[1]) - float(pose[1])) <= SHOW_WITHOUT_TURN_M
+    except (TypeError, ValueError):
+        return False
+
+
+def _arrived_show(spot_id: str, show: dict, seen: int, pose=None):
     """go_spot's end for a spot with a `show`: arrived (and nobody stopped her) = its `gesture` and its `arrive` line,
-    together (owner 25 Nov: at the globe, the right hand up, "this is it -- surprise!")."""
+    together (owner 25 Nov: at the globe, the right hand up, "this is it -- surprise!"). Also when only its last turn
+    was refused at the spot (`_reached_but_the_turn`)."""
     async def ended(run) -> None:
         await _count_only(run)
-        if run.state != "arrived" or event_walk.stops() != seen:
+        if event_walk.stops() != seen:
             return
-        if show.get("gesture"):
-            result = await _gesture(str(show["gesture"]))
-            turnlog.record("event_walk", phase="show_gesture", spot=spot_id, ok=bool(result.get("ok")),
-                           error=None if result.get("ok") else result.get("error"))
-        if show.get("arrive"):
-            _music("duck")                               # the arrival's hit under her reveal: silence for her voice
-            await _spot_line(spot_id, show["arrive"], seen, "arrive")
+        if run.state != "arrived":
+            if not _reached_but_the_turn(run, pose):
+                return
+            turnlog.record("event_walk", phase="show_without_turn", spot=spot_id, reason=str(run.reason or "")[:80])
+        # the lights of her arrival there (owner 27 Nov, card 3: "ตอนหุ่นไปถึงลูกโลก แล้วหุ่นหันแล้วก็ให้ดับไฟทั้งหมด";
+        # CEREMONY_LIGHTS arrive.<spot>) -- the walk's last step is the turn, so this is after it; in the background
+        try:
+            from app import event_tour
+
+            event_tour.lights_moment("arrive." + spot_id)
+        except Exception:                                # noqa: BLE001 -- the lights never stop the reveal
+            logger.exception("spot %s: the arrival's lights", spot_id)
+        # the walk is over (event_walk.walking() False) but the reveal is not: "กลับแท่น" waits (_ceremony_home_busy)
+        try:
+            from app import globe_clip
+
+            # the globe's clip up on its own laptop, paused on its first frame, for the press when the hand is on it
+            # (owner 26 Nov ~13:20; app/globe_clip.py) -- only now: until she is there the globe shows what it shows
+            globe_clip.on_arrival(spot_id)
+        except Exception:                                # noqa: BLE001 -- never the reveal's end
+            logger.exception("spot %s: the globe's clip", spot_id)
+        _SHOWING["n"] += 1
+        try:
+            if show.get("gesture"):
+                result = await _gesture(str(show["gesture"]))
+                turnlog.record("event_walk", phase="show_gesture", spot=spot_id, ok=bool(result.get("ok")),
+                               error=None if result.get("ok") else result.get("error"))
+            if show.get("arrive"):
+                if not _globe_sound_on():
+                    _music("duck")                       # the arrival's hit under her reveal: silence for her voice
+                await _spot_line(spot_id, show["arrive"], seen, "arrive")
+        finally:
+            _SHOWING["n"] -= 1
     return ended
+
+
+#: Spot reveals under way (`_arrived_show`: the gesture asked, the line waited out).
+_SHOWING = {"n": 0}
+
+
+def _globe_sound_on() -> bool:
+    """The globe's sound plays in the hall (card 4 pressed at or before the arrival): no duck over it -- the globe's voice
+    runs through the duck and nothing unducks it after the line (globe review 26 Nov: the hall silent to the clip's end)."""
+    try:
+        from app import face_mirror
+
+        return bool((getattr(face_mirror, "_state", None) or {}).get("globe"))
+    except Exception:                                    # noqa: BLE001
+        return False
 
 
 def box_clear() -> dict:
     """Staff's two taps, "หุ่นออกจากกล่องแล้ว — ปลดล็อกแขน" (either page, POST /event/box-clear): somebody moved her out of
     the box by hand, or she never was in one -- her arm is hers again (app/event_box.py). Not while a walk out of
-    the box is still going: its own end decides."""
+    the box is still going: its own end decides. Nor while card 1's press is under way (`event_tour.pressing`, review
+    27 Nov #2, probed: landing while the press awaited the lidar's reading it disarmed the box, and the press walked out
+    all the same) -- its own answer decides."""
     from app import event_box, event_tour
 
-    if event_walk.walking() or event_tour.active():
+    if event_walk.walking() or event_tour.active() or event_tour.pressing():
         return {"ok": False, "error": "walking", "error_th": BOX_BUSY_TH}
     was = event_box.clear("staff")
     return {"ok": True, "was_in": was}
@@ -2655,7 +3425,8 @@ def box_arm_refusal() -> dict | None:
     whole forward_m from half out -- out first (`box_finish`, or by hand and `box_clear`), then in again."""
     from app import event_box, event_tour
 
-    if event_walk.walking() or event_tour.active() or event_box.pending():
+    if event_walk.walking() or event_tour.active() or event_tour.pressing() or event_box.pending():
+        # (`pressing`: card 1's press between its arm read and its answer -- review 27 Nov #2)
         return {"ok": False, "error": "walking", "error_th": BOX_BUSY_TH}
     if event_box.partial():
         return {"ok": False, "error": "partial", "error_th": event_box.ARM_PARTIAL_TH}
@@ -2694,6 +3465,8 @@ async def box_finish(*, stops_seen: int | None = None) -> dict:
     if isinstance(steps, dict):
         return steps
     steps[0]["label"] = FINISH_NAME_TH
+    # the rest of a walk out that something held or stopped: at the pace every other walk ahead has (review 25 Nov)
+    steps[0]["speed"] = FORWARD_SPEED
     seen = stops_seen if stops_seen is not None else event_walk.stops()
 
     async def ended(run) -> None:
@@ -2911,8 +3684,11 @@ async def manual_say(scene_id: str) -> dict:
             recorded = await _say_recorded(sc, still)
         if recorded is None:
             fixed = _QUOTED.search(text) is not None     # a quoted sentence: its language is its own
-            said = await (_say(text, "event_manual", still, held_language=False) if fixed
-                          else _say(text, "event_manual", still))
+            # the line's story (app/scene_pictures.py): "arrive" at the spot, else "stand" -- the line the press says
+            shown = await _scene_picture(sc, kind, still)
+            pic = {"picture": shown} if shown is not None else {}
+            said = await (_say(text, "event_manual", still, held_language=False, **pic) if fixed
+                          else _say(text, "event_manual", still, **pic))
         else:
             said = recorded
     finally:
@@ -3084,6 +3860,44 @@ BACK_NAME_TH = "แท่นชาร์จ (ถอยตามทางที�
 #: board_walk's BACK_TO_LINE_M / BACK_TO_YAW_DEG / BACK_TO_MAX_M: read here first so the phone hears
 #: why at once, in Thai -- the walker checks again from the pose it starts from.
 BACK_LINE_M, BACK_LINE_DEG, BACK_MAX_M = 0.05, 3.0, 2.5
+#: "กลับแท่น" with her AT the dock and off its contacts (walking review 29 Nov): the map's dock walk from there was a
+#: MoveTo 2.94 m out of the box to the dock's approach first (board_walk dock(): more than APPROACH_SKIP_M from the spot it
+#: reverses from), the board's own turns, then 1.9 m blind back -- for a robot 1 cm short of its contacts, beside guests.
+#: This near the dock pose (along and aside its line) and this square to it, with the board not saying on_dock: no walk,
+#: the push by hand. The way back along a line backs from 0.05 m out on its own (`_off_the_back_line`): no excursion.
+AT_DOCK_M, AT_DOCK_DEG = 0.15, 5.0
+AT_DOCK_TH = "หุ่นอยู่ชิดแท่นแล้วแต่ไม่ได้ชาร์จ — ดันหุ่นเข้าแท่นเบาๆ"
+
+
+async def _at_the_dock_off_contacts(dock: dict | None) -> str | None:
+    """AT_DOCK_TH when the board puts her within AT_DOCK_M / AT_DOCK_DEG of the dock pose and says she is not on the
+    dock; None = anything else (on the contacts -- board_walk's dock says so and moves nothing --, further out, turned,
+    no chassis here, a pose or a docking status that cannot be read: the walk as before, board_walk checks again)."""
+    if not dock:
+        return None
+    try:
+        from app import robot_chassis
+
+        if not robot_chassis.configured():
+            return None
+        pose = await asyncio.wait_for(robot_chassis.pose(), 3.0)
+        power = await asyncio.wait_for(robot_chassis.power(), 3.0)
+        x, y, yaw = float(pose["x"]), float(pose["y"]), float(pose["yaw"])
+        dx, dy, deg = (float(v) for v in dock["pose"][:3])
+    except Exception:                                    # noqa: BLE001 -- board_walk reads it again
+        return None
+    status = (power or {}).get("dockingStatus")
+    if status is None or status == "on_dock":
+        return None
+    off = float(dock.get("axis_offset_deg") or 0.0) if isinstance(dock.get("axis_offset_deg"), (int, float)) else 0.0
+    line = math.radians(deg + (off if 0.0 < abs(off) <= _DOCK_AXIS_MAX_DEG else 0.0))
+    ux, uy = math.cos(line), math.sin(line)
+    along = (x - dx) * ux + (y - dy) * uy
+    aside = (x - dx) * -uy + (y - dy) * ux
+    turned = abs(math.degrees(math.atan2(math.sin(yaw - math.radians(deg)), math.cos(yaw - math.radians(deg)))))
+    if abs(along) <= AT_DOCK_M and abs(aside) <= AT_DOCK_M and turned <= AT_DOCK_DEG:
+        return AT_DOCK_TH
+    return None
 
 
 async def _off_the_back_line(line: dict) -> str | None:
@@ -3106,7 +3920,7 @@ async def _off_the_back_line(line: dict) -> str | None:
     if abs(aside) <= BACK_LINE_M and turned <= BACK_LINE_DEG and 0.05 <= along <= BACK_MAX_M:
         return None
     if along < 0.05 and abs(aside) <= BACK_LINE_M and turned <= BACK_LINE_DEG:
-        return "หุ่นอยู่ชิดแท่นแล้วแต่ไม่ได้ชาร์จ — ดันหุ่นเข้าแท่นเบาๆ"
+        return AT_DOCK_TH
     where = ("ห่างแท่น %.1f ม. เกินที่ถอยได้" % along if abs(aside) <= BACK_LINE_M and turned <= BACK_LINE_DEG
              else "ห่างแนว %.0f ซม. หัน %.0f°" % (abs(aside) * 100, turned))
     return ("หุ่นไม่ได้อยู่บนทางที่เดินออกมาแล้ว (%s) — ไม่ถอย เพราะเลเซอร์มองไม่เห็นข้างหลัง · เข็นหุ่นกลับแท่นเอง "
@@ -3120,15 +3934,210 @@ WAY_CHANGED_TH = {
     "map": "ตอนนี้มีทางถอยตามทางที่เดินออกมาแล้ว — ดูปุ่มอีกครั้งแล้วกดใหม่",
 }
 
+# "กลับแท่น" with the Emma Ceremony app on (owner 26 Nov 2026, the ceremony's cards page: "ให้แก้ตรงการ์ดมีปุ่มพัก
+# กลับแท่นหรือปุ่มที่จำเป็น"). Until then it was refused in the ceremony whatever (ceremony_refusal, 9 Nov "ไม่งั้นจะปนกัน"):
+# after the last card she stood wherever card 3 left her and only a push got her home. Now it goes -- but ONLY while
+# nothing of the ceremony moves or is about to (`_ceremony_home_busy`): the walk home stops any walk under way and puts
+# the hand down first (go_spot / the way back below), so pressed over card 1, card 3's walk, a line or the wave it would
+# BE the ceremony's stop. A press of the order still in flight (its walk's arm rest, a line waiting for her voice) is
+# "about to": the order's one press gate held = refused. And go_home then holds that gate itself to its answer (taken
+# before its first await, as the order's presses take it): a step pressed in the walk home's own awaits answers the
+# order's "busy" -- never a walk of the order starting over it (its go_spot would stop the walk home as "replaced", or
+# be refused "busy" by it, whichever got to event_walk.start second).
+CEREMONY_HOME_BUSY = "ceremony_busy"
+CEREMONY_HOME_BUSY_TH = {
+    "walking": "หุ่นกำลังเดินอยู่ — รอให้จบหรือกดหยุดก่อน",
+    "tour": "การ์ดกำลังทำต่อเนื่องอยู่ — รอให้จบหรือกดหยุดก่อน",
+    "order_pressing": "กำลังทำการ์ดอยู่ — รอให้จบหรือกดหยุดก่อน",
+    "order_running": "กำลังทำการ์ดอยู่ — รอให้จบหรือกดหยุดก่อน",
+    "pageant": "มือยังยกอยู่ — กด 'พัก' หรือกดหยุดก่อน แล้วรอมือลง",
+    "line": "Emma กำลังพูดบทอยู่ — รอให้พูดจบหรือกดหยุดก่อน",
+    "arm": "แขนกำลังทำท่าอยู่ — รอให้มือลงหรือกดหยุดก่อน",
+    "show": "หุ่นกำลังทำท่า/พูดที่จุดนี้อยู่ — รอให้จบหรือกดหยุดก่อน",
+    "drive": "มีคนบังคับหุ่นเองอยู่ (จอยกำลังขยับ หรือหน้าบังคับเองบนมือถือ) — ปล่อยก้าน/ปล่อยมือแล้วรอ 3 วินาที ก่อนกดกลับแท่น",
+    "unknown": "อ่านสถานะพิธีไม่ได้ — ไม่เดินกลับแท่น ลองกดใหม่ หรือเข็นหุ่นเข้าแท่นเอง",
+}
+#: An arm gesture the app said "started" for and never ended is taken as still moving this long (a lost "done" must not
+#: refuse the walk home for good -- focus.BODY_MOVING_MAX_S's bound): a recorded pose is at most 12 s
+#: (BodyGestures.MAX_TOTAL_MS) and group 99 a few more.
+CEREMONY_HOME_ARM_S = 30.0
+
+
+def _arm_moving(now: float | None = None) -> bool:
+    """The app's last body row is an arm gesture (not the rest, not a stop) "started" and not ended within
+    CEREMONY_HOME_ARM_S -- the globe's reveal (raise_right_arm), the meet's invitation, a staff press. Her explaining
+    hand while she talks (speech_gestures.owns) is not one: her line is `line` while it plays, and the walk's own rest
+    puts that hand down (focus._robot_moving reads it the same way)."""
+    from app import robot_body, speech_gestures
+
+    st = robot_body.STATE
+    if st.get("state") != "started" or st.get("last_action") in (None, "rest", "stop"):
+        return False
+    at = st.get("at")
+    now = time.time() if now is None else now
+    return (isinstance(at, (int, float)) and now - float(at) < CEREMONY_HOME_ARM_S
+            and not speech_gestures.owns(st.get("last_action"), at))
+
+
+def _ceremony_home_busy() -> str | None:
+    """Why "กลับแท่น" may not go now with the Emma Ceremony app on (a CEREMONY_HOME_BUSY_TH key); None = nothing of the
+    ceremony moves or is about to. Every probe synchronous (go_home takes the order's gate right after, nothing awaited
+    between). One that raises refuses ("unknown"): walking her off in the middle of the ceremony is not the default."""
+    try:
+        from app import event_order, event_tour
+
+        if event_walk.walking():
+            return "walking"            # any walk of hers, from its arm's rest ("starting") to its end: card 3's, a by-hand one
+        if event_tour.active() or event_tour.pressing():
+            return "tour"               # card 1 / the ceremony's opening: walks, waves, shakes hands by itself between legs
+        if event_walk._hand_driving():
+            # a person drives her from the drive page, or did within its close (review 27 Nov #8 -- ceremony_restart's
+            # `_more_busy` asks the same): the walk home would meet the drive's action on the board
+            return "drive"
+        if (ceremony.STATE.get("script_presses") or event_order.STATE.get("pressing") is not None
+                or event_order._DEVICE_PRESSING):
+            # a press of the script on its way (event_control_server `_back_to_script` -> event_order `_run`): its walk
+            # not started yet, its line not yet playing -- "about to"
+            return "order_pressing"
+        scenes = event_order._scenes()
+        if scenes is not None:
+            # the order's own reading of its marks (lazy: its press and its page's poll do this first) -- a mark of a walk
+            # that arrived or a line already over is done, not "running" until the next poll
+            event_order._settle(scenes)
+        if any(m.get("state") == "running" for m in event_order.STATE["marks"].values()):
+            return "order_running"      # a line still heard, the live window open, a walk or the opening not over
+        if event_pageant.active() or event_pageant.STATE.get("asking"):
+            return "pageant"            # the hand up (or being asked up): "พัก" / the red stop bring it down first
+        # outside the order's marks (review 26 Nov): a spot's reveal line (card 3 at the globe), a cue pressed by hand --
+        # her voice still on the robot
+        from app import event_cues
+
+        if event_cues.line_audible():
+            return "line"
+        if _SHOWING["n"]:
+            return "show"               # a reveal at a spot being started: its gesture asked, its line not yet playing
+        if _arm_moving():
+            return "arm"                # the globe's raise_right_arm, a gesture from the staff page: up, not yet down
+    except Exception:                                    # noqa: BLE001 -- unknown = refused
+        logger.exception("go_home: the ceremony's state could not be read")
+        return "unknown"
+    return None
+
 
 async def go_home(*, stops_seen: int | None = None, way: str | None = None) -> dict:
     """The walk card's "กลับแท่น" (owner 11 Nov: "ขอปุ่มกลับแท่น", after the debut's metre off the
     floor-2 dock with the board on floor 1's map). After a walk ahead off the dock: back along the
     line it came out on (event_walk.back_line -> board_walk `back_to`: velocity only, no map --
     either floor). With no such line: the map's dock walk (the spot list's "dock" -- floor 1's;
-    the phone says which it will be). Nothing is said."""
-    if ceremony_now():
-        return ceremony_refusal()
+    the phone says which it will be). Nothing is said.
+
+    With the Emma Ceremony app on (the ceremony's cards page, 26 Nov): only while nothing of the ceremony
+    moves or is about to -- else {"ok": False, "error": "ceremony_busy", "busy": <what>, "error_th"} -- and
+    then holding the order's press gate until it answers (the comment above CEREMONY_HOME_BUSY)."""
+    if not ceremony_now():
+        return await _home(stops_seen=stops_seen, way=way)
+    refused = _ceremony_busy_refusal(BACK_SPOT)
+    if refused is not None:
+        return refused
+    return await _holding_the_order(lambda: _home(stops_seen=stops_seen, way=way))
+
+
+def _ceremony_busy_refusal(spot: str, busy_th: dict | None = None) -> dict | None:
+    """{"ok": False, "error": "ceremony_busy", "busy", "error_th"} while anything of the ceremony moves or is about to
+    (`_ceremony_home_busy`), logged against `spot`; None = the walk may go. `busy_th`: a button's own words over
+    CEREMONY_HOME_BUSY_TH (the ones that name "กลับแท่น")."""
+    busy = _ceremony_home_busy()
+    if busy is None:
+        return None
+    turnlog.record("event_walk", phase="refused", spot=spot, reason=CEREMONY_HOME_BUSY, busy=busy)
+    words = dict(CEREMONY_HOME_BUSY_TH, **(busy_th or {}))
+    return {"ok": False, "error": CEREMONY_HOME_BUSY, "busy": busy, "error_th": words.get(busy, words["unknown"])}
+
+
+async def _holding_the_order(walk) -> dict:
+    """`walk()` (a cards-bar walk with the Emma Ceremony app on, its busy check passed) holding the order's press gate
+    to its answer -- taken before the first await, as the order's own presses take it -- and its run id kept for
+    ceremony_home_run_id (a ceremony call that re-dials mid-walk leaves it walking). Called right after the check, with
+    nothing awaited between (the comment above CEREMONY_HOME_BUSY)."""
+    from app import event_order
+
+    token = event_order.STATE["pressing"] = object()     # before the first await, as the order's own presses take it
+    _CEREMONY_HOME["pending"] += 1
+    try:
+        out = await walk()
+        rid = ((out.get("walk") or {}).get("run") or {}).get("id") if out.get("ok") else None
+        _CEREMONY_HOME["run"] = rid
+        return out
+    finally:
+        _CEREMONY_HOME["pending"] -= 1
+        if event_order.STATE.get("pressing") is token:
+            event_order.STATE["pressing"] = None
+
+
+# "ไปจุดการ์ด 2" -- the ceremony cards bar's button beside "กลับแท่น" (owner 30 Nov 2026 ~08:10: "ให้เอเจนท์เพิ่มปุ่มใกล้กลับแท่น
+# โดยเป็นปุ่มจุดการ์ด2 ที่จะพูดเผื่อกรณีหุ่นมันหยุดเหมือนเมื่อกี้"). That morning card 1's walk to guest 1 stopped by itself mid-way
+# (a board-pose glitch) and she stood short of where card 2 is spoken. One press now walks her there: the spot card 1 ends
+# at (its `end`, data/events/floor1_event.json `card2_point`), by go_spot -- the walk every spot press takes (her first
+# turn slow and watched, the map's gates asked again, event_walk.start's own refusals: pose_busy, in_box, arm_not_rest,
+# the hand drive, the app's latch), nothing said, no gesture, no lights or music (the spot has none), the spot's heading
+# at the end; the red stop stops it as any walk. The cards bar's rule, ceremony app on or not (it is the way on after a
+# stop, never a way to cut anything): refused while anything moves or is about to (`_ceremony_busy_refusal` -- a walk,
+# card 1, a press of the order, a line, the hand up), and on the dock (the box's way out is card 1's straight walk, not
+# a planned walk off the contacts; the page hides the button there too, as "กลับแท่น"). With the ceremony app on it holds
+# the order's gate as "กลับแท่น" does.
+CARD2_SPOT = "card2_point"
+CARD2_BUSY_TH = {
+    "drive": "มีคนบังคับหุ่นเองอยู่ (จอยกำลังขยับ หรือหน้าบังคับเองบนมือถือ) — ปล่อยก้าน/ปล่อยมือแล้วรอ 3 วินาที ก่อนกดไปจุดการ์ด 2",
+    "unknown": "อ่านสถานะพิธีไม่ได้ — ไม่เดินไปจุดการ์ด 2 ลองกดใหม่ หรือเข็นหุ่นไปเอง",
+}
+CARD2_ON_DOCK_TH = "หุ่นอยู่บนแท่น — ออกจากกล่องด้วยการ์ด 1 ไม่ใช่ปุ่มนี้"
+
+
+def _card2_on_dock() -> dict | None:
+    """The board says she is on the dock now (event_walk.health_view, the page's own reading): refused. No reading = the
+    walk's own checks, as the page shows the button after a walk that did not arrive."""
+    h = event_walk.health_view()
+    if h.get("known") and h.get("board") and h.get("docking") == "on_dock":
+        turnlog.record("event_walk", phase="refused", spot=CARD2_SPOT, reason="on_dock")
+        return {"ok": False, "error": "on_dock", "error_th": CARD2_ON_DOCK_TH}
+    return None
+
+
+async def go_card2(*, stops_seen: int | None = None) -> dict:
+    """The cards bar's "ไปจุดการ์ด 2" (the comment above CARD2_SPOT): go_spot(CARD2_SPOT), or a refusal."""
+    refused = _ceremony_busy_refusal(CARD2_SPOT, CARD2_BUSY_TH) or _card2_on_dock()
+    if refused is not None:
+        return refused
+    if not ceremony_now():
+        return await go_spot(CARD2_SPOT, stops_seen=stops_seen)
+    return await _holding_the_order(lambda: go_spot(CARD2_SPOT, stops_seen=stops_seen))
+
+
+#: A cards-bar walk ("กลับแท่น", "ไปจุดการ์ด 2") started with the Emma Ceremony app on: its run id once it answered, and how
+#: many presses are still on their way to it (`pending`: the walk exists from event_walk.start's first await, the id
+#: comes after).
+_CEREMONY_HOME: dict = {"run": None, "pending": 0}
+
+
+def ceremony_home_run_id() -> str | None:
+    """The run id of the walk home go_home started during the ceremony, while it walks (starting / walking); None once it
+    ended, or when there is none. For app/ceremony.py `_ceremony_walk` (review 26 Nov): a ceremony call that re-dials
+    mid-walk stopped this walk as the Event's ("replaced") -- she stood wherever the network dropped. While a press is
+    still on its way to its answer, the walk then on to the dock ("dock" by the map, BACK_SPOT along the line) is it --
+    or to card 2's spot (CARD2_SPOT, the bar's "ไปจุดการ์ด 2", 30 Nov: the same re-dial would leave her short again)."""
+    run = event_walk.current()
+    if run is None or run.state not in ("starting", "walking"):
+        _CEREMONY_HOME["run"] = None
+        return None
+    if run.id == _CEREMONY_HOME["run"]:
+        return run.id
+    if _CEREMONY_HOME["pending"] and run.spot in ("dock", BACK_SPOT, CARD2_SPOT):
+        return run.id
+    return None
+
+
+async def _home(*, stops_seen: int | None, way: str | None) -> dict:
+    """go_home's walk: the way back along the line, or the map's dock walk."""
     line = event_walk.back_line()
     now = "map" if line is None else "back"
     if way is not None and way != now:
@@ -3138,7 +4147,11 @@ async def go_home(*, stops_seen: int | None = None, way: str | None = None) -> d
         return {"ok": False, "error": "way_changed", "error_th": WAY_CHANGED_TH.get(way, WAY_CHANGED_TH["back"]),
                 "way": now}
     if line is None:
-        out = await go_spot("dock", stops_seen=stops_seen)
+        at_dock = await _at_the_dock_off_contacts(dock_doc(load() or {}))
+        if at_dock is not None:
+            turnlog.record("event_walk", phase="refused", spot="dock", reason="at_dock")
+            return {"ok": False, "error": "at_dock", "error_th": at_dock, "way": "map"}
+        out = await go_spot("dock", stops_seen=stops_seen, dock_checked=True)
         return dict(out, way="map")
     off = await _off_the_back_line(line)
     if off is not None:
@@ -3154,26 +4167,73 @@ async def go_home(*, stops_seen: int | None = None, way: str | None = None) -> d
     await event_pageant.end("spot")
     await event_walk.stop("replaced")
     STATE["seq"] += 1
+    # the hall's catwalk music on the way home along the line too (owner 27 Nov after the rehearsal: "ตอนหุ่นกลับก็อยากให้
+    # เปิดเพลง catwalk"; review 27 Nov: only the map's way home had it -- the dock spot's `catwalk` flag, read by
+    # event_walk._catwalk, and BACK_SPOT is no spot). The same flag, the same ends: its hit on arrival, off when short
+    music_home = _home_music()
+    played = {"on": False}
+
+    async def music_end(run) -> None:
+        if played["on"]:
+            _music("hit" if run.state == "arrived" else "off")
+
     walk = await event_walk.start(BACK_SPOT, BACK_NAME_TH, [{"back_to": line["dock"], "label": "ถอยกลับแท่น"}],
-                                  dock=None, stops_seen=stops_seen)
+                                  dock=None, stops_seen=stops_seen, **({"on_end": music_end} if music_home else {}))
+    if music_home and _walk_still_on(walk):
+        # (after `start` answered, as card 3's walk on: a walk already over has had its end, and starts no music)
+        played["on"] = True
+        _music("walk")
     return {"ok": bool(walk.get("ok")), "walk": walk, "way": "back",
             **({} if walk.get("ok") else {"error": walk.get("error"), "error_th": walk.get("error_th")})}
 
 
+def _home_music() -> bool:
+    """The dock spot carries `"catwalk": true` (data/events/floor1_event.json): the walk home plays the hall's music."""
+    try:
+        return ((load() or {}).get("spots") or {}).get("dock", {}).get("catwalk") is True
+    except Exception:                                    # noqa: BLE001 -- the music never stops a walk
+        logger.exception("go_home: the dock's catwalk flag")
+        return False
+
+
 async def stop() -> dict:
-    from app import event_roam, face_approach
+    """The red stop's own part (event_control_server /event/stop runs it beside the arm's and the line's). The WALK's
+    stop is never behind anything that can raise (review 27 Nov #7: walking up to guests, the live window and the roam
+    went first, unguarded -- one exception there and the walk was not stopped at all). Each of the rest is guarded."""
+    from app import event_roam, event_tour, face_approach
 
     # First, and whether or not anything is walking: pressed while she is still checking
-    # (planning, or between arrival and a turn) it was {"stopped": False} and she set out.
-    face_approach._turn_off("staff")
-    live_close("stop")                                   # the red stop shuts the live window too
-    await event_roam.stop("staff")
-    stopped = await event_walk.stop("staff")
-    from app import event_tour
-
-    # card 1's tour: over, nothing more of it (after the walk's stop: its leg keeps the person's reason)
-    toured = event_tour.stop("staff")
-    turnlog.record("event_stop", walking=stopped, tour=toured)
+    # (planning, or between arrival and a turn) it was {"stopped": False} and she set out. Synchronous and guarded:
+    # nothing is awaited before the walk's stop below, and nothing here can keep it from running.
+    try:
+        face_approach._turn_off("staff")
+    except Exception:                                    # noqa: BLE001 -- the walk's stop below still goes
+        logger.exception("staff stop: walking up to guests not turned off")
+    try:
+        stopped = await event_walk.stop("staff")
+    except Exception:                                    # noqa: BLE001 -- (it never raises; the rest still goes)
+        logger.exception("staff stop: the walk's stop raised")
+        stopped = False
+    try:
+        live_close("stop")                               # the red stop shuts the live window too
+    except Exception:                                    # noqa: BLE001
+        logger.exception("staff stop: the live window not closed")
+    try:
+        # (after the walk's: a roam standing at a stop has no walk to stop, and would set out for its next one --
+        # event_walk.stop counted the person's stop first, which ends a roam's leg as "staff")
+        await event_roam.stop("staff")
+    except Exception:                                    # noqa: BLE001
+        logger.exception("staff stop: the roam not turned off")
+    try:
+        # card 1's tour: over, nothing more of it (after the walk's stop: its leg keeps the person's reason)
+        toured = event_tour.stop("staff")
+    except Exception:                                    # noqa: BLE001
+        logger.exception("staff stop: card 1's tour not stopped")
+        toured = False
+    # the walk's music left on after card 1's `hand_after_out` (owner 30 Nov via 3c: the gamepad's drive under it -- no
+    # card owns it any more): off with the red stop. Nothing on = nothing sent (a tour stopped above turned it off).
+    music_off = event_tour.walk_music_left_off("staff")
+    turnlog.record("event_stop", walking=stopped, tour=toured, music_off=music_off)
     return {"ok": True, "stopped": stopped, "tour_stopped": toured}
 
 

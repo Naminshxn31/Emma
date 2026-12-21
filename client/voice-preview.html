@@ -15,12 +15,19 @@
     document.documentElement.classList.add('mirror');
     // ?film=1 = the frame of the robot's own chest screen (app/face_film.py): portrait layout (html.mirror-film)
     if (new URLSearchParams(location.search).get('film') === '1') document.documentElement.classList.add('mirror-film');
+    // ?show=1 = the hall screen opened by the robot on an event day (ROOM_SCREEN_SHOW_FIRST, owner 25 Nov ~23:55: "มันจะมี
+    // หน้าแปลกๆ"): the ceremony look from the first frame -- before the robot's `ready` says so, the hall saw the sales
+    // face ("Hi, I'm Emma -- the concierge ... How can I help you today?", "Listening...") and a title card for ~4 s
+    if (new URLSearchParams(location.search).get('show') === '1') document.documentElement.classList.add('mirror-show');
+    // ...and it never leaves the show (owner 26 Nov ~00:20: "ตอนปิดแล้วหรือจบของเราหน้าจอก็ให้ขึ้นโลโก้ไม่ต้องเป็นตัวหุ่น"):
+    // a call that is not the ceremony's, or none, rests it on the film's logo (mirrorShowRest)
+    if (new URLSearchParams(location.search).get('show') === '1') document.documentElement.classList.add('mirror-show-only');
     // A room PC's Chrome is English: it offered to translate Emma's Thai in a
     // bubble over the kiosk (28 Oct, the first open on a real desktop).
     document.documentElement.setAttribute('translate', 'no');
   }
 </script>
-<link rel="stylesheet" href="/assets/emma-story.css?v=20261124-c">
+<link rel="stylesheet" href="/assets/emma-story.css?v=20261207-ap">
 <style>
   :root {
     color-scheme: dark;
@@ -2143,6 +2150,7 @@
     transform: scale(calc(1 / var(--ff-s))); transform-origin: 0 0; will-change: transform;
   }
   html.face-film-on .face-film { visibility: visible; }
+  html.app-shell .face-film.face-film-black { background: #000; }
   html.face-film-on .controls { opacity: 0; visibility: hidden; pointer-events: none; }
   html.face-film-on body.controls-peek .controls { opacity: 1; visibility: visible; pointer-events: auto; }
   html.face-film-on body.controls-peek .face-film { clip-path: inset(0 0 15% 0); }
@@ -2260,15 +2268,29 @@
      up = the project's name and the scene's title. Any other call: nothing
      here applies, the screen is the face's copy as before. */
   .mirror-sub, .mirror-back { display: none; }
+  /* the ceremony look before its film's stage is up (?show=1 at open, or a `ready` just come): black -- no grain, no
+     ring, no title card flashing in before the dark opening (owner 25 Nov ~23:55 "หน้าแปลกๆ") */
+  html.mirror.mirror-show:not(:has(.cs-stage)), html.mirror.mirror-show:not(:has(.cs-stage)) body { background: #000; }
+  html.mirror.mirror-show:not(:has(.cs-stage)) body::before, html.mirror.mirror-show:not(:has(.cs-stage)) body::after,
+  html.mirror.mirror-show:not(:has(.cs-stage)) .mirror-back { visibility: hidden; }
   html.mirror.mirror-show { --mirror-side: 0vw; --mirror-foot: 22vh; }
   html.mirror.mirror-show .mascot-wrap, html.mirror.mirror-show .reply,
   html.mirror.mirror-show .topbar { visibility: hidden !important; opacity: 0 !important; }
   html.mirror.mirror-show .mirror-back {
-    display: grid; position: fixed; left: 0; right: 0; top: 0; bottom: var(--mirror-foot); z-index: 3;
+    display: grid; position: fixed; left: var(--hall-left, 0vw); right: 0; top: 0; bottom: var(--mirror-foot); z-index: 3;
     place-items: center; text-align: center; pointer-events: none; overflow: hidden;
     opacity: 1; transition: opacity .5s ease;
   }
   html.mirror.mirror-show body.mirror-story .mirror-back { opacity: 0; }
+  /* the strip behind the robot's box (HALL_SCREEN_LEFT_PCT, --hall-left): BLACK. The stage, the backdrop and the Thai line
+     start right of it, but what showed in the strip was the page under them -- the robot face's sky, its violet glow at
+     the top left: the brightest thing on the screen during the dark opening (28 Nov photos of the rehearsal, a bright blue
+     band beside the box). Over every layer that runs the whole width (that sky and its grain, a story's frame, the walk's
+     pictures); an event clip keeps its own full-screen layer as before. Unset = width 0 = the screen as before. */
+  html.mirror.mirror-show:not(.mirror-film)::before {
+    content: ""; position: fixed; left: 0; top: 0; bottom: 0; width: var(--hall-left, 0vw); z-index: 9;
+    background: #000; pointer-events: none;
+  }
   /* an off-script story (app/ceremony_stories.py, 24 Nov): the film's idle logo stands above the stories and covered it
      -- it goes while a story is up; a line's own film (cs-up) still covers the story */
   html.mirror.mirror-show body.mirror-story > .cs-stage.cs-idle-on:not(.cs-up) {
@@ -2292,7 +2314,7 @@
      line over a bright picture; no backdrop blur (it would re-filter a moving film every
      frame). */
   html.mirror.mirror-show .mirror-sub {
-    display: flex; position: fixed; left: 0; right: 0; bottom: 0; height: var(--mirror-foot); z-index: 7;
+    display: flex; position: fixed; left: var(--hall-left, 0vw); right: 0; bottom: 0; height: var(--mirror-foot); z-index: 7;
     align-items: center; justify-content: center; padding: 0 5vw; pointer-events: none;
     opacity: 0; transition: opacity .3s ease;
   }
@@ -2391,6 +2413,8 @@
           <button class="lang-option" type="button" role="option" data-lang="en" aria-selected="false"><span class="lang-name" lang="en">English</span><span class="lang-sub"></span><svg class="lang-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
           <button class="lang-option" type="button" role="option" data-lang="zh" aria-selected="false"><span class="lang-name" lang="zh">中文</span><span class="lang-sub">Chinese</span><svg class="lang-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
           <button class="lang-option" type="button" role="option" data-lang="ru" aria-selected="false"><span class="lang-name" lang="ru">Русский</span><span class="lang-sub">Russian</span><svg class="lang-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
+          <button class="lang-option" type="button" role="option" data-lang="es" aria-selected="false"><span class="lang-name" lang="es">Español</span><span class="lang-sub">Spanish</span><svg class="lang-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
+          <button class="lang-option" type="button" role="option" data-lang="de" aria-selected="false"><span class="lang-name" lang="de">Deutsch</span><span class="lang-sub">German</span><svg class="lang-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
           <p class="lang-note">Emma replies only in the language you choose</p>
         </div>
       </div>
@@ -3008,7 +3032,7 @@
   <script src="/assets/echo-barge-gate.js?v=20260930-b"></script>
   <!-- The robot face's motion stories (present_story, app/stories.py):
        drawn with her voice, beat by beat; see docs/emma-story-engine.md -->
-  <script src="/assets/emma-story.js?v=20261124-c"></script>
+  <script src="/assets/emma-story.js?v=20261207-ap"></script>
   <script>
   (function () {
     var Emma = window.EmmaVoicePreview;
@@ -3666,6 +3690,9 @@
     }
     var inputRate = 16000, outputRate = 24000, halfDuplex = false, bargeIn = false, providerName = 'gemini';
     var playbackBaseGain = 1, echoGuardUntil = 0, bargePendingUntil = 0, bargeRelayUntil = 0;
+    // the robot face's own speaker silent while the hall's big screen plays her (owner 30 Nov, the staff page's
+    // "เปิดเสียงที่จอใหญ่": app/face_mirror.robot_voice_muted) -- only ever set by the server's `robot_voice`; every call starts loud
+    var robotVoiceMuted = false;
     var bargeGate = window.createEchoBargeGate ? window.createEchoBargeGate() : null;
     var bargePreroll = [], bargeFrames = [];
     // ---- hold-speech (owner 2026-09-30): the third road between barge-in
@@ -3845,6 +3872,7 @@
       // -80 dB keeps the stream running and is not heard.
       if (mirror) playbackBaseGain = mirrorSound ? 1 : 0.0001;
       if (mirror && mirrorHerVoiceSilent) playbackBaseGain = 0.0001;     // (her voice on the robot: never 0 either)
+      if (!mirror && robotVoiceMuted) playbackBaseGain = 0.0001;         // (her voice on the hall's screen: robotVoice)
       playbackGainNode.gain.value = playbackBaseGain;
       if (appShell) {
         playbackLimiterNode = ctx.createDynamicsCompressor();
@@ -3860,6 +3888,21 @@
       }
       playbackOutputContext = ctx;
       return playbackGainNode;
+    }
+
+    // The server's `robot_voice` {muted} (app/face_mirror.py): the robot face plays at -80 dB while the hall's big screen
+    // plays her aloud, and at its own gain again the moment that screen is gone. Not 0: the context's clock -- her mouth,
+    // pictures and words -- runs on this stream (the mirror's rule). The robot face only; a hall page never gets it.
+    // (the server silences it only in her pause -- one loud speaker, the hall told in the same breath -- so at once is right)
+    function robotVoice(muted) {
+      if (mirror) return;
+      robotVoiceMuted = !!muted;
+      if (!playbackGainNode || !audioCtx || playbackOutputContext !== audioCtx) return;   // (playbackOutput reads it)
+      playbackBaseGain = robotVoiceMuted ? 0.0001 : (appShell ? 1.75 : 1);
+      var gain = playbackGainNode.gain;
+      if (gain.cancelScheduledValues) gain.cancelScheduledValues(audioCtx.currentTime);
+      if (gain.setTargetAtTime) gain.setTargetAtTime(playbackBaseGain, audioCtx.currentTime, 0.03);
+      else gain.value = playbackBaseGain;
     }
 
     function duckPlayback(factor) {
@@ -3933,7 +3976,8 @@
         sources = sources.filter(function (s) { return s !== src; });
         if (!sources.length) {
           playing = false;
-          echoGuardUntil = performance.now() + 350;
+          // ceremony app: 150 ms (26 Nov noise test, CHANGELOG)
+          echoGuardUntil = performance.now() + (typeof ceremonyApp !== 'undefined' && ceremonyApp ? 150 : 350);
           duckPlayback(1);
           if (bargeGate) bargeGate.reset();
           bargePreroll = []; bargeFrames = [];
@@ -4016,6 +4060,17 @@
       document.documentElement.classList.remove('face-film-on');
     }
     function faceFilmOpen(evt) {
+      if (ceremonyApp && !faceFilmFrame && evt && evt.face_black === true) {
+        // CEREMONY_FACE_BLACK (owner 25 Nov ~21:40, "ที่จอหุ่นจะเปลี่ยนให้มันดำไปเลย"): the chest screen plain black for the
+        // whole ceremony call -- the film's own layer (same place, same controls rule, gone with the call), no frame
+        var b = document.createElement('div');
+        b.className = 'face-film face-film-black';
+        b.setAttribute('aria-hidden', 'true');
+        faceFilmFrame = b;
+        document.body.appendChild(b);
+        document.documentElement.classList.add('face-film-on');
+        return;
+      }
       if (!ceremonyApp || faceFilmFrame || !evt || !/^[A-Za-z0-9_-]{16,64}$/.test(String(evt.film_ticket || ''))) return;
       var f = document.createElement('iframe');
       f.className = 'face-film';
@@ -4457,12 +4512,12 @@
       // bridge says so, never silence the server would wait out.
       if (evt.type === 'open_app') {
         if (window.EmmaRobotBridge && window.EmmaRobotBridge.openApp) window.EmmaRobotBridge.openApp(evt, robotSender(ws));
-        else robotSender(ws)({ type: 'open_app_result', app: evt.app === 'event' ? 'event' : null, ok: false, reason: 'no_bridge' });
+        else robotSender(ws)({ type: 'open_app_result', app: evt.app === 'event' || evt.app === 'ceremony' ? evt.app : null, ok: false, reason: 'no_bridge' });
         return;
       }
       // lang_pinned is the server confirming a pick, not her answer to it: counted,
       // it kept a tap's "Thinking..." fallback from ever firing (review 29 Oct)
-      if (evt.type !== 'attention' && evt.type !== 'lang_pinned' && evt.type !== 'head_look') serverSeq++;
+      if (evt.type !== 'attention' && evt.type !== 'lang_pinned' && evt.type !== 'head_look' && evt.type !== 'robot_voice') serverSeq++;
       switch (evt.type) {
         case 'arm_greeting':
           // Only the robot's own WebView handles this fixed native request.
@@ -4533,7 +4588,7 @@
           // fixes the tool list when the provider connects, and the hello
           // must be the first frame it reads from this page.
           if (window.EmmaRobotBridge) window.EmmaRobotBridge.ready(robotSender(ws));
-          if (evt.film_ticket && typeof faceFilmOpen === 'function') faceFilmOpen(evt);   // the ceremony's film here too (app/face_film.py)
+          if ((evt.film_ticket || evt.face_black) && typeof faceFilmOpen === 'function') faceFilmOpen(evt);   // the ceremony's film here too (app/face_film.py) -- or black (CEREMONY_FACE_BLACK)
           choiceSet = null;
           quickAsks = appShell && evt.quick_asks && typeof evt.quick_asks === 'object' ? evt.quick_asks : null;
           renderQuick();
@@ -4642,6 +4697,10 @@
         case 'lang_pinned':
           // the language the server now holds this call to (session._quick_ask)
           langPinned(evt.lang);
+          break;
+        case 'robot_voice':
+          // the hall's big screen plays her: this speaker silent, or back (app/face_mirror.robot_voice_muted)
+          robotVoice(evt.muted === true);
           break;
         case 'tool_result': {
           // Emma put something on screen. The visual displays go on the stage
@@ -4768,6 +4827,7 @@
       if (micBtn) micBtn.setAttribute('aria-pressed', 'false');
       try { ws && ws.close(); } catch (e) {}
       releaseCallHardware();
+      robotVoice(false);                 // (a new call starts loud: only this call's server may silence it)
       sentMs = 0; playHead = 0; sources = []; playing = false;
       micForDial(); curBot = '';
       clearStage();
@@ -4859,6 +4919,18 @@
       }
       sock.binaryType = 'arraybuffer';
       mirrorSlideAssets();
+      // Its one frame up (owner 30 Nov, the robot's own speaker silent while the big screen plays her --
+      // app/face_mirror.note_alive): "alive" + this page's audio state every 1 s. A laptop that loses its Wi-Fi closes
+      // no socket; its silence is what gives the robot its voice back. Nothing else ever goes up.
+      var aliveSend = sock.send.bind(sock);
+      var aliveBeat = function () {
+        if (ws !== sock || sock.readyState !== 1) return;
+        // (+ what the music under the logo does here -- app/hall_music.py: the cards page shows that, not the press)
+        var hm = window.HallMusic;
+        try { aliveSend(JSON.stringify({ type: 'alive', audio: audioCtx ? audioCtx.state : 'none', music: hm ? hm.state() : undefined })); } catch (e) { /* the socket's close says it */ }
+      };
+      var aliveTimer = setInterval(function () { if (sock.readyState > 1) clearInterval(aliveTimer); else aliveBeat(); }, 1000);
+      sock.addEventListener('open', aliveBeat);
       // view only: nothing this page does reaches the robot
       sock.send = function () {};
       ws = sock;
@@ -4876,7 +4948,13 @@
       sock.onmessage = function (m) {
         if (ws !== sock) return;
         mirrorSubFrame();                  // any frame: the link to the robot is alive (mirrorSubStep)
-        if (typeof m.data !== 'string') mirrorVoiceFrame(m.data);      // a recorded line's voice, or not
+        if (typeof m.data !== 'string') {
+          // a recorded line's voice, or not -- on a SILENT hall what the robot has already said of the line is not
+          // queued here at all (mirrorVoiceAt's catch-up: null = the whole frame, else what is left of it)
+          var kept = mirrorVoiceFrame(m.data);
+          if (kept === null) { mirrorVoiceQueued(); return; }
+          if (kept !== m.data) m = { data: kept };
+        }
         // never the guest's words on the room screen (the server sends none)
         if (typeof m.data === 'string') {
           var t = null, said = null;
@@ -4888,6 +4966,12 @@
           // the snapshot's mirror_start right after does not take a line that plays on down
           if (t !== 'mirror_hello' && t !== 'mirror_start') mirrorResumed = false;
           if (t === 'mirror_hello' && mirrorBlink) mirrorBack(said);
+          // (a new socket: the robot's clock compared afresh -- its server may have restarted under it)
+          if (t === 'mirror_hello') mirrorStamp(said.mono_ms, true);
+          // the hall screen's left side the robot's box stands in front of (HALL_SCREEN_LEFT_PCT, owner 28 Nov): the
+          // show's stage and the Thai line start right of it -- never on the robot's own chest frame
+          if (t === 'mirror_hello') document.documentElement.style.setProperty('--hall-left',
+            (!mirrorFilm && typeof said.left === 'number' && said.left > 0 && said.left <= 45 ? said.left : 0) + 'vw');
           if (t === 'mirror_start' && mirrorResumed) { mirrorResumed = false; return; }
           // her voice cut short or a new call: no line's voice here any more
           if (t === 'interrupted' || t === 'speech_started' || t === 'mirror_start' || t === 'mirror_end') mirrorVoice = null;
@@ -4895,6 +4979,16 @@
           if (t === 'mirror_clips') { mirrorClipFetch(said.clips || []); return; }
           if (t === 'mirror_clip_play') { mirrorClipPlay(said); return; }
           if (t === 'mirror_clip_stop') { mirrorClipStop(); return; }
+          // the cards page's "ขึ้นโลโก้" (app/face_mirror.py `logo`, owner 26 Nov ~19:30 "พอกดขึ้นโลโก้ไม่มี"): the show at rest --
+          // the film's held logo -- over the ceremony's dark stage, until its next line, slide or debut takes the stage back
+          // (1 Dec: a story left up by an off-script answer hid the whole stage -- body.mirror-story > .cs-stage.cs-idle-on
+          // :not(.cs-up) -- so "ขึ้นโลโก้" changed nothing on the LED: the staff's logo takes it down)
+          if (t === 'mirror_logo') { if (typeof endStory === 'function') endStory(); document.documentElement.classList.add('mirror-staff-logo'); mirrorShowRest(true); return; }
+          if ((t === 'mirror_subtitle' || (t === 'mirror_motion' && said.slide) || t === 'ceremony_reveal')
+              && document.documentElement.classList.contains('mirror-staff-logo')) {
+            document.documentElement.classList.remove('mirror-staff-logo');
+            mirrorShowRest(false);
+          }
           // the debut on card 1 (app/ceremony_reveal.py): its countdown, its light, its sound and its wave
           if (t === 'ceremony_reveal') { mirrorReveal(said); return; }
           if (t === 'ceremony_reveal_stop') { mirrorRevealStop(); return; }
@@ -4907,9 +5001,18 @@
           if (t === 'mirror_subtitle') { if (said.live) mirrorLiveShow(said); else mirrorSubShow(said); return; }
           // "ตอบสด"'s topic slide, or the logo (app/ceremony_motion.py, owner 23 Nov)
           if (t === 'mirror_motion') { mirrorMotion(said); return; }
+          // the staff page's "เปิด/ปิดเสียงที่จอใหญ่" mid-call (owner 30 Nov, app/face_mirror.set_hall_voice): the gain `ready` sets
+          if (t === 'mirror_hall_voice') { mirrorHerVoice(said.silent === true); return; }
+          // the music under the logo (app/hall_music.py, owner 30 Nov ~21:15): played here only while the show rests
+          if (t === 'mirror_music') { mirrorHallMusic(said); return; }
+          // its loudness (the cards page's "เสียงเพลง − / +", owner 30 Nov ~23:20)
+          if (t === 'mirror_music_level') { mirrorHallMusic(said); return; }
+          // the big screen's clip at rest (app/hall_clips.py, owner 1 Dec ~09:55): the engine plays it in the backdrop's place
+          if (t === 'mirror_rest_clip') { mirrorRestClip(said); return; }
           // the walk's music goes with the red stop, the call over and the show mode (mirrorShowMode); a hello = the link is back
           if (t === 'mirror_hello') mirrorCatwalkLink(true);
-          if ((t === 'mirror_subtitle_end' && said.cut && !said.id) || t === 'mirror_end' || (t === 'mirror_hello' && !said.in_call)) mirrorCatwalkStop();
+          // (the globe's sound only with the red stop: card 4 plays it from Emma Event too -- owner 28 Nov)
+          if ((t === 'mirror_subtitle_end' && said.cut && !said.id) || t === 'mirror_end' || (t === 'mirror_hello' && !said.in_call)) mirrorCatwalkStop(t === 'mirror_subtitle_end');
           // (the red stop's end -- cut, no line's id: face_mirror.subtitle_cut -- takes the debut too; a line's
           // own end, even cut short, does not: the server's run hears exactly the same)
           if (t === 'mirror_subtitle_end') { if (mirrorLiveEndHeld(said)) return; if (said.cut && !said.id) mirrorRevealStop(); mirrorSubEnd(said); return; }
@@ -4917,7 +5020,10 @@
           // with it, before the shared handler stops the sound
           if (t === 'interrupted') mirrorSubInterrupted();
           if (t === 'ready') mirrorShowMode(said.profile === 'ceremony');
-          if (t === 'ready') mirrorHerVoice(said.profile === 'ceremony' && said.voice_on_robot === true);
+          // no call up (the ceremony over or handed over, the robot's server just back): the hall's event-day screen rests
+          if (t === 'mirror_end' || (t === 'mirror_hello' && !said.in_call)) mirrorShowRest(true);
+          // (the ceremony's and the Event app's calls: owner 29 Nov "ให้เสียงออกจากตัวหุ่น" -- app/face_mirror.py VOICE_ON_ROBOT_PROFILES)
+          if (t === 'ready') mirrorHerVoice((said.profile === 'ceremony' || said.profile === 'event') && said.voice_on_robot === true);
           // a story, an answer picture or a cleared screen: the last line's slide goes
           // (a slide whose line is being said now stays -- it wins on this screen)
           if (t === 'tool_result' && said.result && typeof said.result.screen === 'string') mirrorSlidePicture();
@@ -4946,7 +5052,9 @@
         }
         status('Reconnecting…');
         // (sooner while a line plays on: the rest of it may still be on its way)
-        mirrorRetry = Math.min(30000, mirrorRetry ? mirrorRetry * 2 : (mirrorBlink ? 500 : 2000));
+        // (at most 3 s, not 30: a robot restart is 25-35 s and the hall then sat on its old page up to 30 s more --
+        // a debut pressed meanwhile never reached it; owner 25 Nov ~23:55 "ค้าง". One PC, one socket: no load)
+        mirrorRetry = Math.min(3000, mirrorRetry ? mirrorRetry * 2 : (mirrorBlink ? 500 : 2000));
         setTimeout(startMirror, mirrorRetry);
       };
     }
@@ -4979,6 +5087,8 @@
     }
     function mirrorShowMode(on) {
       var root = document.documentElement;
+      // (the hall's event-day screen never leaves the show: a call that is not the ceremony's rests it, mirrorShowRest)
+      if (root.classList.contains('mirror-show-only')) { mirrorShowRest(!on); if (!on) return; }
       if (root.classList.contains('mirror-show') === !!on) return;
       root.classList.toggle('mirror-show', !!on);
       // (the robot's chest screen frames this page: it shows the frame only while the show mode is on)
@@ -4989,6 +5099,24 @@
       if (!on) mirrorCatwalkStop();
       // the pictures' area changed (Emma's column, the band): a story up is fitted again
       if (mirrorFrame) fitMirrorStage();
+    }
+    // ---- the show AT REST (owner 26 Nov ~00:20: "ตอนปิดแล้วหรือจบของเราหน้าจอก็ให้ขึ้นโลโก้ไม่ต้องเป็นตัวหุ่น") ----
+    // The hall's screen the robot opens on an event day (?show=1, ROOM_SCREEN_SHOW_FIRST: html.mirror-show-only) is the
+    // show's only. A call that was not the ceremony's -- the ceremony handed over to Emma Event -- took the show off here
+    // (mirrorShowMode, off) and the hall got the robot face: the 3D Emma, "Talk to Emma at the robot". It RESTS instead
+    // (html.mirror-rest): what leaving the show takes down goes as it did (the debut, the line and its slide, the walk's
+    // music; the scene's title too), the show stays, and the film shows its own logo -- the opening clip held on its last
+    // frame, the stage's dark opening lifted (the engine's idleUpdate: that black is the ceremony's, not the evening's).
+    // No call at all rests it the same way (the ceremony's call over, the robot's server just back); a Wi-Fi blink of this
+    // screen does not (the hello when it is back says). The ceremony's `ready` ends the rest. A screen without ?show=1
+    // never rests: the sales room and a screen opened by hand are as before.
+    function mirrorShowRest(rest) {
+      var root = document.documentElement;
+      if (!root.classList.contains('mirror-show-only') || root.classList.contains('mirror-rest') === !!rest) return;
+      root.classList.toggle('mirror-rest', !!rest);
+      if (!rest) return;
+      mirrorRevealStop(); mirrorSubDown(); mirrorCatwalkStop();
+      if (mirrorBackScene) mirrorBackScene.textContent = '';
     }
     // The line in pieces of at most two lines, cut only at its own spaces
     // (Thai has no spaces inside a phrase: a cut anywhere else splits a word)
@@ -5034,16 +5162,97 @@
       playbackBaseGain = mirrorHerVoiceSilent ? 0.0001 : 1;     // never 0: the context's clock would stop
       playbackGainNode.gain.value = playbackBaseGain;
     }
-    function mirrorVoiceAt(m) {
-      mirrorVoice = { id: String(m.id || ''), tok: Number(m.tok) || 0, from: Math.max(0, Number(m.from) || 0),
-                      bytes: Math.max(0, Number(m.bytes) || 0), got: 0, endAt: null };
+    // ---- the SILENT hall keeps the robot's time (owner 29 Nov ~00:45: "บางที่เหมือนเสียงกับโมชั่นไม่ตรงกัน บทพูดไปแล้ว
+    // แต่โมชั่นยังไม่มาเลย") ---- With her voice on the robot only (`ready.voice_on_robot`) the hall's words and slide
+    // still ran on the voice THIS screen plays, silent: started where it landed over the laptop's Wi-Fi (late by the
+    // radio), and a line pressed right after another queued behind the late one (late again by all of it). The hall
+    // hears the robot, so here the robot's time wins: a line's voice (`mirror_voice`, its first word only -- not the
+    // rest after a blink) drops what is still queued of the line before, and its own first part that the robot has
+    // already said by the time it lands is not queued (`skip`): the line starts here where the robot is, its words and
+    // slide with it (`lead`, the mid-line join's). How late it landed: `mono_ms` (the robot server's monotonic clock)
+    // against the quickest header this socket has seen -- the two machines' clocks are never compared, only "this one
+    // came N ms slower than the best". A screen with her voice ALOUD keeps its own clock (the hall hears it): only the
+    // numbers are reported (POST /mirror-voice-lag, app/face_mirror.voice_lag).
+    var MIRROR_STAMP_KEEP = 24, MIRROR_CATCH_MIN_S = 0.12, MIRROR_CATCH_MAX_S = 20;
+    var mirrorStamps = [];
+    // seconds this header came slower than the quickest of the socket (>= 0), or null: no stamp (an older server)
+    function mirrorStamp(ms, fresh) {
+      if (fresh) mirrorStamps = [];
+      if (typeof ms !== 'number' || !isFinite(ms)) return null;
+      var off = performance.now() - ms;
+      var best = mirrorStamps.length ? Math.min.apply(null, mirrorStamps) : off;
+      mirrorStamps.push(off);
+      if (mirrorStamps.length > MIRROR_STAMP_KEEP) mirrorStamps.shift();
+      var behind = (off - best) / 1000;
+      // (more than a line's worth slower than ever: not the radio -- a clock that is not the one compared with)
+      if (behind > MIRROR_CATCH_MAX_S) { mirrorStamps = [off]; return 0; }
+      return Math.max(0, behind);
     }
-    // every voice frame on the mirror socket, before the shared handler plays it...
+    function mirrorVoiceAt(m) {
+      var from = Math.max(0, Number(m.from) || 0), behind = mirrorStamp(m.mono_ms, false);
+      var queued = audioCtx ? Math.max(0, playHead - audioCtx.currentTime) : 0, catchUp = 0, dropped = false;
+      // (silent: the ceremony's voice on the robot, or a screen with no sound at all -- the robot's chest frame)
+      var silent = (mirrorHerVoiceSilent || !mirrorSound) && !!audioCtx
+                   && document.documentElement.classList.contains('mirror-show');
+      if (silent && from === 0 && behind !== null) {
+        // the line before's voice still queued here: the robot has finished it -- it goes, silent as it was
+        if (queued > 0.05) {
+          sources.forEach(function (s) { try { s.stop(); } catch (e) { /* ended */ } });
+          sources = [];
+          playHead = audioCtx.currentTime;
+          dropped = true;
+        }
+        catchUp = behind + Math.max(0, (Number(m.pos_ms) || 0) / 1000);
+        if (catchUp < MIRROR_CATCH_MIN_S) catchUp = 0;
+      }
+      var skip = Math.floor(catchUp * outputRate) * 2;
+      mirrorVoice = { id: String(m.id || ''), tok: Number(m.tok) || 0, from: from,
+                      bytes: Math.max(0, Number(m.bytes) || 0), got: 0, endAt: null, skip: skip };
+      // its words and slide start where the robot is: the line waiting for the voice just dropped goes up now -- as a
+      // line joined mid-way (`late`: its opening simply there, the beats before the robot's place not played one by
+      // one -- review 29 Nov)
+      var skipS = skip / 2 / outputRate;
+      if ((dropped || skip > 0) && mirrorSubNext && mirrorSubNext.m.id === mirrorVoice.id) {
+        if (skip > 0) mirrorSubNext.m = Object.assign({}, mirrorSubNext.m, { late: Math.max(Number(mirrorSubNext.m.late) || 0, skipS) });
+        mirrorSubRelease();
+      }
+      var r = mirrorSubRun;
+      if (skip > 0 && r && !r.live && r.id === mirrorVoice.id) r.lead = Math.max(r.lead || 0, skipS);
+      // the voice dropped was another line's whose words are still up (a line with no Thai of its own came, so
+      // nothing replaced them): they go with the voice they followed (review 29 Nov) -- said to the end = settled
+      if (dropped && r && r.id !== mirrorVoice.id) {
+        if (r.live) mirrorLiveClear();
+        mirrorSubDown(r.ending && !r.live ? 'over' : undefined);
+      }
+      // the numbers, a first word only (a blink's rest says nothing new): what "late" is on this screen -- not from the
+      // robot's own chest frame (?film=1: served by the main server, which has no such route; and it is no hall)
+      if (from === 0 && behind !== null && !mirrorFilm && typeof fetch === 'function') {
+        try {
+          fetch('/mirror-voice-lag', { method: 'POST', credentials: 'same-origin', keepalive: true,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: mirrorVoice.id, behind_ms: Math.round(behind * 1000),
+                                   queued_ms: Math.round(Math.min(queued, 60) * 1000),
+                                   skip_ms: Math.round(skip / 2 / outputRate * 1000), silent: silent }) })['catch'](function () {});
+        } catch (e) { /* numbers only */ }
+      }
+    }
+    // every voice frame on the mirror socket, before the shared handler plays it: the frame to play (null = none
+    // of it -- a SILENT hall's first part of the line that the robot has already said, mirrorVoiceAt)...
     function mirrorVoiceFrame(buf) {
       var v = mirrorVoice;
       mirrorResumed = false;
       mirrorVoiceLine = !!v && v.got < v.bytes;
-      if (mirrorVoiceLine) v.got += buf.byteLength;
+      if (!mirrorVoiceLine) return buf;
+      // (a frame longer than what is left of the line is not the line's -- its rest was taken out of a full queue:
+      // the line is over here, and nothing of a later voice is skipped for it -- review 29 Nov)
+      if (buf.byteLength > v.bytes - v.got) { v.got = v.bytes; v.skip = 0; mirrorVoiceLine = false; return buf; }
+      v.got += buf.byteLength;
+      if (!(v.skip > 0)) return buf;
+      var cut = Math.min(v.skip, buf.byteLength);
+      cut -= cut % 2;
+      v.skip -= cut;
+      if (cut >= buf.byteLength) return null;
+      return cut > 0 ? buf.slice(cut) : buf;
     }
     // ...and after (playHead has moved): where the line's last byte ends here
     function mirrorVoiceQueued() {
@@ -5123,7 +5332,7 @@
     // subtitle's clock: the engine is told how far her voice has got, nothing here
     // starts a timer of its own. Line over = it settles and stays until the next line or
     // picture; a stop, the call over or leaving the ceremony = down.
-    var CEREMONY_SHOW_V = '20261125-c';
+    var CEREMONY_SHOW_V = '20261201-a';
     var mirrorSlideUp = false;
     // the slide up is "ตอบสด"'s topic slide (mirrorMotion), not a line's
     var mirrorMotionUp = false;
@@ -5142,6 +5351,32 @@
       if (mirrorSlideUp && window.CeremonyShow) window.CeremonyShow.clear();
       mirrorSlideUp = false;
       mirrorMotionUp = false;
+    }
+    // Where the slide that is up has a screen a film may open in (the engine's `frame`: {x, y, w, h, r} in CSS px):
+    // the event's film opens there and grows to the whole screen (mirrorClipPlay, owner 26 Nov ~21:55). null = none --
+    // not the ceremony's show, no slide up, an act with no screen, or an engine without it (an older cached copy).
+    function mirrorSlideScreen() {
+      var eng = window.CeremonyShow;
+      if (!mirrorSlideUp || !eng || typeof eng.frame !== 'function') return null;
+      if (!document.documentElement.classList.contains('mirror-show')) return null;
+      try { return eng.frame() || null; } catch (e) { return null; }
+    }
+    // ... the act's own moves of that screen held still (a film is coming into it), and the camera into it
+    // (owner 27 Nov: "ให้เหมือนช่วงแรกของคลิปฟิลนี้เลย"): {x, y, w, h, r, k, dx, dy} or null; ended once the film covers
+    // the whole screen (or the slide goes: the engine ends it then itself)
+    function mirrorSlideHold() {
+      var eng = window.CeremonyShow;
+      if (!mirrorSlideUp || !eng || typeof eng.hold !== 'function') return false;
+      try { return eng.hold() === true; } catch (e) { return false; }
+    }
+    function mirrorSlidePush(ms, ease, over) {
+      var eng = window.CeremonyShow;
+      if (!mirrorSlideUp || !eng || typeof eng.push !== 'function') return null;
+      try { return eng.push(ms, ease, over) || null; } catch (e) { return null; }
+    }
+    function mirrorSlidePushEnd() {
+      var eng = window.CeremonyShow;
+      if (eng && typeof eng.pushEnd === 'function') { try { eng.pushEnd(); } catch (e) { /* the slide went */ } }
     }
     function mirrorSlideShow(m) {
       var eng = window.CeremonyShow;
@@ -5185,6 +5420,10 @@
       var eng = window.CeremonyShow;
       if (!eng || typeof eng.reveal !== 'function' || !document.documentElement.classList.contains('mirror-show')) return;
       mirrorSubDown();
+      // (1 Dec, the owner's photo of card 1's hit: a story still up from an off-script answer hides the stage the debut
+      // plays on -- html.mirror-show body.mirror-story > .cs-stage.cs-idle-on:not(.cs-up) -- and the hall saw its last
+      // frame, still, through the build, the hit and the wave, its sound alone telling the room. The debut takes it down.)
+      if (typeof endStory === 'function') endStory();
       // (the debut has the stage and the room: a walk's pictures still lingering and its music go now -- review 25 Nov)
       if (window.CatwalkMusic) { window.CatwalkMusic.pictures_down(m.dark === true || m.dark === 'build'); window.CatwalkMusic.stop(0.4); }
       eng.reveal({ numbers: m.numbers, beats: m.beats, zero_s: m.zero_s, impact_s: m.impact_s, clip_at_s: m.clip_at_s,
@@ -5199,7 +5438,7 @@
     // ---- the walk's music (card 1, app/catwalk_music.py; owner 24 Nov) ---- On a screen that plays sound
     // aloud only: the chest screen's frame and a silent screen fetch nothing. The engine comes with the first
     // message (its files to preload, at the connect); a word before it is here waits for it.
-    var CATWALK_V = '20261125-l', mirrorCatwalkLater = [];
+    var CATWALK_V = '20261128-g', mirrorCatwalkLater = [];
     function mirrorCatwalk(m) {
       if (!mirrorSound) return;
       var eng = window.CatwalkMusic;
@@ -5219,13 +5458,50 @@
       if (m.op === 'walk' && !document.documentElement.classList.contains('mirror-show')) return;
       eng.message(m);
     }
-    function mirrorCatwalkStop() {
+    function mirrorCatwalkStop(red) {
       mirrorCatwalkLater = mirrorCatwalkLater.filter(function (m) { return m.type === 'catwalk_files'; });
-      if (window.CatwalkMusic) window.CatwalkMusic.stop(0.4);
+      if (window.CatwalkMusic) window.CatwalkMusic.stop(0.4, red === true);
     }
     function mirrorCatwalkLink(up) {
       var eng = window.CatwalkMusic;
       if (eng) { if (up) eng.found(); else eng.lost(); }
+      var hm = window.HallMusic;                     // (the music under the logo: the robot gone 2 min = it stops)
+      if (hm) { if (up) hm.found(); else hm.lost(); }
+    }
+    // ---- the music under the logo (app/hall_music.py, client/assets/hall-music.js; owner 30 Nov ~21:15) ---- On a hall
+    // screen that plays sound aloud only (never the robot's chest frame); the player comes with its first message.
+    // ---- the big screen's clip at rest (app/hall_clips.py; owner 1 Dec ~09:55 "วิดีโอสตรอรี่ ... หลายอันกับวน") ---- The engine
+    // (the show's engine, its restClip) may still be loading when the snapshot says which: the last word waits for it.
+    var mirrorRestClipLast = null, mirrorRestClipTries = 0;
+    function mirrorRestClip(m) {
+      if (typeof mirrorFilm !== 'undefined' && mirrorFilm) return;          // (never the robot's chest frame)
+      if (m) { mirrorRestClipLast = m; mirrorRestClipTries = 0; }
+      var eng = window.CeremonyShow;
+      if (eng && typeof eng.restClip === 'function') {
+        var last = mirrorRestClipLast;
+        mirrorRestClipLast = null;
+        if (last) eng.restClip(last);
+        return;
+      }
+      if (mirrorRestClipLast && mirrorRestClipTries++ < 100) setTimeout(function () { mirrorRestClip(null); }, 300);
+    }
+    var HALL_MUSIC_V = '20261130-c', mirrorHallMusicLater = [];
+    function mirrorHallMusic(m) {
+      if (!mirrorSound || (typeof mirrorFilm !== 'undefined' && mirrorFilm)) return;
+      if (window.HallMusic) { window.HallMusic.message(m); return; }
+      // (in order: an on/off and a level after it -- the last word of each kind; the level alone must not lose the on)
+      mirrorHallMusicLater.push(m);
+      if (mirrorHallMusicLater.length > 20) mirrorHallMusicLater.shift();
+      if (document.getElementById('hallMusicJs')) return;
+      var js = document.createElement('script');
+      js.id = 'hallMusicJs';
+      js.src = '/assets/hall-music.js?v=' + HALL_MUSIC_V;
+      js.onload = function () {
+        var later = mirrorHallMusicLater.splice(0);
+        if (window.HallMusic) later.forEach(function (x) { window.HallMusic.message(x); });
+      };
+      js.onerror = function () { js.remove(); };     // (a Wi-Fi hole: the next message asks again)
+      document.head.appendChild(js);
     }
     function mirrorSlidePicture() {
       // ("ตอบสด"'s topic slide stays: her story or answer picture is the robot face's -- in show mode
@@ -5275,8 +5551,10 @@
       var held = r.heldAt !== null, ending = r.ending && !held, head = mirrorSubHead(r);
       if (held) now = r.heldAt;
       else if (!r.ending) now = Math.min(now, head);
-      var whole = ending ? Math.max(1, head - r.at) : r.seconds;
-      return Math.max(0, Math.min(1, (now - r.at + r.lead) / (whole + (ending ? r.lead : 0))));
+      // (the floor on the WHOLE line, its `lead` in it: a line that landed late with < 1 s of it left here must not
+      // read as longer than it is and stop short of its end -- review 29 Nov of the silent hall's catch-up)
+      var whole = ending ? Math.max(1, head - r.at + r.lead) : r.seconds;
+      return Math.max(0, Math.min(1, (now - r.at + r.lead) / whole));
     }
     function mirrorSlideFrame() {
       mirrorSlideRaf = 0;
@@ -5465,8 +5743,10 @@
         // the line is over at the server = all of her voice is queued here:
         // its true length replaces the guess (up to its own voice: a next line may wait behind it)
         var head = mirrorSubHead(r);
-        var whole = r.ending ? Math.max(1, head - r.at) : r.seconds;
-        var reached = ((r.ending ? now : Math.min(now, head)) - r.at) / whole * r.total, want = 0;
+        // (`lead`: the seconds of the line said before its voice started here -- a screen that joined mid-line, a silent
+        // hall that skipped what the robot had already said: its words are where the slide is, mirrorSlideAt)
+        var whole = r.ending ? Math.max(1, head - r.at + r.lead) : r.seconds;
+        var reached = ((r.ending ? now : Math.min(now, head)) - r.at + r.lead) / whole * r.total, want = 0;
         while (want < r.chunks.length - 1 && reached >= r.ends[want]) want++;
         if (want > r.i) mirrorSubPaint(want);
         // the slide's beats: the same place in the line, as a fraction of it
@@ -5527,60 +5807,412 @@
     // Fetched whole ahead of its cue: from here to the robot is its Wi-Fi, and a film
     // that stutters in front of the seats is the one thing nobody can fix live. Cued
     // before that finished, it streams. This page says what became of it and nothing else.
-    var mirrorClipFiles = {}, mirrorClipVideo = null, mirrorClipCue = null;
-    function mirrorClipSay(seq, id, state, duration) {
+    var mirrorClipFiles = {}, mirrorClipVideo = null, mirrorClipCue = null, mirrorClipBack = null;
+    // The cue that last played to its end here: {seq, id, url}. A replay of that very cue (a reconnect's snapshot, a
+    // reload in this tab, a cue the robot had not let go of yet) is not played again -- review 27 Nov: the whole film,
+    // sound and all, again on a page that reloaded after it ended. Kept across a reload of this tab.
+    var mirrorClipDone = null;
+    try { mirrorClipDone = JSON.parse(sessionStorage.getItem('mirrorClipDone') || 'null'); } catch (e) { mirrorClipDone = null; }
+    // A film's "playing" / "ended" is said again until the robot took it (a 2xx), MIRROR_CLIP_SAY_TRIES at most, and only
+    // while it is still so here: one lost POST used to take a film that played fine off the hall after the robot's
+    // ACK_WAIT_S (review 27 Nov). The robot takes the same word twice as once.
+    var MIRROR_CLIP_SAY_MS = 2000, MIRROR_CLIP_SAY_TRIES = 5;
+    function mirrorClipSay(seq, id, state, duration, tries) {
       if (typeof mirrorFilm !== 'undefined' && mirrorFilm) return;      // only the hall's screen tells the robot what it played
+      tries = tries || 1;
+      var again = function () {
+        if (seq === null || (state !== 'playing' && state !== 'ended') || tries >= MIRROR_CLIP_SAY_TRIES) return;
+        setTimeout(function () {
+          var now = state === 'playing' ? mirrorClipCue : mirrorClipDone;   // that cue still rolling / played to its end here
+          if (!now || now.seq !== seq || now.id !== id) return;
+          mirrorClipSay(seq, id, state, duration, tries + 1);
+        }, MIRROR_CLIP_SAY_MS);
+      };
       fetch('/event-clip-state', { method: 'POST', credentials: 'same-origin', keepalive: true,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seq: seq, clip: id, state: state, duration: duration }) }).catch(function () {});
+        body: JSON.stringify({ seq: seq, clip: id, state: state, duration: duration }) })
+        .then(function (r) { if (!r.ok) again(); }, again);
     }
+    // The hall laptop's own copy (owner 27 Nov "เก็บวิดีโอไว้ในโน้ตบุ๊กจอใหญ่" -- 783 MB of this film over the robot's
+    // Wi-Fi in one hour of rehearsal; app/hall_films.py): a film's `local` is that laptop's agent's address of it, served
+    // to that machine only. Tried first (its first frame read, MIRROR_CLIP_LOCAL_MS at most); found = nothing fetched from
+    // the robot, the film read from the laptop's own disk when it plays. Refused (another PC, the agent down, the file
+    // gone) = the robot's copy, fetched as before -- and the laptop's tried again later (MIRROR_CLIP_RECHECK_MS, longer
+    // each time: an agent restarting or hashing answers a moment later). `hold`: the laptop is fetching that film -- this
+    // page waits for it instead of downloading the same bytes, MIRROR_CLIP_WAIT_MS at most; a list without `hold` (the
+    // fetch ended, failed or stalled) = its copy or the robot's. A missing copy is never a black screen: a cue with
+    // nothing here streams from the robot.
+    var MIRROR_CLIP_LOCAL_MS = 8000, MIRROR_CLIP_STALL_MS = 5000;
+    var MIRROR_CLIP_RECHECK_MS = [30000, 60000, 120000, 300000];
+    var MIRROR_CLIP_WAIT_MS = 15 * 60 * 1000;
     function mirrorClipFetch(list) {
       list.forEach(function (clip) {
-        var known = mirrorClipFiles[clip.id];
-        if (known && known.url === clip.url) return;
-        var one = mirrorClipFiles[clip.id] = { url: clip.url, blob: null };
-        fetch(clip.url, { credentials: 'same-origin' })
-          .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
-          .then(function (b) { one.blob = URL.createObjectURL(b); mirrorClipSay(null, clip.id, 'ready'); })
-          .catch(function () { mirrorClipFiles[clip.id] = null; mirrorClipSay(null, clip.id, 'fetch_failed'); });
+        var one = mirrorClipFiles[clip.id];
+        if (!one || one.url !== clip.url) {
+          if (one) mirrorClipDrop(one);                    // another cut of that film: the old one is not wanted
+          one = mirrorClipFiles[clip.id] = { id: clip.id, url: clip.url, blob: null, local: null, localUrl: null,
+                                             probing: false, abort: null, getFailed: false, fails: 0, recheck: null,
+                                             wasLocal: false,
+                                             hold: null };
+        }
+        // (each list says whether the laptop holds it: a list without it = no laptop copy to wait for)
+        one.localUrl = clip.local || null;
+        if (!one.localUrl) one.wasLocal = false;
+        mirrorClipNext(one, !!clip.hold);
       });
+    }
+    function mirrorClipNext(one, hold) {
+      // what this film needs now: in memory / on the laptop / being checked = nothing; the laptop's copy named and not
+      // waiting for a re-check = check it (also while the robot's download runs: found, that one is let go); the laptop
+      // fetching it = wait; else the robot's copy, once
+      if (one.blob || one.local || one.probing) return;
+      if (one.localUrl && !one.recheck) { mirrorClipLocal(one); return; }
+      // a laptop copy that played here and is only away for now (its agent restarting, mid-film): asked again later,
+      // never downloaded from the robot meanwhile -- a cue in that time streams. (Before: a re-check that came back
+      // refused started a whole download of the film that was streaming from the robot at that very moment, and that
+      // download then won over the laptop's copy for every later cue -- 27 Nov, a test failing 2 runs in 4.)
+      if (one.localUrl && one.wasLocal) return;
+      if (one.abort) return;
+      if (hold) {
+        if (!one.hold) one.hold = setTimeout(function () { one.hold = null; mirrorClipNext(one, false); }, MIRROR_CLIP_WAIT_MS);
+        return;
+      }
+      if (one.hold) { clearTimeout(one.hold); one.hold = null; }
+      mirrorClipGet(one);
+    }
+    function mirrorClipDrop(one) {
+      if (one.abort) { one.abort.abort(); one.abort = null; }
+      if (one.hold) { clearTimeout(one.hold); one.hold = null; }
+      if (one.recheck) { clearTimeout(one.recheck); one.recheck = null; }
+      // the film's bytes held in memory let go (a 150 MB film per cut, kept for the page's life otherwise) -- unless that
+      // very copy is playing now: then mirrorClipStop lets it go when the film comes down
+      if (one.blob) {
+        var b = one.blob;
+        one.blob = null;
+        if (!(mirrorClipVideo && mirrorClipVideo.src === b)) { try { URL.revokeObjectURL(b); } catch (e) { /* gone */ } }
+      }
+    }
+    function mirrorClipGet(one) {
+      // the robot's copy, whole, into memory -- let go when the laptop's own copy turns out to be there
+      var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      one.abort = ctl || true;
+      fetch(one.url, ctl ? { credentials: 'same-origin', signal: ctl.signal } : { credentials: 'same-origin' })
+        .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.blob(); })
+        .then(function (b) {
+          if (one.abort === (ctl || true)) one.abort = null;
+          if (mirrorClipFiles[one.id] !== one || one.local) return;
+          one.blob = URL.createObjectURL(b);
+          mirrorClipSay(null, one.id, 'ready');
+        })
+        .catch(function () {
+          if (one.abort === (ctl || true)) one.abort = null;
+          if (mirrorClipFiles[one.id] !== one || one.local) return;    // replaced, or the laptop's copy took over
+          // (the laptop's copy still being checked decides: found, it plays -- review 27 Nov: a robot download that
+          // failed meanwhile dropped a good laptop copy and the film streamed over the Wi-Fi)
+          if (one.probing) { one.getFailed = true; return; }
+          mirrorClipFailed(one);
+        });
+    }
+    function mirrorClipFailed(one) {
+      mirrorClipDrop(one);
+      mirrorClipFiles[one.id] = null;                       // the next list fetches it again
+      mirrorClipSay(null, one.id, 'fetch_failed');
+    }
+    function mirrorClipLocalLater(one) {
+      // the laptop's copy asked again later, longer each time -- only while nothing better is here
+      if (one.recheck || !one.localUrl) return;
+      var wait = MIRROR_CLIP_RECHECK_MS[Math.min(Math.max(one.fails, 1), MIRROR_CLIP_RECHECK_MS.length) - 1];
+      one.recheck = setTimeout(function () {
+        one.recheck = null;
+        if (mirrorClipFiles[one.id] === one && !one.local && !one.blob && !one.probing) mirrorClipLocal(one);
+      }, wait);
+    }
+    function mirrorClipLocal(one) {
+      var url = one.localUrl;
+      one.probing = true;
+      var p = document.createElement('video'), done = false, timer = null;
+      var settle = function (ok) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        p.removeAttribute('src');
+        try { p.load(); } catch (e) { /* gone */ }
+        one.probing = false;
+        if (mirrorClipFiles[one.id] !== one) return;        // a newer list replaced it meanwhile
+        if (ok) {
+          one.local = url;
+          one.fails = 0;
+          one.wasLocal = true;
+          one.getFailed = false;
+          if (one.abort && one.abort !== true) one.abort.abort();   // the robot's copy is not needed any more
+          one.abort = null;
+          if (one.hold) { clearTimeout(one.hold); one.hold = null; }
+          mirrorClipSay(null, one.id, 'ready');
+          return;
+        }
+        one.fails += 1;
+        mirrorClipLocalLater(one);
+        if (one.getFailed) { one.getFailed = false; mirrorClipFailed(one); return; }
+        if (!one.hold) mirrorClipNext(one, false);           // the robot's copy, as before (unless the laptop fetches it)
+      };
+      p.muted = true;
+      p.preload = 'metadata';
+      p.addEventListener('loadedmetadata', function () { settle(true); }, { once: true });
+      p.addEventListener('error', function () { settle(false); }, { once: true });
+      timer = setTimeout(function () { settle(false); }, MIRROR_CLIP_LOCAL_MS);
+      p.src = url;
     }
     function mirrorClipStop() {
       mirrorClipCue = null;
+      // (a film that opened in our frame: its box and the dark behind it down with it, at once -- a stop mid-grow too;
+      // the Thai line back as it was. A camera already moving goes on to its end and stays, with the slide: the
+      // stage never jumps back under the hall's eyes. Stopped before it moved: the act's own moves let go again.)
+      if (mirrorClipBox) { mirrorClipBox.remove(); mirrorClipBox = null; if (!mirrorClipPushing) mirrorSlidePushEnd(); }
+      mirrorClipPushing = false;
+      if (mirrorClipBack) { mirrorClipBack.remove(); mirrorClipBack = null; }
+      if (mirrorClipSubFade) { try { mirrorClipSubFade.cancel(); } catch (e) { /* gone */ } mirrorClipSubFade = null; }
       if (!mirrorClipVideo) return;
+      var was = mirrorClipVideo.src;
       mirrorClipVideo.pause();
       mirrorClipVideo.remove();
       mirrorClipVideo = null;
+      // (a copy in memory that a newer list let go of while it played: mirrorClipDrop left it to this moment)
+      if (/^blob:/.test(was) && !Object.keys(mirrorClipFiles).some(function (k) {
+        return mirrorClipFiles[k] && mirrorClipFiles[k].blob === was;
+      })) { try { URL.revokeObjectURL(was); } catch (e) { /* gone */ } }
+    }
+    // In our frame first, then the camera goes into it (owner 26 Nov ~21:55, a screenshot of scene 7's glowing console
+    // screen just before the video cut in: "ตรงนี้ทำได้ไหมให้คลิปที่กรอบของเราแล้วค่อยขยายให้เต็มจอไม่ใช่แบบเปิดคลิปขึ้นมาเลย";
+    // 27 Nov on the first try, the 16:9 film small in the wider screen with light either side: "มีให้เลือกจะให้กรอบเท่าคลิป
+    // หรือคลิปเท่ากับ แล้วมันดูไม่สมูทเท่าไหร่เลย", then the tech video's own opening -- a camera pushing in on a car's
+    // screen until it is the whole view: "ให้เหมือนช่วงแรกของคลิปฟิลนี้เลย").
+    // With a slide's screen up (mirrorSlideScreen) the act's own moves of it hold still (mirrorSlideHold: its zoom into
+    // that screen must not start under the film), the film fills the screen -- cover, the screen's own rounded corners,
+    // in a box laid exactly over it -- fades in with its first frame, plays there a moment with the window's glow round
+    // it, then:
+    //   'push'   the camera goes into the screen: the whole stage (window, glow, sky, arc) and the film's box move as one
+    //            (the same keyframes, the compositor's), until the screen's edges pass out past the screen's; the film
+    //            settles to the whole frame by the time the screen's sides leave the view -- it never shows the
+    //            screen's light beside it -- and the edges fly on out. One ease-in-out, nothing snaps: the corners
+    //            go out of the view with the screen.
+    //   'cover'  the stage stays; the film's box grows the same way out of the screen and the stage darkens behind it.
+    // The Thai line under it fades as it starts. The same <video> all the way (no second decode); transform and
+    // opacity only. No screen = full screen at once, as before; a screen already filling the view = full screen,
+    // faded in. Ending: from then on exactly as a film opened full screen.
+    // (owner 27 Nov ~01:00, after watching both: scene7_frame_A_cover.mp4 -- 'cover'. 'push' stays one word away.)
+    var MIRROR_CLIP_FIT = 'cover';
+    var MIRROR_CLIP_FADE_MS = 400, MIRROR_CLIP_HOLD_MS = 700, MIRROR_CLIP_GROW_MS = 2100;
+    var MIRROR_CLIP_EASE = [0.6, 0, 0.35, 1];                 // (a dolly: eases out of the hold, eases to rest)
+    // (how far past the view the screen goes: its window's glowing edge must leave while the camera still moves --
+    // at 1.04, then 1.12, the edge crept out along the bottom in the move's slow tail, a thin line for 0.3-0.4 s)
+    var MIRROR_CLIP_OVER = 1.25;
+    var mirrorClipBox = null, mirrorClipSubFade = null, mirrorClipPushing = false;
+    function mirrorClipCurve(p) {                              // cubic-bezier(p) as a function of time 0..1
+      return function (x) {
+        if (x <= 0) return 0;
+        if (x >= 1) return 1;
+        var lo = 0, hi = 1, m = 0;
+        for (var n = 0; n < 24; n++) {
+          m = (lo + hi) / 2;
+          var bx = 3 * m * (1 - m) * (1 - m) * p[0] + 3 * m * m * (1 - m) * p[2] + m * m * m;
+          if (bx < x) lo = m; else hi = m;
+        }
+        return 3 * m * (1 - m) * (1 - m) * p[1] + 3 * m * m * (1 - m) * p[3] + m * m * m;
+      };
+    }
+    function mirrorClipXf(s, x, y) { return 'translate(' + x.toFixed(2) + 'px, ' + y.toFixed(2) + 'px) scale(' + s.toFixed(5) + ')'; }
+    // the full-screen element's picture (object-fit: contain) moved to cover screen f: p -> s p + (x, y), or null --
+    // too small to be a screen, or as good as the whole view already
+    function mirrorClipCover(v, f) {
+      var W = window.innerWidth, H = window.innerHeight;
+      if (!f || !(W > 0 && H > 0) || f.w < W * 0.08 || f.h < H * 0.08) return null;
+      var a = v.videoWidth > 0 && v.videoHeight > 0 ? v.videoWidth / v.videoHeight : 16 / 9;
+      var cw = Math.min(W, H * a), ch = cw / a;
+      var s = Math.max(f.w / cw, f.h / ch);
+      if (s >= 0.94) return null;
+      return { s: s, x: f.x + f.w / 2 - s * W / 2, y: f.y + f.h / 2 - s * H / 2 };
+    }
+    function mirrorClipFrame(v) {
+      if (typeof v.animate !== 'function' || typeof requestAnimationFrame !== 'function') return null;
+      if (!mirrorSlideScreen() || !mirrorSlideHold()) return null;
+      var f = mirrorSlideScreen(), at = mirrorClipCover(v, f);
+      if (!at) {
+        // (the act's own zoom has already filled the view with its screen: the film full screen, faded in)
+        mirrorSlidePushEnd();
+        if (!f) return null;
+        v.style.opacity = '0';
+        v.addEventListener('playing', function () {
+          if (mirrorClipVideo !== v) return;
+          v.style.opacity = '1';
+          v.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MIRROR_CLIP_FADE_MS, easing: 'ease-out' });
+        }, { once: true });
+        return null;
+      }
+      var W = window.innerWidth, H = window.innerHeight;
+      var box = document.createElement('div');
+      box.id = 'mirrorClipBox';
+      box.style.cssText = 'position:fixed;overflow:hidden;background:#000;opacity:0;z-index:2147483000;pointer-events:none;'
+        + 'will-change:transform,opacity';
+      // the box lies over screen s; the film inside it is laid at the page's origin, so the box's transform and the
+      // film's are both about the page's origin -- the stage's camera's own (p -> k p + d)
+      function lay(s, cover) {
+        box.style.left = s.x + 'px'; box.style.top = s.y + 'px';
+        box.style.width = s.w + 'px'; box.style.height = s.h + 'px';
+        box.style.borderRadius = Math.max(0, s.r || 0).toFixed(2) + 'px';
+        box.style.transformOrigin = (-s.x) + 'px ' + (-s.y) + 'px';
+        box.style.transform = 'none';
+        v.style.left = (-s.x) + 'px'; v.style.top = (-s.y) + 'px';
+        v.style.transform = mirrorClipXf(cover.s, cover.x, cover.y);
+      }
+      v.style.cssText = 'position:absolute;width:' + W + 'px;height:' + H + 'px;object-fit:contain;background:transparent;'
+        + 'transform-origin:0 0;will-change:transform';
+      lay(f, at);
+      box.appendChild(v);
+      var shownAt = null, grown = false, last = 'none', m = 1, tx = 0, ty = 0;
+      var mine = function () { return mirrorClipVideo === v; };
+      function full() {                            // from here exactly as a film opened full screen
+        box.style.left = '0'; box.style.top = '0'; box.style.width = '100vw'; box.style.height = '100vh';
+        box.style.borderRadius = '0'; box.style.transform = 'none'; box.style.transformOrigin = ''; box.style.willChange = 'auto';
+        v.style.left = '0'; v.style.top = '0'; v.style.width = '100%'; v.style.height = '100%';
+        v.style.transform = 'none'; v.style.background = '#000'; v.style.willChange = 'auto';
+        box.getAnimations().concat(v.getAnimations()).forEach(function (a) { if (a.effect && a.effect.getKeyframes().some(function (k) { return 'transform' in k; })) a.cancel(); });
+      }
+      function grow() {
+        if (grown || !mine()) return;
+        grown = true;
+        var ease = 'cubic-bezier(' + MIRROR_CLIP_EASE.join(', ') + ')';
+        var cam = MIRROR_CLIP_FIT === 'push' ? mirrorSlidePush(MIRROR_CLIP_GROW_MS, ease, MIRROR_CLIP_OVER) : null;
+        mirrorClipPushing = !!cam;
+        // where it grows from: the screen where the camera starts, the screen now, or (the slide gone) the box as it is
+        var s = cam || mirrorSlideScreen() || { x: m * f.x + tx, y: m * f.y + ty, w: m * f.w, h: m * f.h, r: m * (f.r || 0) };
+        var c0 = mirrorClipCover(v, s) || { s: Math.max(s.w / W, s.h / H), x: s.x + s.w / 2 - Math.max(s.w / W, s.h / H) * W / 2,
+                                           y: s.y + s.h / 2 - Math.max(s.w / W, s.h / H) * H / 2 };
+        lay(s, c0);
+        var k = cam ? cam.k : Math.max(1, Math.max(W / s.w, H / s.h) * MIRROR_CLIP_OVER);
+        var dx = cam ? cam.dx : (k === 1 ? 0 : W / 2 - k * (s.x + s.w / 2)), dy = cam ? cam.dy : (k === 1 ? 0 : H / 2 - k * (s.y + s.h / 2));
+        box.animate([{ transform: 'translate(0px, 0px) scale(1)' }, { transform: mirrorClipXf(k, dx, dy) }],
+                    { duration: MIRROR_CLIP_GROW_MS, easing: ease, fill: 'forwards' });
+        // the film inside the box (= the box's move undone, then where the film is): the screen moves by the camera,
+        // the film from covering it to the whole frame -- whole by the time the camera has the screen's sides at the
+        // view's edges (u = 1 at e*), so the screen's light never shows beside it; an ease-out to there, at rest after
+        var curve = mirrorClipCurve(MIRROR_CLIP_EASE), keys = [], N = 96;      // (a key a frame: the box's own curve between them)
+        var estar = k > 1.0005 ? Math.min(1, Math.max(0.15, (1 / c0.s - 1) / (k - 1))) : 1;
+        for (var i = 0; i <= N; i++) {
+          var e = curve(i / N), q = Math.min(1, e / estar), u = 1 - (1 - q) * (1 - q);
+          var kk = 1 + (k - 1) * e, fs = c0.s + (1 - c0.s) * u, gx = c0.x * (1 - u), gy = c0.y * (1 - u);
+          keys.push({ offset: i / N, transform: mirrorClipXf(fs / kk, (gx - e * dx) / kk, (gy - e * dy) / kk) });
+        }
+        v.animate(keys, { duration: MIRROR_CLIP_GROW_MS, easing: 'linear', fill: 'forwards' });
+        if (!cam) {                                // ('cover', or no camera: the stage darkens behind the film instead)
+          var back = document.createElement('div');
+          back.id = 'mirrorClipBack';
+          back.style.cssText = 'position:fixed;inset:0;background:#000;opacity:0;z-index:2147482999;pointer-events:none';
+          document.body.appendChild(back);
+          mirrorClipBack = back;
+          back.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MIRROR_CLIP_GROW_MS, easing: ease, fill: 'forwards' });
+        }
+        if (mirrorSubBox && !mirrorClipSubFade) {
+          mirrorClipSubFade = mirrorSubBox.animate([{ opacity: +getComputedStyle(mirrorSubBox).opacity || 0 }, { opacity: 0 }],
+                                                   { duration: 500, easing: 'ease-out', fill: 'forwards' });
+        }
+        setTimeout(function () {
+          if (!mine()) return;                     // (stopped: the camera ends where it got to, with the slide)
+          full();
+          if (mirrorClipBack) mirrorClipBack.style.opacity = '1';
+          mirrorClipPushing = false;
+          mirrorSlidePushEnd();                    // (the film covers the whole screen now: the stage back, unseen)
+        }, MIRROR_CLIP_GROW_MS + 60);
+      }
+      function follow() {
+        if (grown || !mine()) return;
+        var now = mirrorSlideScreen();
+        if (!now || !mirrorClipCover(v, now)) { grow(); return; }   // the slide went, or its screen filled the view
+        m = now.w / f.w; tx = now.x - m * f.x; ty = now.y - m * f.y;
+        var t = mirrorClipXf(m, tx, ty);
+        if (t !== last) { last = t; box.style.transform = t; }
+        if (shownAt !== null && performance.now() - shownAt >= MIRROR_CLIP_HOLD_MS) { grow(); return; }
+        requestAnimationFrame(follow);
+      }
+      // its first frame: in, filling the screen (its true shape is known by then)
+      v.addEventListener('playing', function () {
+        if (!mine()) return;
+        shownAt = performance.now();
+        var c = !grown && mirrorClipCover(v, f);
+        if (c) v.style.transform = mirrorClipXf(c.s, c.x, c.y);
+        box.style.opacity = '1';
+        box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: MIRROR_CLIP_FADE_MS, easing: 'ease-out' });
+      }, { once: true });
+      requestAnimationFrame(follow);
+      mirrorClipBox = box;
+      return box;
     }
     function mirrorClipPlay(cue) {
+      // a cue is its number, its film and that film's address (the robot's numbers start from its clock at each start:
+      // a cue after a restart is never the one before it)
+      var same = function (c) { return !!c && c.seq === cue.seq && c.id === cue.id && c.url === cue.url; };
+      // played to its end here already: not again (mirrorClipDone)
+      if (same(mirrorClipDone)) return;
       // a reconnect replays the cue: the film already rolling is that film
-      if (mirrorClipCue && mirrorClipCue.seq === cue.seq && mirrorClipVideo) return;
+      if (same(mirrorClipCue) && mirrorClipVideo) return;
       mirrorClipStop();
       mirrorClipCue = cue;
       var file = mirrorClipFiles[cue.id];
+      var mine = file && file.url === cue.url ? file : null;
+      // (the robot's copy fetched whole; else the hall laptop's own copy; else streamed from the robot)
+      var local = mine && !mine.blob ? mine.local : null;
       var v = document.createElement('video');
       v.id = 'mirrorClip';
       v.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:#000;z-index:2147483000';
-      v.src = (file && file.url === cue.url && file.blob) || cue.url;
+      v.src = (mine && mine.blob) || local || cue.url;
       v.playsInline = true;
+      // the robot's own chest screen (?film=1): pictures only -- the film's sound is the hall's (review 27 Nov: with
+      // CEREMONY_FACE_FILM on it played from the robot's speaker too, a beat off the hall's)
+      if (typeof mirrorFilm !== 'undefined' && mirrorFilm) v.muted = true;
       v.addEventListener('playing', function () {
         if (mirrorClipCue === cue) mirrorClipSay(cue.seq, cue.id, 'playing', isFinite(v.duration) ? v.duration : null);
       }, { once: true });
       v.addEventListener('ended', function () {
         if (mirrorClipCue !== cue) return;
+        mirrorClipDone = { seq: cue.seq, id: cue.id, url: cue.url };
+        try { sessionStorage.setItem('mirrorClipDone', JSON.stringify(mirrorClipDone)); } catch (e) { /* not kept: memory only */ }
         mirrorClipSay(cue.seq, cue.id, 'ended');
         mirrorClipStop();
       });
-      var failed = function () {
-        if (mirrorClipCue !== cue) return;
+      // `gen`: which source a failure is about -- the laptop's copy (0) or the robot's after it (1); the first play()'s
+      // own rejection must not end the film the fallback just started
+      var gen = 0;
+      var failed = function (g) {
+        if (mirrorClipCue !== cue || g !== gen) return;
+        if (local) {
+          // the laptop's copy would not play (its agent stopped, the file went): the robot's, from where it was
+          var at = v.currentTime || 0;
+          local = null;
+          gen = 1;
+          // (and the laptop's copy asked again later: the next cue plays from it when it is back)
+          if (mine) { mine.local = null; mine.fails += 1; mirrorClipLocalLater(mine); }
+          v.src = cue.url;
+          try { if (at) v.currentTime = at; } catch (e) { /* not seekable yet: from its start */ }
+          var again = v.play();
+          if (again && again.catch) again.catch(function () { failed(1); });
+          return;
+        }
         mirrorClipSay(cue.seq, cue.id, 'error');
         mirrorClipStop();
       };
-      v.addEventListener('error', failed);
-      document.body.appendChild(v);
+      v.addEventListener('error', function () { failed(gen); });
+      // the laptop's copy that neither plays nor fails (its agent holds the request open -- review 27 Nov evening: the
+      // hall stayed black with no error to fall back on): no first frame in MIRROR_CLIP_STALL_MS = the robot's, as for
+      // an error. Only for the laptop's copy: the robot's own stream is the last road, it waits as before.
+      var stall = local ? setTimeout(function () {
+        stall = null;
+        if (gen === 0 && !(v.currentTime > 0)) failed(0);
+      }, MIRROR_CLIP_STALL_MS) : null;
+      v.addEventListener('playing', function () { if (stall) { clearTimeout(stall); stall = null; } }, { once: true });
+      // (a slide's screen up: it opens in there, in its box, and the camera goes in; else full screen now)
+      document.body.appendChild(mirrorClipFrame(v) || v);
       mirrorClipVideo = v;
       var started = v.play();
-      if (started && started.catch) started.catch(failed);
+      if (started && started.catch) started.catch(function () { failed(0); });
     }
     var mirrorKeepCtx = null;
     function startMirrorKeep() {
@@ -5667,7 +6299,7 @@
         try { f.contentDocument.addEventListener('click', function () { setTimeout(fitMirrorStage, 0); }); } catch (e) {}
         if (mirrorPending) { var p = mirrorPending; mirrorPending = null; showMirrorStory(p); }
       };
-      f.src = '/assets/story-stage.html?v=20261124-d';
+      f.src = '/assets/story-stage.html?v=20261207-ap';
       box.appendChild(f);
       document.body.appendChild(box);
       mirrorFrame = f;
@@ -5680,11 +6312,15 @@
     var mirrorWide = false;            // a story up with the event screen's wide layout: the whole screen is its stage
     function mirrorArea() {
       var w = window.innerWidth, h = window.innerHeight;
-      if (mirrorWide) return [0, 0, w, h];
+      // (the show mode on the hall: right of the robot's box, as the film's stage -- HALL_SCREEN_LEFT_PCT, --hall-left; a
+      // story ran the whole width, under the box and its black strip)
+      var left = document.documentElement.classList.contains('mirror-show')
+        ? w * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hall-left')) || 0) / 100 : 0;
+      if (mirrorWide) return [left, 0, w, h];
       var side = w * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mirror-side')) || 0) / 100;
       // (--mirror-foot: the ceremony's subtitle band at the bottom; none = 0)
       var foot = h * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mirror-foot')) || 0) / 100;
-      return [w * 0.015, h * 0.015, w - side - w * 0.006, h * 0.985 - foot];
+      return [left + w * 0.015, h * 0.015, w - side - w * 0.006, h * 0.985 - foot];
     }
     // The frame's shape for what comes up: landscape = the area's own shape,
     // 1080 px tall (a story with a landscape layout, an answer picture);
@@ -5808,8 +6444,9 @@
       // fitted to the TV by its own drawn box once its shape is known
       // (mirrorCrop): a landscape slide in the band was ~0.6 of the size the
       // TV's width gives it
-      img.className = 'mirror-pic';
-      img.onload = function () { fitMirrorStage(); };
+      // (es-arrive: it lands like a story's frame once decoded -- owner 30 Nov, "ทำเป็นโมชั่นเลยทั้งหมด")
+      img.className = 'mirror-pic es-arrive';
+      img.onload = function () { fitMirrorStage(); mirrorPicArrive(doc, img); };
       img.src = new URL(slide.url, location.href).href;
       img.alt = slide.title_th || slide.title_en || '';
       var fw = parseFloat(f.style.width) || 1080, gap = 32;
@@ -5820,6 +6457,27 @@
       mirrorStoryId = null;
       document.body.classList.add('mirror-story');
       fitMirrorStage();
+    }
+    // The TV's answer picture lands (emma-story.css .mirror-pic.es-arrive: its
+    // frame rises as it fades in) and one light crosses its drawn box -- the
+    // stories' landing, transform/opacity only. The light is a sibling over the
+    // picture's own drawn box (object-fit contain), not a wrapper: mirrorCrop
+    // finds the picture as `.vp-stage-inner > img.mirror-pic`.
+    function mirrorPicArrive(doc, img) {
+      if (!img.parentNode || !(img.naturalWidth > 0) || !(img.naturalHeight > 0)) return;
+      var bw = img.offsetWidth, bh = img.offsetHeight;
+      var s = Math.min(bw / img.naturalWidth, bh / img.naturalHeight);
+      var pw = img.naturalWidth * s, ph = img.naturalHeight * s;
+      var fx = doc.createElement('div');
+      fx.className = 'es-mirror-fx';
+      fx.style.cssText = 'left:' + (img.offsetLeft + (bw - pw) / 2).toFixed(1) + 'px;top:' + (img.offsetTop + (bh - ph) / 2).toFixed(1)
+        + 'px;width:' + pw.toFixed(1) + 'px;height:' + ph.toFixed(1) + 'px;';
+      fx.appendChild(doc.createElement('i')).className = 'es-sheen';
+      img.parentNode.insertBefore(fx, img.nextSibling);
+      var win = doc.defaultView || window;
+      win.requestAnimationFrame(function () {
+        win.requestAnimationFrame(function () { img.classList.add('on'); fx.classList.add('on'); });
+      });
     }
 
     function endCall() {
@@ -5909,7 +6567,8 @@
     // a language the server dropped. A call's end clears it with quickAsks.
     var SHOW_LANG_MENU = true;
     var pickedLang = null, langMenuTimer = 0;
-    var PICK_LANGS = ['th', 'en', 'zh', 'ru'];
+    // es/de joined 29 Nov (owner "เพิ่มไปเลย"): the same list as app/quick_asks.py PICK_LANGS
+    var PICK_LANGS = ['th', 'en', 'zh', 'ru', 'es', 'de'];
     var langToggle = langsNode && langsNode.querySelector('.lang-toggle');
     function langMenuOpen(open) {
       if (!langsNode) return;
@@ -6308,6 +6967,7 @@
     function showSlide(slide) {
       if (!slide || !slide.url) return;
       if (mirror) { showMirrorSlide(slide); return; }
+      if (pictureStory(slide)) return; // the robot face: in motion (above)
       openStage();
       var img = new Image();
       var assetUrl = new URL(slide.url, location.href);
@@ -6376,8 +7036,116 @@
       if (!drawn) { storyOwns = false; clearStage(); }
     }
 
+    // ---- the answer screens in motion (owner 30 Nov 2026: "คำถามพวกผังรูปภาพ
+    //      ยังเป็นแบบเก่าไม่มีโมชั่น ... อะไรที่เราเคยทำที่ไม่ใช่โมชั่น ที่มีโชว์แค่
+    //      รูปภาพทำเป็นโมชั่นเลยทั้งหมด อนุมัติ"). The room card, the floor plan
+    //      with its live status and an answer picture play on the story engine
+    //      (emma-story.js TEMPLATES.unit / plan / picture): its clock (her
+    //      PLAYED voice), its motion, Emma in its corner. The payload is built
+    //      HERE from the tool result's own fields, in the still card's own
+    //      words -- never a price, nothing the result did not carry. The robot
+    //      face only (appShell): the desk /preview keeps the still cards below,
+    //      and they stay the fallback when the engine cannot draw one. ----
+    // A beat comes when her PLAYED voice reaches one of its words (any of her
+    // languages), or ANSWER_PACE_S of her voice after the beat before it when
+    // she says none of them. Words that cannot hide in another word: never
+    // "ว่าง" alone ("ระหว่าง"), never a number.
+    var ANSWER_PACE_S = 1.6;
+    function answerBeats(cues) {
+      return cues.map(function (c) { return { cues: c, w: { th: 1, en: 1 } }; });
+    }
+    var CUE_FLOOR = ['ชั้น', 'ตาราง', 'floor', 'square', '楼', '层', '平方'];
+    var CUE_STATUS = { available: ['ยังว่าง', 'available', '空房', '可售'],
+                       reserved: ['จอง', 'reserved', '预订', '已订'],
+                       sold: ['ขายแล้ว', 'sold', '已售', '售出'] };
+    var CUE_PRICE = ['ราคา', 'price', '价格', '价钱'];
+    // null = not drawn (not the robot face, no engine, or it could not): the caller's still card
+    function playAnswer(data, tokenPath) {
+      if (!appShell || mirror || !window.EmmaStory) return null;
+      openStage();
+      document.body.classList.add('emma-story');
+      var tok = q.get('token');
+      var drawnAnswer = window.EmmaStory.play(data, {
+        mount: stageInner,
+        clock: heardClock,
+        assetUrl: function (src) {
+          var a = new URL(src, location.href);
+          // the token only on this server's own path for this picture, never remote
+          if (tok && tokenPath && a.origin === location.origin && a.pathname.indexOf(tokenPath) === 0) {
+            a.searchParams.set('token', tok);
+          }
+          return a.href;
+        }
+      });
+      if (!drawnAnswer) { clearStage(); return null; }
+      return stageInner;
+    }
+    function unitStory(u) {
+      var facts = [];
+      if (u.floor) facts.push({ text: uiText('Floor ', 'ชั้น ') + u.floor });
+      if (u.type) facts.push({ text: String(u.type) });
+      if (u.sqm) facts.push({ text: u.sqm + uiText(' sq.m.', ' ตร.ม.'), em: true });
+      if (u.aspect) facts.push({ text: String(u.aspect) });
+      var foot = [];
+      // (its date and time on one line: no break inside "2026-11-30 10:20" -- the robot's screen broke
+      // it at the date's hyphen, "2026-11-" / "30"; the same digits, non-breaking hyphens)
+      if (u.source === 'live') foot.push(uiText('Live from the sales system · updated ', 'ข้อมูลสดจากระบบผังขาย · อัปเดต ')
+                                         + String(u.updated_at || '—').replace(/-/g, '\u2011').replace(' ', '\u00a0'));
+      if (!u.photo) foot.push(uiText('Room photo — coming from our sales team', 'ภาพห้อง — รอจากฝ่ายขาย'));
+      var title = uiText('Room ', 'ห้อง ') + (u.room || '—');
+      var planSrc = u.floorplan ? String(u.floorplan) : '';
+      return playAnswer({
+        // her first word; its status; the floor or the size; the price
+        id: 'answer_unit', template: 'unit', pace_s: ANSWER_PACE_S,
+        beats: answerBeats([[], CUE_STATUS[u.status] || [], CUE_FLOOR, CUE_PRICE]),
+        params: {
+          // show_room_type: an example of the kind the guest chose, not a recommendation
+          kicker: u.example_of ? uiText('Example of an available ' + u.example_of + ' unit',
+                                        'ตัวอย่างห้องแบบ ' + u.example_of + ' ที่ยังว่าง') : null,
+          title: title,
+          plan: planSrc ? { src: planSrc } : null,
+          plan_missing: uiText('Unit plan — coming from our sales team', 'แปลนรายยูนิต — รอจากฝ่ายขาย'),
+          photo: u.photo ? { src: String(u.photo) } : null,
+          facts: facts,
+          badge: u.status_th ? { text: uiText(UNIT_STATUS_EN[u.status] || u.status_th, u.status_th), tone: u.status } : null,
+          note: uiText('Price — please ask our sales team', 'ราคา — สอบถามฝ่ายขาย'),
+          foot: foot
+        },
+        // the plan opens large on a tap, on this screen only (no tap id: nothing is sent)
+        zoom: planSrc ? [{ src: planSrc, label_en: title, tap: '' }] : []
+      }, '/unit-plan/');
+    }
+    // the plan's own <img> (plan-display-protocol.js waits on it), or null
+    function planStory(r, verifiedImageUrl) {
+      var c = r.counts || {};
+      var legend = [['available', 'Available', 'ว่าง'], ['reserved', 'Reserved', 'จอง'], ['sold', 'Sold', 'ขายแล้ว']]
+        .map(function (k) { return { tone: k[0], label: uiText(k[1], k[2]), value: c[k[0]] || 0 }; });
+      var mount = playAnswer({
+        // her first word (the plan is up already), then the colours as she
+        // names them -- sold, reserved, available -- then the small print
+        id: 'answer_plan', template: 'plan', pace_s: ANSWER_PACE_S,
+        beats: answerBeats([[], CUE_STATUS.sold, CUE_STATUS.reserved, CUE_STATUS.available.concat(['โปร่ง']), []]),
+        params: {
+          title: uiText('Floor ', 'ผังชั้น ') + r.floor + (r.building ? uiText(' · Building ', ' · ตึก ') + r.building : ''),
+          base: { src: verifiedImageUrl },
+          units: (r.units || []).map(function (u) {
+            return { status: u.status, dim: !!u.dim, x: u.x, y: u.y, w: u.w, h: u.h, poly: u.poly || null };
+          }),
+          legend: legend,
+          note: uiText('Live status · red = sold, yellow = reserved, clear = available',
+                       'สถานะสดจากระบบผังขาย · แดง=ขายแล้ว เหลือง=จอง โปร่ง=ว่าง')
+        }
+      }, null);
+      return mount ? mount.querySelector('img.es-pbase') : null;
+    }
+    function pictureStory(slide) {
+      return !!playAnswer({ id: 'answer_picture', template: 'picture', pace_s: ANSWER_PACE_S, beats: answerBeats([[]]),
+                            params: { base: { src: String(slide.url) } } }, '/slides/');
+    }
+
     var UNIT_STATUS_EN = { available: 'Available', reserved: 'Reserved', sold: 'Sold' };
     function showUnit(u) {
+      if (unitStory(u)) return;        // the robot face: in motion (above)
       openStage();
       var card = elDiv('vp-card');
       var top = elDiv('u-top');
@@ -6424,6 +7192,8 @@
     }
 
     function showPlan(r, verifiedImageUrl) {
+      var moving = planStory(r, verifiedImageUrl);
+      if (moving) return moving;       // the robot face: in motion (above)
       openStage();
       var card = elDiv('vp-card');
       var head = elDiv('u-head');
@@ -6561,7 +7331,8 @@
     // the story frame loads now, hidden: the first story must not wait for
     // story-stage.html + the engine to come over the LAN (live 28 Oct: its
     // opening beat was an empty frame)
-    if (mirror) { forwardStoryEngine(); mirrorStage(); mirrorIdle(); startMirror(); startMirrorKeep(); return; }
+    // (?show=1 put the show class on in <head>: mirrorShowMode(true) will see it on and return -- its parts here)
+    if (mirror) { forwardStoryEngine(); mirrorStage(); mirrorIdle(); if (document.documentElement.classList.contains('mirror-show')) mirrorShowParts(); startMirror(); startMirrorKeep(); return; }
     Promise.all([
       fetch('/voices').then(function (r) { return r.json(); }),
       fetch('/health').then(function (r) { return r.json(); }),
@@ -8140,9 +8911,11 @@
     // somebody is still being served -- each a fixed string, never data.
     var AUTO_PHASES = ['off', 'counting', 'warning', 'going', 'failed'];
     var ACTIVITY_KINDS = ['call_start', 'call_end', 'speech'];
-    // What the ceremony app may open (owner 9 Nov): Emma Event, at the end of the ceremony. A
-    // closed list like every message here -- no package name ever comes from the server.
-    var OPEN_APPS = ['event'];
+    // What may be opened (owner 9 Nov): Emma Event, by the ceremony app at the end of the ceremony; and
+    // (26 Nov, the cards page's button) Emma Ceremony, by Emma Event before it. A closed list like every
+    // message here -- no package name ever comes from the server -- and each app opens only the other one.
+    var OPEN_APPS = ['event', 'ceremony'];
+    var OPENED_FROM = { event: 'ceremony', ceremony: 'event' };
     // Motion is committed by holding "เริ่มเดิน" this long (§3). The menu's
     // own 0.5 s hold (HOLD_MS) is shared with the face scan and is not a gate.
     var START_HOLD_MS = 1000;
@@ -8256,14 +9029,15 @@
       return has(OPEN_APPS, app) ? 'emma-face:open:' + app : null;
     }
     // The server's open_app, answered as open_app_result {app, ok, reason}. The app is asked only
-    // by the ceremony app's page (`ceremony`) on an APK that answers it (`canOpen`); any other page
-    // says why not, and nothing is asked. ok = the app started Emma Event, not that it is up yet.
-    function relayOpenApp(evt, ask, ceremony, canOpen) {
+    // by the page of the app that opens it (`page`: 'ceremony' opens 'event', 'event' opens
+    // 'ceremony') on an APK that answers it (`canOpen`); any other page says why not, and nothing
+    // is asked. ok = the app started the other one, not that it is up yet.
+    function relayOpenApp(evt, ask, page, canOpen) {
       if (!evt || evt.type !== 'open_app') return null;
       var app = has(OPEN_APPS, evt.app) ? evt.app : null;
       var out = { type: 'open_app_result', app: app, ok: false, reason: null };
       if (!app) { out.reason = 'unknown_app'; return out; }
-      if (!ceremony) { out.reason = 'not_ceremony_app'; return out; }
+      if (page !== OPENED_FROM[app]) { out.reason = app === 'event' ? 'not_ceremony_app' : 'not_event_app'; return out; }
       if (!canOpen) { out.reason = 'no_bridge'; return out; }
       var r = ask(openAppMessage(app));
       if (!r) { out.reason = 'bad_request'; return out; }
@@ -8378,6 +9152,9 @@
       // The app's 60 s stop latch, seconds left (review, 10 Oct): the
       // server's own motion -- the greeter's base turn -- holds still for it.
       if (isInt(r.stop_latch_s) && r.stop_latch_s >= 0) s.stop_latch_s = r.stop_latch_s;
+      // The gamepad driving with her face up (event-day apps, owner 30 Nov): off / moving / still -- the server's
+      // arm gate and its walks read it (robot_face_link.hand_drive). An APK from before it says nothing.
+      if (r.hand_drive === 'off' || r.hand_drive === 'moving' || r.hand_drive === 'still') s.hand_drive = r.hand_drive;
       s.type = 'nav_status';
       return s;
     }
@@ -8406,7 +9183,8 @@
     // the same outcome without the noise in its log.
     function frameFits(frame) { return utf8Length(JSON.stringify(frame)) <= MAX_INBOUND_BYTES; }
     function statusKey(s) {
-      return s ? [s.run_id, s.state, s.step, s.reason, s.do, s.poll_stale === true, s.stop_latch_s > 0].join('|') : '';
+      return s ? [s.run_id, s.state, s.step, s.reason, s.do, s.poll_stale === true, s.stop_latch_s > 0,
+                  s.hand_drive || ''].join('|') : '';
     }
     function isActive(s) { return !!s && has(NAV_ACTIVE, s.state); }
 
@@ -8957,7 +9735,7 @@
       // answer goes back as open_app_result on the call's socket (relayOpenApp)
       openApp: function (evt, sender) {
         if (typeof sender !== 'function') return;     // nobody to answer: nothing is opened either
-        var out = relayOpenApp(evt, ask, CEREMONY_APP, OPEN_APP);
+        var out = relayOpenApp(evt, ask, CEREMONY_APP ? 'ceremony' : EVENT_PAGE ? 'event' : null, OPEN_APP);
         if (out && typeof sender === 'function' && frameFits(out)) sender(out);
       },
       // the call heard somebody (either side): the auto-return count restarts

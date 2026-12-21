@@ -93,11 +93,39 @@ def _spend_ticket(value: object) -> bool:
     return at is not None and time.monotonic() - at <= TICKET_TTL_S
 
 
+#: The hall laptop's one fetch of a film into its own store (owner 27 Nov "เก็บวิดีโอไว้ในโน้ตบุ๊กจอใหญ่",
+#: app/hall_films.py with HALL_FILMS_PULL): a ticket for THAT film's address only, spent on the request it opens (a fetch
+#: broken off is asked again with a new one, and goes on from where it stopped). Never the page's cookie: it opens nothing
+#: else, and the laptop's agent never holds MIRROR_TOKEN.
+_clip_tickets: dict[str, tuple[str, float]] = {}
+_CLIP_PATH = re.compile(r"/event-clip/([0-9a-f]{64})")
+
+
+def issue_clip_ticket(sha256: str) -> str:
+    now = time.monotonic()
+    for old, (_, at) in list(_clip_tickets.items()):
+        if now - at > TICKET_TTL_S:
+            del _clip_tickets[old]
+    ticket = secrets.token_urlsafe(24)
+    _clip_tickets[ticket] = (sha256, now)
+    return ticket
+
+
+def _spend_clip_ticket(value: object, sha256: str) -> bool:
+    if not settings.mirror_token or not isinstance(value, str):
+        return False
+    found = _clip_tickets.pop(value, None)
+    return found is not None and found[0] == sha256 and time.monotonic() - found[1] <= TICKET_TTL_S
+
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 
 @app.middleware("http")
 async def _gate(request: Request, call_next):
+    clip = _CLIP_PATH.fullmatch(request.url.path)
+    if clip and "ticket" in request.query_params and _spend_clip_ticket(request.query_params.get("ticket"), clip.group(1)):
+        return await call_next(request)                  # the hall laptop's one fetch of that film (no cookie set)
     if request.url.path == "/mirror" and _spend_ticket(request.query_params.get("ticket")):
         rest = [(k, v) for k, v in request.query_params.multi_items() if k not in ("ticket", "token")]
         response = RedirectResponse("/mirror" + ("?" + urlencode(rest) if rest else ""), status_code=303)
@@ -216,8 +244,14 @@ async def event_clip_file(sha256: str):
     if found is None:
         return Response(status_code=404)
     path, media_type = found
+    # Kept by the screen (owner 27 Nov: 783 MB of this in one hour over the robot's Wi-Fi -- every open, card 2 and reload
+    # fetched it again): its address is its content's own hash, so nothing stale can come of keeping it -- another cut is
+    # another address, and only a list the server sends names one. A second line only: Chrome keeps no single entry
+    # larger than an eighth of its disk cache, and a 150 MB film is past that on most PCs; the hall laptop's own copy
+    # (app/hall_films.py) is the fix.
     return FileResponse(path, media_type=media_type,
-                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+                        headers={"Cache-Control": "private, max-age=%d, immutable" % ASSET_KEEP_S,
+                                 "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/catwalk/{name}")
@@ -247,6 +281,19 @@ async def event_clip_state(request: Request) -> Response:
         doc = json.loads(raw or b"{}")
         if isinstance(doc, dict):
             event_clips.report(doc.get("seq"), doc.get("clip"), doc.get("state"), doc.get("duration"))
+    return Response(status_code=204, headers=_NO_CACHE)
+
+
+@app.post("/mirror-voice-lag")
+async def mirror_voice_lag(request: Request) -> Response:
+    """A hall page's numbers about one recorded line: how late her voice of it reached the screen and what the screen
+    skipped to keep the robot's time (face_mirror.voice_lag; owner 29 Nov "บทพูดไปแล้วแต่โมชั่นยังไม่มาเลย"). Numbers
+    only, like /event-clip-state; the socket stays one-way."""
+    raw = await request.body()
+    if len(raw) > 1024:
+        return Response(status_code=413)
+    with contextlib.suppress(ValueError):
+        face_mirror.voice_lag(json.loads(raw or b"{}"))
     return Response(status_code=204, headers=_NO_CACHE)
 
 

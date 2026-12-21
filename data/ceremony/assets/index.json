@@ -7491,7 +7491,8 @@
   "checked": "the whole sheet looked at on the screen, 19 Nov (each cell about 640 px wide), and each cell again on the stage as a tile of the wall: Aqua Cinema 2; Lobby 01; Biogenesis 02 (gym); Lounge (Intro 9); Journey to Mars 1; Pilates Studio; Himalayan Salt Sauna; Junior World 01; Sky bar (Intro 11); Biogenesis 01 (gym); Floating Swing Sauna; Lobby 02; Cycling Studio; Hydrotherapy Capsule; Meeting room (Intro 10); Bungee Gym & Yoga 01; Journey to Mars 2; Aqua Cinema 1; Biogenesis 03 (gym); Crystal Stone Sauna; Sculpture gallery (Intro 8); Bungee Gym & Yoga 02; Ice Bath; Biogenesis 04 (gym); Junior World 02. Indoor rooms only (no corridor, no washroom, no outdoor deck). No price, no unit number, no plan dimension. owner 18 Nov: rendered figures and the burned-in stamp accepted (\"ตัวหนังสือฝังในภาพ มีคนในภาพ ไม่เป็นไร\") -- the owner's final renders of 18 Nov, used as they are, nothing painted over",
   "ok": true,
   "about": [
-   "indoor facilities"
+   "indoor facilities",
+   "common facilities"
   ],
   "class": "render",
   "shows": "A sheet of 25 indoor facilities (the owner's final renders, 18 Nov: basement, ground floor and floor 3): 6 x 5 cells of 640x360 px, 8 px gutters, row-major -- Aqua Cinema 2; Lobby 01; Biogenesis 02 (gym); Lounge (Intro 9); Journey to Mars 1; Pilates Studio; Himalayan Salt Sauna; Junior World 01; Sky bar (Intro 11); Biogenesis 01 (gym); Floating Swing Sauna; Lobby 02; Cycling Studio; Hydrotherapy Capsule; Meeting room (Intro 10); Bungee Gym & Yoga 01; Journey to Mars 2; Aqua Cinema 1; Biogenesis 03 (gym); Crystal Stone Sauna; Sculpture gallery (Intro 8); Bungee Gym & Yoga 02; Ice Bath; Biogenesis 04 (gym); Junior World 02. The act location_site shows one cell per tile of its wall, never the sheet whole",
@@ -7510,7 +7511,7 @@
    "gutter": 8,
    "count": 25
   },
-  "hand": "sheet of the owner's final indoor facility renders (18 Nov) made for location_site s06_l03 (agent A, 19 Nov)"
+  "hand": "sheet of the owner's final indoor facility renders (18 Nov) made for location_site s06_l03 (agent A, 19 Nov) · 28 Nov: about += 'common facilities' (owner approved in chat 28 Nov: s06_l03 now says the common facilities are about 10,000 m2, the wall is 25 of them)"
  },
  {
   "id": "c_app_smart_devices",
@@ -8868,5 +8869,39 @@
   "source": "audioatlant-pulse-of-time-action-countdown-trailer-20sec-573116.mp3",
   "bytes": 394028,
   "hand": "scripts/ceremony_reveal_sound.py mix: the bed from 6.68 s of the music (a bar line), its break at 12.02 s, its hit at 14.65 s, its beat 0.668 s"
+ },
+ {
+  "id": "c_sea_view_ai",
+  "kind": "picture",
+  "file": "c_sea_view_ai.webp",
+  "sha256": "fc58ab8139ed59e907de7e19a71cd878b7b92f810623493af4802628819d5d23",
+  "w": 1641,
+  "h": 1920,
+  "from_pin": null,
+  "candidate": true,
+  "checked": "29 Nov round 2: the crop (x 60-988, y 0-1086 of the 1448x1086 file) looked at whole and at 3x in nine tiles, and YOLOX-nano over the whole crop and over each 3x tile (score floor 0.12): no person candidate; no person found by eye -- cars on the roads, nobody on the beach, the lake's path, the pavements or the roofs. What it shows: a sunset sky with the sun at the upper-left corner, the sea with the sun's path on it and small boats on the horizon, the beach, a low-rise town, the image's complex of curved blocks with gardens and small round pools on their roofs (the owner has seen them and asked for the building, 29 Nov), a lake with a fountain, roads, houses, a cluster of towers far right (outside what the window shows). No words, no price, no unit number, no dimension; no stamp or watermark. The file is an AI-generated image (ChatGPT) the owner gave in chat, not one of his architectural renders and not a photograph",
+  "ok": true,
+  "depth": null,
+  "about": [
+   "view of the sea"
+  ],
+  "class": "render",
+  "shows": "AI-generated image (ChatGPT), not an architectural render: an aerial view at sunset, upright -- the sun low over the sea at the upper left, the beach along the top, the image's complex of curved blocks in the middle right, a lake with a fountain below. A view of the sea; its buildings are the image's own, not the architect's design",
+  "text": "",
+  "source": ".tmp/ceremony-show/seaview-20261129/source/ChatGPT Image Jun 10, 2026, 07_39_06 PM.png -- the owner's file (1448x1086 PNG, sha256 a30851c1e0de2c93cfd6de7728033713e55a676222f5b094b442f6b537eede0c), given in chat 29 Nov (\"sea view เพิ่มในโมชั่นพรีเซ้นต์หน่อย\"), copied from his Downloads folder unchanged",
+  "alpha": false,
+  "bytes": 584202,
+  "crop": [
+   60,
+   0,
+   988,
+   1086
+  ],
+  "note": "AI-generated (ChatGPT), not the owner's render of the project and not a photograph: the place and its buildings are imagined by the image. The owner chose it for the sea view (29 Nov) and then asked to see the building in it too (\"ฉากวิวทะเลอยากให้เห็นตึกเราด้วยนะ\", having seen its roof pools and gardens). `about` is only the sea view: do not use it as a picture of the project's buildings on another line, and no caption may name a roof feature. 928 px of detail across, shown 1.77x enlarged",
+  "picked_by": [
+   "units_views"
+  ],
+  "people": [],
+  "hand": "29 Nov round 2: the owner's AI image cut to x 60-988, y 0-1086 of 1448x1086 (upright 0.8545 -- the proportions of units_views' sea window box) and enlarged to 1641x1920 (Lanczos, webp q86) by .tmp/ceremony-show/seaview-20261129/build_sea_view.py, for the sea window of units_views -- s05_l06 `sea_pic`, on \"with a view of the sea\" (owner 29 Nov: \"ทำฉากวิวทะเลใส่ภาพ sea view เลย\", then \"อยากให้เห็นตึกเราด้วยนะ\"). Round 1 (the sea only, 640x360 -> 1920x1080, sha256 e8271cd6...) is kept at .tmp/ceremony-show/seaview-20261129/old/"
  }
 ]

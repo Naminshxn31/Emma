@@ -151,6 +151,38 @@ def odo_pose(sdk: "SlamwareSdk", timeout: float | None = None) -> tuple[float, f
     raise SdkError("getodopose answered no pose: %s" % str(r)[:120])
 
 
+#: The front sonars, id -> height above the floor in m (`getsensors` on the robot 25 Nov: id 0 x0.20 z0.115, 5 x0.10
+#: z0.52, 6 x0.11 z0.70, all facing ahead). 1 and 2 look ±66° to the sides; 3 and 4 have no pose (not fitted); 7 is the
+#: bumper. Here (not in app/event_readiness_walk.py, where it was first, 26 Nov) because scripts/board_walk.py reads them
+#: too and must not import the server's settings (review 26 Nov round 6).
+FRONT_SONARS = {0: 0.12, 5: 0.52, 6: 0.70}
+
+
+def front_sonars(reply) -> dict[int, float]:
+    """{id: metres from the robot's centre} of FRONT_SONARS out of `getsensorvalues`' answer -- the shape read on the
+    robot 25 Nov: {"0": {"time": t, "value": m}, ..., "code": 1, "timestamp": t}. A huge value (the bumper answers
+    3.4e38, +inf would be the same) is no echo = clear. Anything else -- refused, a sonar missing, not a number, NaN,
+    below zero -- raises ValueError: a reader then says it could not read, never a "clear" from a guess.
+    NOT judged: the per-sensor "time" against "timestamp" (a stale reading) -- their unit is not known."""
+    import math
+
+    if not isinstance(reply, dict):
+        raise ValueError("not an object")
+    if reply.get("code") not in (None, 1):
+        raise ValueError("refused: %s" % str(reply.get("codestr") or reply.get("code"))[:40])
+    out: dict[int, float] = {}
+    for sid in FRONT_SONARS:
+        doc = reply.get(str(sid))
+        value = doc.get("value") if isinstance(doc, dict) else None
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("no value for sonar %d" % sid)
+        value = float(value)
+        if math.isnan(value) or value < 0:
+            raise ValueError("sonar %d read %r" % (sid, value))
+        out[sid] = value
+    return out
+
+
 class SlamwareSdk:
     def __init__(self, host: str = "127.0.0.1", port: int = 11445, timeout: float = 3.0,
                  connect: Callable[..., Any] = socket.create_connection):

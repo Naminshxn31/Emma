@@ -86,7 +86,9 @@ def lines(only: list[str] | None = None, start: str | None = None, *, outside: b
         for step in scene["steps"]:
             if step["do"] == "cue" and step["cue"] in ok and step["cue"] not in seq:
                 seq.append(step["cue"])
-    extra = [cid for cid in ok if cid not in seq]
+    # outside the order: approved lines only (30 Nov, chat aa) -- the backup quotation line yes; a line taken out of the
+    # order and back to draft (s07_l07, owner "หุ่นจะไม่มีเป็นอันขาด") is not offered for recording or playing
+    extra = [cid for cid in ok if cid not in seq and event_script.approved(ok[cid])]
     worded = [cid for cid in seq + extra if ok[cid].get("en") and ok[cid].get("th")]
     seq = [cid for cid in worded if cid in seq or outside]
     if only:

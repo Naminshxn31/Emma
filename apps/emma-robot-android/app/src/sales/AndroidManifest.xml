@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged over src/main/AndroidManifest.xml for the plain build only (no -PemmaApp; build.gradle),
+     the sales app com.emma.robot.control, Emma Robot.
+
+     Owner 3 Dec 2026: the robot stands in the floor-1 lobby every day with the sales app, and the
+     sales app must open itself after Android boots. The same BootReceiver Emma Event has had since
+     4 Nov (src/event: Android reset, no app = no server = no Emma, nobody holding an adb cable).
+
+     Why an overlay of its own and not the receiver in src/main: src/main is the base of all three
+     builds, so a receiver there reaches Emma Ceremony too, and the ceremony build would then have to
+     strip it with tools:node="remove". That is an opt-out, and one missed line turns it into a
+     ceremony app reopening itself after a reset, in front of the event app, mid-show. Here each
+     build opts in: build.gradle gives every build exactly one overlay (sales / event / ceremony),
+     and only the sales and event overlays declare the receiver. src/main stays without it (tests).
+
+     The receiver opens its own package's MainActivity (context.getPackageName()), so this one entry
+     starts com.emma.robot.control here and com.emma.robot.event in the event build.
+
+     Android delivers no BOOT_COMPLETED to a force-stopped app until it is opened again: Emma Event
+     and Emma Ceremony force-stop this app before they take the arm or the base
+     (MainActivity.stopConflictingVendorApp). After either has run, open Emma Robot once by hand.
+     (No double hyphen inside an XML comment: it makes the whole manifest unparseable.) -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <application>
+        <receiver
+            android:name="com.emma.robot.control.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

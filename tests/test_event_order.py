@@ -126,7 +126,8 @@ def calls(monkeypatch):
         out.append(("cue", cue_id, by, show))
         return {"ok": True, "mode": "read"}
 
-    async def play_clip(clip_id, *, by="staff", lead_in=False):
+    async def play_clip(clip_id, *, by="staff", lead_in=False, open_screen=True):
+        assert open_screen is False                    # the order never opens the big screen (owner 26 Nov)
         out.append(("clip", clip_id, by))
         return {"ok": True, "clip": clip_id}
 
@@ -154,6 +155,7 @@ def _clip_on_disk(monkeypatch):
     monkeypatch.setattr(event_clips, "table", lambda: {"tech_presentation": {
         "id": "tech_presentation", "title_th": "วิดีโอเทคโนโลยี (คุณเจน)", "has_file": True}})
     monkeypatch.setattr(room_screens, "offered", lambda: True)
+    monkeypatch.setattr("app.face_mirror.hall_up", lambda: True)    # a hall page is up (the order never opens one)
 
 
 def _step(snap, n, i) -> dict:
@@ -197,20 +199,26 @@ def test_the_real_order_is_the_owners_ten_scenes_and_validates_clean(monkeypatch
     # every cue of the script is pressed somewhere, once -- but the quotation's backup line: in
     # the order after the real one, "ถัดไป" would play it on top; it is swapped in before the day
     pressed = sorted(st["cue"] for st in steps if st["do"] == "cue")
-    # (the demo room's line, still empty, is out of the order since 24 Nov: question 9 is one answer)
-    assert pressed == sorted(c["id"] for c in event_script.cues(doc) if c["id"] not in ("s05_backup_quote", "s05_l07"))
+    # (the demo room's line, still empty, is out of the order since 24 Nov: question 9 is one answer; the dashboard's
+    # s07_l07 since 30 Nov -- owner: "บทนั้นบอกให้เอาออกแล้ว หุ่นจะไม่มีเป็นอันขาด" -- and a draft again, never said)
+    assert pressed == sorted(c["id"] for c in event_script.cues(doc)
+                             if c["id"] not in ("s05_backup_quote", "s05_l07", "s07_l07"))
+    assert "s07_l07" not in event_script.servable(doc)
     # the room dark and the robot in its box (a tick), then card 1 as ONE step (owner 23 Nov: "ช่วงพิธีอยู่แอปพิธีทั้งหมด"):
     # the countdown, out of the box, the wave and the line, Khun Miki's and the guests' hands, back beside him --
     # scene 1's walk and wave and scene 2's three handshakes and walk back are its, no longer steps of their own
+    # 30 Nov (owner "มีการปรับซีนให้เอาลูกโลกเริ่มกัน การ์ด 3 จะไม่มีเดินแล้ว"): Khun Miki's hand on the globe first, then card 1
     assert [(st["do"], st["spot"] or st["action"] or st.get("scene")) for st in order[0]["steps"]] == [
-        ("manual", None), ("opening", "debut"), ("follow", None)]      # + card 2 (24 Nov; hidden unless CEREMONY_FOLLOW_HOST)
+        ("manual", None), ("globe", None), ("opening", "debut"),
+        ("follow", None)]                                               # + card 2 (24 Nov; hidden unless CEREMONY_FOLLOW_HOST)
     assert order[0]["steps"][0]["label_th"] == "ไฟห้องปิด ม่านปิด หุ่นพร้อมในกล่อง"
     assert [(st["do"], st["cue"]) for st in order[1]["steps"]][:1] == [("cue", "s02_l03")]
     assert not [st for st in steps if st["do"] == "walk" and st["spot"] in ("stage_centre", "beside_host")]
     assert not [st for st in steps if st["do"] == "body" and st["action"] in ("handshake", "greet_arm")]
-    assert [st for st in steps if st["do"] == "opening"] == [order[0]["steps"][1]]
-    # the globe is its own spot (one spot for two places sent a walk to the globe)
-    assert order[-1]["steps"][0]["spot"] == "beside_globe"
+    assert [st for st in steps if st["do"] == "opening"] == [order[0]["steps"][2]]
+    # no card 3: no walk of the order's own at all (card 1 is the ceremony's walking), the globe's clip once, in scene 1
+    assert not [st for st in steps if st["do"] == "walk"]
+    assert [st for st in steps if st["do"] == "globe"] == [order[0]["steps"][1]]
     assert {st["show"] for st in steps if st["show"]} == set(STORY_IDS)
     assert not [st for st in steps if st["do"] in ("screen", "clip")]
     # a "done" line follows the tick that says it is done (lights, curtain, quotation)
@@ -238,7 +246,8 @@ def test_the_real_order_on_this_machine_says_why_each_step_waits(event, monkeypa
     assert [s["n"] for s in snap["scenes"]] == list(range(1, 11))
     assert snap["last"] is None and snap["next"] == [1, 0] and snap["running"] is None
     assert _step(snap, 1, 0)["do"] == "manual" and _step(snap, 1, 0)["ready"] is True   # the room dark, in the box
-    opening = _step(snap, 1, 1)
+    assert _step(snap, 1, 1)["do"] == "globe"                       # the globe's clip first (30 Nov)
+    opening = _step(snap, 1, 2)
     # card 1 as the ceremony's first step: walking off on a PC, no room screen -- both said; what it does, said
     assert opening["do"] == "opening" and opening["ready"] is False and "EVENT_WALK_ENABLED" in opening["why_th"]
     assert opening["opening"]["no_screen"] is True and "เริ่มโดยไม่มีจอเปิดตัว" in opening["why_th"]
@@ -255,7 +264,7 @@ def test_the_real_order_on_this_machine_says_why_each_step_waits(event, monkeypa
     assert "ใบเสนอราคา" in _step(snap, 5, 2)["line_th"]
     assert _step(snap, 5, 5)["do"] == "manual" and _step(snap, 5, 5)["ready"] is True
     assert _step(snap, 7, 1)["do"] == "manual" and _step(snap, 7, 1)["ready"] is True   # the LED's film
-    end = _step(snap, 10, 3)                 # the last press: the Event app takes the after-part
+    end = _step(snap, 10, 1)                 # the last press: the Event app takes the after-part (no card 3 since 30 Nov)
     assert end["do"] == "handoff" and end["ready"] is True and end["label_th"] == "จบพิธี → เปิดแอป Emma Event"
     assert "กดฉาก 'หลังพิธี'" in end["note_th"] and "หน้าคุม Event" in end["note_th"]
     after = next(sc for sc in _real_event()["scenes"] if sc["id"] == "after_ceremony")
@@ -273,15 +282,19 @@ def test_the_real_order_on_this_machine_says_why_each_step_waits(event, monkeypa
         for st in sc["steps"]:
             # `line_en` since 17 Nov, on a line's step only: the real file is spoken in English
             # ("speak": "en") and line_th is the screen's subtitle
-            assert set(st) - {"line_en", "chain", "opening", "in_box", "box_th"} == {
+            assert set(st) - {"line_en", "chain", "opening", "in_box", "box_th", "cue", "closes"} == {
                 "i", "do", "label_th", "note_th", "line_th", "show_th", "voice", "ready", "why_th", "mark"}
             assert ("line_en" in st) == bool(st["do"] == "cue" and st["line_th"])
+            # (26 Nov review) a line names its cue -- the cards page asks card 2 whether it plays it -- and only the
+            # order's last line, one staff press, is the ceremony's closing (two taps out of its turn)
+            assert ("cue" in st) == (st["do"] == "cue")
+            assert ("closes" in st) == (st.get("cue") == "s10_l05")
             # the in-box tick, and only it, says what it arms (third review 23 Nov: ONE walk out of the box)
             assert ("in_box" in st) == ("box_th" in st) == (st["do"] == "manual" and (sc["n"], st["i"]) == (1, 0))
             assert st["do"] in event_script.ORDER_KINDS and st["mark"] is None
 
 
-def test_a_screen_and_a_film_step_say_why_they_wait_on_a_pc(event):
+def test_a_screen_and_a_film_step_say_why_they_wait_on_a_pc(event, monkeypatch):
     """The 12 Nov order has no screen or film step (the LED is the show team's), so the real file no
     longer shows these two readiness messages: a scene with them added to it does (review 12 Nov --
     the rewrite of the snapshot test above had dropped the only check of both)."""
@@ -301,7 +314,18 @@ def test_a_screen_and_a_film_step_say_why_they_wait_on_a_pc(event):
                        "ready", "why_th", "mark", "screen"}
     from app import event_clips
 
-    assert film["ready"] is False and film["why_th"] == event_clips.ERRORS_TH["no_file"]   # not on this disk
+    # (the film's file is gitignored: pinned here both ways, not read off this machine's disk -- 26 Nov the owner's
+    # technology video landed in data/events/clips/ and the "not on this disk" case was the PC's luck)
+    def table(has_file):
+        return lambda: {"tech_presentation": {"id": "tech_presentation", "title_th": "วิดีโอเทคโนโลยี", "has_file": has_file}}
+
+    monkeypatch.setattr(event_clips, "table", table(False))
+    film = _step(_snap(), 11, 1)
+    assert film["ready"] is False and film["why_th"] == event_clips.ERRORS_TH["no_file"]   # not on the robot's disk
+    monkeypatch.setattr(event_clips, "table", table(True))
+    film = _step(_snap(), 11, 1)
+    # on disk, no hall page on a PC: the order never opens the big screen itself (owner 26 Nov "ห้ามเปิดจอใหญ่")
+    assert film["ready"] is False and film["why_th"] == event_clips.ERRORS_TH["no_hall_page"]
 
 
 def test_no_order_in_the_script_is_no_order(event):
@@ -519,6 +543,23 @@ def test_a_second_tap_on_the_same_line_is_refused_while_it_is_said(event, call, 
     first, again = asyncio.run(go())
     assert first["ok"] and again["error"] == "running" and played == ["s1_greet"]
     assert asyncio.run(event_order.skip(1, 3))["error"] == "running"    # skipping it does not stop her
+
+
+def test_reset_turns_off_the_walk_music_card_one_left_on(event, calls, rows, monkeypatch):
+    """30 Nov evening: card 1's hand_after_out leaves the walk music on under the gamepad's drive -- the order's own
+    reset ends it too (the red stop and "เริ่มต้นใหม่" already do: event_tour.walk_music_left_off)."""
+    from app import event_tour
+
+    seen: list = []
+    monkeypatch.setattr(event_tour, "walk_music_left_off", lambda why: seen.append(why) or True)
+    assert event_order.reset_order() == {"ok": True}
+    assert seen == ["reset"]
+
+    def boom(why):
+        raise RuntimeError("mirror")
+
+    monkeypatch.setattr(event_tour, "walk_music_left_off", boom)
+    assert event_order.reset_order() == {"ok": True}                    # the reset stands
 
 
 def test_reset_starts_the_order_again(event, calls, rows):
@@ -1271,13 +1312,14 @@ def _clips(monkeypatch, *, screen=True):
         cid: {"id": cid, "title_th": cid, "has_file": True, "path": None, "seconds": None, "after_th": None}
         for cid in ("tech_presentation", "embassy_world_story")})
     monkeypatch.setattr(room_screens, "offered", lambda: screen)
+    monkeypatch.setattr("app.face_mirror.hall_up", lambda: screen)
     return event_clips
 
 
 def test_a_clip_step_runs_until_the_screen_plays_it_and_says_when_it_did_not(event, calls, monkeypatch):
     clips = _clips(monkeypatch)
 
-    async def play_clip(clip_id, *, by="staff", lead_in=False):
+    async def play_clip(clip_id, *, by="staff", lead_in=False, open_screen=True):
         calls.append(("clip", clip_id, by))
         clips.STATE.update(seq=clips.STATE["seq"] + 1, phase="opening", clip=clip_id, error=None)
         return {"ok": True, "clip": clip_id}
@@ -1443,3 +1485,29 @@ def test_a_walk_step_is_the_ceremonys_own_while_it_is_still_starting(event, call
     assert any(m.get("walk_pending") for m in seen[0])
     mark = event_order.STATE["marks"][event_order._key(1, 0)]
     assert "walk_pending" not in mark and mark["run"] == "run-9"
+
+
+def test_a_walk_step_s_first_walk_is_the_ceremonys_own_while_the_press_waits_for_it(event, calls, monkeypatch):
+    # card 3's meet (owner 26 Nov: go_spot walks to Khun Miki, invites, walks on to the globe before it answers): its
+    # walk to Khun Miki is WALKING, not only starting, while walk_pending is set -- a re-dialled ceremony call must not
+    # stop it as the Event's (the walking session's proposal, 26 Nov)
+    from types import SimpleNamespace
+
+    marks = event_order.STATE["marks"]
+    marks["x"] = {"state": "running", "walk_pending": True, "at_step": (10, 0), "since": 0.0, "at": 0.0}
+    assert ceremony._ceremony_walk(SimpleNamespace(id="r1", state="walking"))
+    assert ceremony._ceremony_walk(SimpleNamespace(id="r1", state="starting"))
+    marks["x"].pop("walk_pending")
+    assert not ceremony._ceremony_walk(SimpleNamespace(id="r1", state="walking"))
+
+
+def test_the_walk_home_from_the_cards_page_is_the_ceremonys_own(monkeypatch):
+    """Review 26 Nov: "กลับแท่น" pressed on the ceremony's cards page (event_host.go_home) -- a ceremony call that re-dials
+    mid-walk must not stop it as the Event's ("replaced"): event_host.ceremony_home_run_id names it while it walks."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(event_host, "ceremony_home_run_id", lambda: "r7")
+    assert ceremony._ceremony_walk(SimpleNamespace(id="r7", state="walking"))
+    assert not ceremony._ceremony_walk(SimpleNamespace(id="r8", state="walking"))
+    monkeypatch.setattr(event_host, "ceremony_home_run_id", lambda: None)
+    assert not ceremony._ceremony_walk(SimpleNamespace(id="r7", state="walking"))

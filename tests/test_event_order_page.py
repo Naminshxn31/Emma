@@ -69,7 +69,7 @@ def _step(i: int, do: str, label_th: str, *, ready=True, why_th=None, line_th=No
 def _order(scenes: list, *, last=None, next=None, running=None, finished=False, live=None,  # noqa: A002
            cleared_th=None) -> dict:
     return {"scenes": scenes, "last": last, "next": next, "running": running, "finished": finished,
-            "live": live, "cleared_th": cleared_th}
+            "stops": 0, "live": live, "cleared_th": cleared_th}
 
 
 GREET = "สวัสดีค่ะคุณมิกิ ฉันชื่อเอ็มม่า ยินดีต้อนรับทุกท่านสู่พิธีเปิดโครงการของเราค่ะ"
@@ -206,8 +206,12 @@ def test_the_states_the_page_is_driven_with_are_the_servers_own(real, monkeypatc
             # a screen step also says which way (`screen`); the builders above leave it out on
             # purpose to drive the page's fallback hint, and test it given further down
             extra = {"screen"} if st["do"] == "screen" else set()
+            # a line names its cue (26 Nov: the cards page asks card 2 whether it plays it), and the ceremony's
+            # closing line -- the order's last cue, one staff press -- says so (`closes`: two taps out of its turn)
+            extra |= {"cue"} if st["do"] == "cue" else set()
+            extra |= {"closes"} if st.get("closes") else set()
             assert set(st) == set(_step(0, "manual", "x")) | extra, (sc["n"], st)
-            if extra:
+            if "screen" in extra:
                 assert st["screen"] in ("open", "close")
     kinds = [st["do"] for sc in order["scenes"] for st in sc["steps"]]
     assert kinds == ["walk", "screen", "cue", "manual", "clip", "cue", "handoff"]
@@ -267,10 +271,11 @@ SHORT_POST = """(() => { const st = window.setTimeout;
   window.setTimeout = (f, ms, ...a) => st(f, ms === 90000 ? 300 : ms, ...a); })();"""
 
 
-#: The ceremony page's way of pressing, as this phone keeps it (owner 14 Nov "ทำแบบ manual": "manual"
-#: is the page's default). The tests above the manual section were written for "order" -- the big
-#: "ถัดไป" and a tap on the row -- and pin it; `mode=None` = the page's own default.
-MODE_KEY = "emma.ceremony.press"
+#: The ceremony page's way of pressing, as this phone keeps it (owner 14 Nov "ทำแบบ manual"; since 25 Nov the six
+#: cards are the page's default -- tests/test_ceremony_cards.py -- kept under a new key). The tests above the manual
+#: section were written for "order" -- the big "ถัดไป" and a tap on the row -- and pin it; `mode=None` = the page's own
+#: default.
+MODE_KEY = "emma.ceremony.view"
 
 
 class Page:
@@ -279,7 +284,7 @@ class Page:
 
     def __init__(self, browser, state: dict, width: int = 400, html: str = PAGE, path: str = "/ceremony-control",
                  mode: str | None = "order"):
-        self.state, self.posts, self.sent, self.gets = state, {}, [], []
+        self.state, self.posts, self.sent, self.gets, self.seen = state, {}, [], [], []
         self.html, self.path = html, path
         self.ctx = browser.new_context(viewport={"width": width, "height": 860}, device_scale_factor=2)
         self.page = self.ctx.new_page()
@@ -303,7 +308,11 @@ class Page:
             if path in ("/ceremony/state", "/event/state"):
                 return route.fulfill(status=200, content_type="application/json", body=json.dumps(self.state))
             return route.fulfill(status=404, body="")
-        self.sent.append((path, json.loads(req.post_data or "{}")))
+        body = json.loads(req.post_data or "{}")
+        # (`seen`, review 27 Nov evening: every order press carries the server_time of the state it was made on -- the
+        # server refuses a stale one. Kept apart, so the press itself reads as before; `self.seen` has them in order)
+        self.seen.append(body.pop("seen", None))
+        self.sent.append((path, body))
         answer = self.posts.get(path, {"ok": True})
         if answer == "abort":
             return route.abort("failed")
@@ -504,6 +513,39 @@ def test_a_cleared_rehearsal_and_what_the_red_stop_reached_are_said(chromium):
         page.close()
 
 
+def test_a_press_carries_the_state_it_was_made_on_and_none_goes_out_unreachable(chromium):
+    """Review 27 Nov evening: with the robot out of reach a card still sent -- on a stalled Wi-Fi it reached the robot
+    10-60 s later. Now: out of reach, nothing is sent; reached, the press carries the state's `server_time` (`seen`),
+    which the server refuses when stale (tests/test_staff_review_1127.py)."""
+    page = Page(chromium, _live_state())
+    try:
+        page.posts["/ceremony/order/next"] = {"ok": True, "n": 2, "i": 3, "do": "cue", "result": {"ok": True, "live": "closed"}}
+        page.page.click("#nextBtn")
+        page.toast()
+        assert page.sent[-1] == ("/ceremony/order/next", {"n": 2, "i": 3})
+        assert page.seen[-1] == page.state["server_time"]
+        n = len(page.sent)
+        page.clear_toast()
+        page.page.route(BASE + "/ceremony/state", lambda route: route.abort("failed"))   # (the robot out of reach)
+        page.page.wait_for_timeout(4200)
+        page.page.click("#nextBtn")
+        assert "ติดต่อหุ่นไม่ได้" in page.toast() and len(page.sent) == n
+    finally:
+        page.close()
+
+
+def test_the_red_stop_says_it_stopped_a_hand_drive_or_card_one(chromium):
+    """Review 27 Nov evening: stopped during a hand drive or card 1 between its walks, the toast said "ไม่มีการเดินอยู่"."""
+    page = Page(chromium, _state(_order(_scenes(), next=[1, 0])))
+    try:
+        page.posts["/event/stop"] = {"ok": True, "stopped": False, "drive_stopped": True, "tour_stopped": True}
+        page.page.click("#stopBtn")
+        toast = page.toast()
+        assert "หยุดการบังคับเองแล้ว" in toast and "หยุดการ์ด 1 แล้ว" in toast and "ไม่มีการเดินอยู่" not in toast
+    finally:
+        page.close()
+
+
 def test_the_ceremony_app_not_on_the_robot_is_said_at_the_top(chromium):
     """Owner 9 Nov: the ceremony is its own app. Another app on the robot = every step but a tick
     is refused by the server; the page says so once, before anyone presses."""
@@ -514,7 +556,8 @@ def test_the_ceremony_app_not_on_the_robot_is_said_at_the_top(chromium):
                 st.update(ready=False, why_th="เปิดแอป Emma Ceremony บนหุ่นก่อน")
     page = Page(chromium, _state(_order(scenes, next=[1, 0]), ceremony_app=False))
     try:
-        assert page.visible("#appBanner") and page.text("#appBanner") == NOT_CEREMONY_TH
+        # (the banner's words: since 26 Nov its "เปิดแอป Emma Ceremony" button sits in it too -- test_open_ceremony_app_page)
+        assert page.visible("#appBanner") and page.text("#appBannerText") == NOT_CEREMONY_TH
         # the robot's call is another app's: not "Emma โหมดพิธี"
         assert "on" not in page.page.locator("#lampCall").get_attribute("class").split()
         page.redraw(_state(_order(_scenes(), next=[1, 0]), ceremony_app=True))
@@ -529,10 +572,10 @@ def test_the_ceremony_app_not_on_the_robot_is_said_at_the_top(chromium):
         doc = _state(_order(_scenes(), next=None, finished=True), ceremony_app=False)
         doc["face"]["event_call"] = True
         page.redraw(doc)
-        assert page.visible("#appBanner") and page.text("#appBanner").startswith("พิธีจบแล้ว")
-        assert "เปิดแอป Emma Ceremony" not in page.text("#appBanner")
+        assert page.visible("#appBanner") and page.text("#appBannerText").startswith("พิธีจบแล้ว")
+        assert "เปิดแอป Emma Ceremony" not in page.text("#appBanner")          # (its button only goes BACK: "กลับไป…")
         page.redraw(_state(_order(scenes, next=[1, 0]), ceremony_app=False))   # nobody's call: as before
-        assert page.text("#appBanner") == NOT_CEREMONY_TH
+        assert page.text("#appBannerText") == NOT_CEREMONY_TH
     finally:
         page.close()
 
@@ -597,7 +640,48 @@ def test_the_poll_is_the_ceremony_state_and_keeps_coming(chromium):
         before = len(page.gets)
         page.page.wait_for_timeout(2300)
         assert len(page.gets) - before >= 2
-        assert set(page.gets) == {"/ceremony/state"}
+        # + card 2's prompter link asks whether the prompter is there (27 Nov, its own 15 s check -- not the heartbeat)
+        assert set(page.gets) - {"/ceremony/prompter/state"} == {"/ceremony/state"}
+    finally:
+        page.close()
+
+
+def test_the_prompter_link_shows_only_when_the_server_has_it(chromium):
+    """Card 2's prompter for Khun Miki's iPad (condo-voice-75, 27 Nov): GET /ceremony/prompter/state answers = the link
+    and the address to type on the iPad, with 'ตามบท' when its mode is on; 404 (not on this machine) = nothing."""
+    page = Page(chromium, _state(_at(1, 2)), mode="cards")
+    try:
+        assert "/ceremony/prompter/state" in page.gets
+        assert page.page.evaluate("[document.getElementById('prompterLink').hidden, "
+                                  "document.getElementById('prompterUrl').hidden]") == [True, True]
+    finally:
+        page.close()
+
+    # (the server's own shape -- `mode` is app/ceremony_prompter.mode_view()'s dict, `enabled` is card 2's switch. Review
+    # 27 Nov evening: this test served {"mode": true}, the shape of the page's bug, and passed while the real server's
+    # {"mode": {"on": true}} never showed 'ตามบท')
+    served = {"doc": {"ok": True, "enabled": True, "mode": {"on": True, "default": False, "changed_at": None, "by": None}}}
+
+    class WithPrompter(Page):
+        def _route(self, route):
+            if route.request.url[len(BASE):].split("?")[0] == "/ceremony/prompter/state":
+                self.gets.append("/ceremony/prompter/state")
+                return route.fulfill(status=200, content_type="application/json", body=json.dumps(served["doc"]))
+            return super()._route(route)
+
+    page = WithPrompter(chromium, _state(_at(1, 2)), mode="cards")
+    try:
+        page.page.wait_for_function("!document.getElementById('prompterLink').hidden")
+        assert page.page.get_attribute("#prompterLink", "href") == "/ceremony-prompter"
+        assert "ตามบท" in page.text("#prompterMode")
+        assert page.text("#prompterUrl").endswith("/ceremony-prompter")
+    finally:
+        page.close()
+    served["doc"] = {"ok": True, "enabled": False, "mode": {"on": False, "default": False, "changed_at": None, "by": None}}
+    page = WithPrompter(chromium, _state(_at(1, 2)), mode="cards")
+    try:
+        page.page.wait_for_function("!document.getElementById('prompterLink').hidden")   # (the iPad set up beforehand)
+        assert "การ์ด 2 ยังปิด" in page.text("#prompterMode") and "ตามบท" not in page.text("#prompterMode")
     finally:
         page.close()
 
@@ -628,7 +712,8 @@ def test_an_unknown_answer_is_never_called_a_refusal():
     send = _js("async function orderPost(")
     assert "if (r && r.unknown) { if (sent) unknownAt[sent] = Date.now(); }" in send
     assert "else if (r && r.n != null && r.i != null) delete unknownAt[r.n + ':' + r.i];" in send
-    assert "if (whyTwoTaps(o, n, i, st) && !secondTap(k)) return;" in _js("function pressStep(")
+    # (card 1's two ways, 30 Nov evening: the arming key is the step's, plus ":hand" for the gamepad way only)
+    assert "if (whyTwoTaps(o, n, i, st) && !secondTap(armK)) return;" in _js("function pressStep(")
     why = _js("function whyTwoTaps(")
     # the unknown result first: in either way of pressing, before the mode decides
     # (+ a light / curtain command whose result was "unknown": review 20 Nov, tests/test_venue_ceremony.py)
@@ -640,23 +725,39 @@ def test_an_unknown_answer_is_never_called_a_refusal():
 
 def test_the_page_talks_to_the_ceremony_endpoints_and_the_shared_stop_only():
     """Owner 9 Nov ("ไม่งั้นจะปนกัน"): nothing of the Event page's scenes is pressed from here. The
-    walk's resume and the walk home are refused while the ceremony app is on, so they are not
-    offered; the dock pose and the film's stop are allowed and stay."""
+    walk's resume is refused while the ceremony app is on, so it is not offered; the dock pose and the
+    film's stop are allowed and stay. 26 Nov (owner "ให้แก้ตรงการ์ดมีปุ่มพัก กลับแท่น"): the cards' "พัก" =
+    /event/body pageant_end (never refused) and "กลับแท่น" = /event/home (allowed in the ceremony only while
+    nothing of it moves: event_host.go_home `ceremony_busy`)."""
     script = PAGE[PAGE.index("<script>"):]
     posts = set(re.findall(r"post\('(/[a-z/-]+)'", script))
     order = set(re.findall(r"orderPost\('(/[a-z/-]+)'", script))
     # + the opening's steps by hand (23 Nov, card 1 as the ceremony's first step: app/event_order.py `opening_hand`)
+    # + "เริ่มต้นใหม่" (27 Nov, owner "ให้เอเจนท์ไปทำปุ่ม เริ่มต้นใหม่": a new round, app/ceremony_restart.py) -- one press of the
+    #   order like the reset, through the same orderPost
     assert order == {"/ceremony/order/step", "/ceremony/order/next", "/ceremony/order/skip",
-                     "/ceremony/order/reset", "/ceremony/order/opening-hand"}
+                     "/ceremony/order/reset", "/ceremony/order/opening-hand", "/ceremony/restart"}
     # + the venue's lights / curtains card (20 Nov, app/venue_devices.py): the ceremony page's own endpoint
     # + "ตอบสด" (23 Nov, the host off-script: app/ceremony.py adhoc_open; tests/test_ceremony_adhoc.py)
     # + "ทั้งพิธีคุยสด" (24 Nov, the server follows the host: app/ceremony_follow.py): its own control
-    assert posts == {"/ceremony/cue", "/event/stop", "/ceremony/device", "/ceremony/adhoc", "/ceremony/follow"}, posts
+    # + "เปิดแอป Emma Ceremony" (26 Nov, the robot booted into Emma Event: app/ceremony.py open_ceremony_app)
+    # + "เปิดจอใหญ่" (26 Nov ~16:30, owner "อันนี้จะต้องเปิดยังไง": event_host.big_screen open, never close) and card 4's
+    #   box (~16:40 "ปุ๋มด้านในสำหรับกรณีที่คลิปยังไม่เปิด": the globe's clip ready / stop -- app/globe_clip.py)
+    assert posts == {"/ceremony/cue", "/event/stop", "/ceremony/device", "/ceremony/adhoc", "/ceremony/follow",
+                     "/event/body", "/event/home", "/ceremony/open-ceremony-app", "/event/big-screen",
+                     "/ceremony/globe-clip", "/event/lights",                      # (+ เปิด/ปิดไฟทั้งหมด, 26 Nov ~15:30)
+                     "/event/curtains",                                             # (+ เปิด/ปิดม่าน, 26 Nov ~17:51)
+                     "/event/hall-voice",                                           # (+ เสียงที่จอใหญ่, 30 Nov ~15:40)
+                     "/event/hall-music",                                           # (+ เพลงตอนโลโก้, 30 Nov ~21:15)
+                     "/event/hall-volume",                                          # (+ เสียงจอใหญ่, 1 Dec ~07:50)
+                     "/event/hall-clip",                                            # (+ คลิปจอใหญ่, 1 Dec ~09:55)
+                     "/ceremony/hand-line"}, posts                                  # (+ กล่องทักด้วยจอย, 30 Nov ~18:00)
     acts = set(re.findall(r"act\('(/[a-z/-]+)'", script))
     # + the in-the-box panel (23 Nov, app/event_box.py): the rest of a walk out (the ceremony's own walk), the latch
     assert acts == {"/event/dock-pose", "/event/clip", "/ceremony/box-finish", "/event/box-clear"}, acts
     assert "act('/event/clip', { action: 'stop' }" in script and "{ clip:" not in script
-    assert set(re.findall(r"fetch\('(/[a-z/-]+)'", script)) == {"/ceremony/state"}
+    # + card 2's prompter link (27 Nov): whether the prompter is on this machine, read-only
+    assert set(re.findall(r"fetch\('(/[a-z/-]+)'", script)) == {"/ceremony/state", "/ceremony/prompter/state"}
     for gone in ("/event/order/", "/event/cue", "/event/scene", "/event/resume", "/event/go", "/event/state",
                  "resumeBtn", "homeBtn"):
         assert gone not in PAGE, gone
@@ -706,7 +807,7 @@ def test_the_page_runs_the_ceremony_as_a_running_order():
                   "VOICE_TH[st.voice]", "'ภาพ'"):
         assert field in row, field
     assert "var why = (r && (r.error_th || CUE_ERR[r.error] || r.error))" in _js("function orderOutcome(")
-    assert "orderPost('/ceremony/order/step', { n: n, i: i }" in _js("function pressStep(")
+    assert "orderPost('/ceremony/order/step', Object.assign({ n: n, i: i }, way || {})" in _js("function pressStep(")
     assert "orderPost('/ceremony/order/next', { n: at.sc.n, i: at.st.i }" in _js("$('nextBtn').onclick", "};\n")
     assert "orderPost('/ceremony/order/skip', { n: sc.n, i: st.i }" in row
     assert "manual ? 'is-manual'" in _js("function renderNextBtn(")
@@ -752,7 +853,7 @@ def test_a_step_that_is_not_ready_is_only_skipped_and_one_out_of_turn_takes_two_
     press = _js("function pressStep(")
     send = press.index("orderPost(")
     assert press.index("if (!st.ready) { notReadyToast(st, isAt(o.next, n, i)); return; }") < send
-    assert press.index("if (whyTwoTaps(o, n, i, st) && !secondTap(k)) return;") < send
+    assert press.index("if (whyTwoTaps(o, n, i, st) && !secondTap(armK)) return;") < send
     # "ตามลำดับ": out of its turn = two taps; a double tap is not a second thought
     assert "return isAt(o.next, n, i) ? null : 'out_of_turn';" in _js("function whyTwoTaps(")
     assert "return now - stepArmed.at >= ARM_MIN_MS;" in _js("function secondTap(")
@@ -822,8 +923,9 @@ def _walk_ready(order: dict) -> dict:
     return order
 
 
-def test_manual_is_the_default_and_every_step_is_one_tap_on_its_own_button(chromium):
-    page = Page(chromium, _state(_at(1, 2)), mode=None)             # nobody chose: the page's default
+def test_manual_every_step_is_one_tap_on_its_own_button(chromium):
+    # (the page's default until the cards, 25 Nov: tests/test_ceremony_cards.py holds the default now)
+    page = Page(chromium, _state(_at(1, 2)), mode="manual")
     try:
         assert page.visible("#orderMode")
         assert page.page.locator('#orderMode [data-mode="manual"]').get_attribute("aria-pressed") == "true"
@@ -951,6 +1053,7 @@ def test_manual_the_live_countdown_keeps_its_second_tap_word(chromium):
 def test_the_way_of_pressing_is_switched_and_kept_on_the_phone(chromium):
     page = Page(chromium, _state(_at(1, 2)), mode=None)
     try:
+        page.page.click("#cardsAll")                               # the default is the cards: the switch is in the list
         page.page.click('#orderMode [data-mode="order"]')
         page.page.wait_for_timeout(150)
         assert page.visible("#nextBtn") and page.page.locator("#order .sgo").count() == 0
@@ -971,8 +1074,11 @@ def test_the_way_of_pressing_is_switched_and_kept_on_the_phone(chromium):
 def test_the_manual_way_in_the_source():
     """What the browser tests above stand on: the default, the one place two taps are decided, and
     the row that is no press in "กดเอง"."""
-    assert "var MODE_KEY = 'emma.ceremony.press', pressMode = 'manual';" in PAGE
-    assert "try { if (localStorage.getItem(MODE_KEY) === 'order') pressMode = 'order'; } catch (e)" in PAGE
+    # the cards the default since 25 Nov (a new key: every phone opens on them once), "กดเอง"/"ตามลำดับ" kept when chosen
+    assert "var MODE_KEY = 'emma.ceremony.view', pressMode = 'cards', listOpen = false;" in PAGE
+    assert "if (keptMode === 'order' || keptMode === 'manual') pressMode = keptMode;" in PAGE
+    # ...and the cards press as "กดเอง" presses: one rule for both (whyTwoTaps reads manualMode())
+    assert "function manualMode() { return pressMode !== 'order'; }" in PAGE
     # a venue light / curtain step too (20 Nov): a stray tap must not darken the lobby; and the opening (23 Nov): she
     # walks out of the box
     # ...and card 2, the live mode (24 Nov): the server then plays the cues by the host's words

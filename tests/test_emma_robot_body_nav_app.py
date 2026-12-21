@@ -210,18 +210,26 @@ def test_motion_needs_the_gates_and_stop_and_status_need_none():
         assert "if" not in stop and 'return "{\\"accepted\\":true}";' in stop, sig
     for sig, call in (("@Override public String bodyList()", "body.list()"),
                       ("@Override public String bodyStatus()", "body.status()"),
-                      ("@Override public String navPlaces()", "nav.places()"),
-                      ("@Override public String navStatus()", "nav.status()")):
+                      ("@Override public String navPlaces()", "nav.places()")):
         assert method(main, sig).strip() == "return " + call + ";", sig
+    # navStatus: nav.status() as it is, plus the event-day apps' gamepad drive (owner 30 Nov, MainActivity.faceDrive) --
+    # still no gate: a read, never refused
+    status = method(main, "@Override public String navStatus()")
+    assert status.strip().startswith("String status = nav.status();")
+    assert "if (!EmmaFace.playsPageant(this)) return status;" in status
+    for gate in ("foreground", "operatorVisible()", "latched", "bodyBusy", "refusal"):
+        assert gate not in status, gate
 
 
 # ---- gesture table and clamps ----------------------------------------------
 
 DESIGN_STATUSES = {
     "handshake": "verified", "greet_arm": "verified", "rest": "verified",
-    "head_center": "direction_known", "head_down": "direction_known", "nod": "direction_known",
-    "head_up": "needs_mapping", "shake_head": "needs_mapping", "head_left": "needs_mapping",
-    "head_right": "needs_mapping", "raise_left_arm": "needs_mapping", "raise_right_arm": "needs_mapping",
+    # every head gesture since 8 Dec (staff asked ส่ายหน้า/หันซ้าย/เงยหน้า/ก้มหน้า 13 times on 4-7 Dec,
+    # refused each time; ch7's direction and both sides, and ch8's stops, are measured now)
+    "head_center": "verified", "head_down": "verified", "nod": "verified",
+    "head_up": "verified", "shake_head": "verified", "head_left": "verified",
+    "head_right": "verified", "raise_left_arm": "needs_mapping", "raise_right_arm": "needs_mapping",
     "wave": "needs_mapping", "hands_left": "needs_mapping", "hands_right": "needs_mapping",
 }
 
@@ -244,8 +252,9 @@ def test_java_gesture_ids_are_the_contract_ids_in_order():
 CLAMPS = {
     "COOLDOWN_MS": 3000, "MAX_PER_MINUTE": 6, "MIN_FRAME_MS": 800, "MAX_FRAME_MS": 5000,
     "MAX_FRAMES": 6, "MAX_TOTAL_MS": 12000, "STOP_LATCH_MS": 60000,
-    "HEAD_LIMIT_MIN": 1460, "HEAD_LIMIT_MAX": 1540, "ARM_LIMIT_MIN": 1300, "ARM_LIMIT_MAX": 1700,
-    "HEAD_PREFIX_MS": 5000, "HEAD_RETURN_MS": 1200, "HANDSHAKE_GROUP": 6, "GREET_GROUP": 3,
+    "HEAD_TURN_LIMIT_MIN": 1420, "HEAD_TURN_LIMIT_MAX": 1580, "HEAD_TILT_LIMIT_MIN": 1472,
+    "HEAD_TILT_LIMIT_MAX": 1540, "ARM_LIMIT_MIN": 1300, "ARM_LIMIT_MAX": 1700,
+    "HEAD_PREFIX_MS": 5000, "HEAD_PREFIX_MS_PER_US": 10, "HEAD_KNOWN_PREFIX_MIN_MS": 1500, "HEAD_RETURN_MS": 1200, "HANDSHAKE_GROUP": 6, "GREET_GROUP": 3,
     "HANDSHAKE_HOLD_MS": 5000, "GREET_HOLD_MS": 1500, "GROUP_FALLBACK_MS": 30000,
     "REST_AGF_TIMEOUT_MS": 15000,
 }
@@ -262,28 +271,34 @@ def test_clamp_constants_are_the_design_values():
         assert re.search(r"static final long %s = %d;" % (name, value), nav), name
 
 
-def test_no_head_pulse_outside_the_one_measured_range():
-    """`#8P1540` is the only head pulse anybody measured (30 Sep). The first
-    revision used ±80 and the minus sides; this scans every frame(...) in the
-    table for a ch7/ch8 value outside 1460-1540."""
+def test_no_head_pulse_outside_the_measured_range():
+    """`#8P1540` was the only head pulse anybody had measured on 30 Sep, and the
+    first revision used ±80 and the minus sides before anybody had; this scans
+    every frame(...) in the table for a ch7/ch8 value outside what is measured
+    now (docs/robot-servo-limits-2026-10-31.md): ch7 1420-1580 (the 4 Nov
+    ladder turned ±120 without a stop), ch8 1472-1540 (its stops ~1468/~1545)."""
     text = code_only(read(GESTURES))
     calls = re.findall(r"\bframe\((\d+|HEAD_PREFIX_MS)((?:,\s*\d+,\s*\d+)+)\)", text)
     assert len(calls) >= 9, calls
     for _, pairs in calls:
         nums = [int(n) for n in re.findall(r"\d+", pairs)]
         for channel, pulse in zip(nums[::2], nums[1::2]):
-            if channel in (7, 8):
-                assert 1460 <= pulse <= 1540, (channel, pulse)
-    # head_down and nod use ch8 only, and only 1540 / 1500
-    for gid in ("head_down", "nod"):
+            if channel == 7:
+                assert 1420 <= pulse <= 1580, (channel, pulse)
+            if channel == 8:
+                assert 1472 <= pulse <= 1540, (channel, pulse)
+    # each head gesture moves its own one channel, and only to these pulses
+    for gid, channel, pulses in (("head_down", 8, {1540, 1500}), ("nod", 8, {1540, 1500}),
+                                 ("head_up", 8, {1476, 1500}), ("head_left", 7, {1580, 1500}),
+                                 ("head_right", 7, {1420, 1500}), ("shake_head", 7, {1540, 1460, 1500})):
         body = text[text.index('if ("%s".equals(id))' % gid):]
         body = body[:body.index("}")]
         pairs = re.findall(r"frame\(\d+((?:,\s*\d+,\s*\d+)+)\)", body)
         assert pairs, gid
         for p in pairs:
             nums = [int(n) for n in re.findall(r"\d+", p)]
-            assert nums[::2] == [8] * (len(nums) // 2), gid
-            assert set(nums[1::2]) <= {1540, 1500}, gid
+            assert nums[::2] == [channel] * (len(nums) // 2), gid
+            assert set(nums[1::2]) <= pulses, gid
 
 
 # ---- the JDK harness: run BodyGestures for real ----------------------------
@@ -302,6 +317,7 @@ public final class Harness {
     static void p(String k, Object v) { out.println(k + "=" + v); }
     static List<BodyGestures.Frame> fs(BodyGestures.Frame... f) { return Arrays.asList(f); }
     static String ok(String r) { return r == null ? "ok" : "refused"; }
+    static String desc(BodyGestures.Frame f) { return f == null ? "null" : f.durationMs + " " + f.targets; }
 
     public static void main(String[] a) throws Exception {
         out = new PrintStream(new FileOutputStream(FileDescriptor.out), true, "UTF-8");
@@ -319,13 +335,27 @@ public final class Harness {
         p("speech_rest_after_ms", BodyGestures.SPEECH_REST_AFTER_MS);
         p("max_speech_per_minute", BodyGestures.MAX_SPEECH_PER_MINUTE);
         Set<Integer> def = chans(BodyGestures.DEFAULT_VOICE_CHANNELS);
-        for (String id : new String[]{"head_center", "head_down", "nod"}) {
-            p("builtin." + id, ok(BodyGestures.checkFrames(BodyGestures.builtInFrames(id), def)));
-            p("builtin_total." + id, BodyGestures.totalMs(BodyGestures.builtInFrames(id)));
-            p("builtin_first." + id, BodyGestures.builtInFrames(id).get(0).durationMs);
+        for (String id : new String[]{"head_center", "head_down", "nod", "head_up", "head_left", "head_right",
+                "shake_head"}) {
+            List<BodyGestures.Frame> b = BodyGestures.builtInFrames(id);
+            p("builtin." + id, ok(BodyGestures.checkFrames(b, def)));
+            p("builtin_total." + id, BodyGestures.totalMs(b));
+            p("builtin_first." + id, b.get(0).durationMs);
+            int fastest = Integer.MAX_VALUE;
+            for (BodyGestures.Frame fr : b) fastest = Math.min(fastest, fr.durationMs);
+            p("builtin_fastest." + id, fastest);
+            p("builtin_last." + id, b.get(b.size() - 1).targets.values().stream().allMatch(v -> v == 1500));
+            p("builtin_return." + id, BodyGestures.withHeadReturn(b).size() == b.size());
         }
-        p("builtin_none.head_up", BodyGestures.builtInFrames("head_up"));
+        p("builtin_none.wave", BodyGestures.builtInFrames("wave"));
         p("prefix", BodyGestures.headPrefix().durationMs + " " + BodyGestures.headPrefix().targets);
+        p("prefix_from.unknown", desc(BodyGestures.headPrefixFrom(null, false)));
+        p("prefix_from.left_at_centre", desc(BodyGestures.headPrefixFrom(null, true)));
+        p("prefix_from.at_centre", desc(BodyGestures.headPrefixFrom(new int[]{1500, 1500}, false)));
+        p("prefix_from.near", desc(BodyGestures.headPrefixFrom(new int[]{1540, 1500}, false)));
+        p("prefix_from.far", desc(BodyGestures.headPrefixFrom(new int[]{1300, 1500}, false)));
+        p("prefix_from.tilt", desc(BodyGestures.headPrefixFrom(new int[]{1500, 1690}, false)));
+        p("prefix_from.look_wins", desc(BodyGestures.headPrefixFrom(new int[]{1620, 1500}, true)));
         // refusal order: all conditions bad, then fix them one by one
         boolean[] bad = new boolean[10];
         Arrays.fill(bad, true);
@@ -357,6 +387,9 @@ public final class Harness {
         p("frames.ch8_1541", ok(BodyGestures.checkFrames(fs(BodyGestures.frame(1000, 8, 1541)), c578)));
         p("frames.ch8_1459", ok(BodyGestures.checkFrames(fs(BodyGestures.frame(1000, 8, 1459)), c578)));
         p("frames.ch7_1580", ok(BodyGestures.checkFrames(fs(BodyGestures.frame(1000, 7, 1580)), c578)));
+        p("frames.ch7_1581", ok(BodyGestures.checkFrames(fs(BodyGestures.frame(1000, 7, 1581)), c578)));
+        p("frames.ch7_1420", ok(BodyGestures.checkFrames(fs(BodyGestures.frame(1000, 7, 1420)), c578)));
+        p("frames.ch7_1419", ok(BodyGestures.checkFrames(fs(BodyGestures.frame(1000, 7, 1419)), c578)));
         p("frames.ch5_1701", ok(BodyGestures.checkFrames(fs(BodyGestures.frame(1000, 5, 1701)), c578)));
         p("frames.ch5_1299", ok(BodyGestures.checkFrames(fs(BodyGestures.frame(1000, 5, 1299)), c578)));
         p("frames.empty", ok(BodyGestures.checkFrames(new ArrayList<BodyGestures.Frame>(), c578)));
@@ -366,7 +399,8 @@ public final class Harness {
         p("save.not_played", ok(BodyGestures.checkSave("raise_left_arm", pose, c578, false)));
         p("save.verified", ok(BodyGestures.checkSave("handshake", pose, c578, true)));
         p("save.rest", ok(BodyGestures.checkSave("rest", pose, c578, true)));
-        p("save.direction_known", ok(BodyGestures.checkSave("head_down", fs(BodyGestures.frame(3000, 8, 1520)), c578, true)));
+        p("save.head", ok(BodyGestures.checkSave("head_down", fs(BodyGestures.frame(3000, 8, 1520)), c578, true)));
+        p("save.shake", ok(BodyGestures.checkSave("shake_head", fs(BodyGestures.frame(3000, 7, 1520)), c578, true)));
         p("save.unknown", ok(BodyGestures.checkSave("dance", pose, c578, true)));
         p("save.stop", ok(BodyGestures.checkSave("stop", pose, c578, true)));
         // rule 6
@@ -399,6 +433,26 @@ public final class Harness {
         p("lower.cap", near.get(3).durationMs + " " + BodyGestures.totalMs(near));
         p("lower.full_cap", BodyGestures.lowerLastSlowly(fs(four, four, BodyGestures.frame(3000, 5, 1600),
                 BodyGestures.frame(1000, 5, 1400))).get(3).durationMs);
+        // quicker arms (owner 28 Nov "เร็วขึ้น ยกเว้นเอามือลงหลังจับมือ"): as framesFor plays a recorded pose
+        List<BodyGestures.Frame> played = BodyGestures.lowerLastSlowly(BodyGestures.quicker(rec));
+        p("quick.recorded", lengths(played) + " " + BodyGestures.totalMs(played) + " " + played.get(0).targets
+                + " " + played.get(3).targets);
+        p("quick.recorded_clamps", ok(BodyGestures.checkFrames(played, chans(2, 3, 4))));
+        p("quick.pct", BodyGestures.ARM_PLAY_PCT);
+        // a slow frame, a frame that also turns the head, one just over the floor, the way down
+        p("quick.mixed", lengths(BodyGestures.quicker(fs(BodyGestures.frame(3000, 5, 1600),
+                BodyGestures.frame(1500, 5, 1500, 7, 1520), BodyGestures.frame(900, 5, 1400),
+                BodyGestures.frame(1200, 8, 1500, 5, 1450), BodyGestures.frame(3000, 5, 1300)))));
+        p("quick.head", lengths(BodyGestures.quicker(BodyGestures.builtInFrames("nod"))));
+        p("quick.single", lengths(BodyGestures.quicker(fs(BodyGestures.frame(1000, 5, 1500)))));
+        List<BodyGestures.Frame> unclamped = BodyGestures.quicker(fs(BodyGestures.frame(700, 5, 1500), BodyGestures.frame(1000, 5, 1400)));
+        p("quick.bad", lengths(unclamped) + " " + ok(BodyGestures.checkFrames(unclamped, chans(5))));
+    }
+
+    static String lengths(List<BodyGestures.Frame> frames) {
+        StringBuilder s = new StringBuilder();
+        for (BodyGestures.Frame f : frames) s.append(s.length() == 0 ? "" : ",").append(f.durationMs);
+        return s.toString();
     }
 }
 """
@@ -469,21 +523,44 @@ def test_compiled_refusal_order_is_the_contract_order(harness):
 
 
 def test_compiled_built_in_gestures_obey_their_own_clamps(harness):
-    for gid in ("head_center", "head_down", "nod"):
+    for gid in ("head_center", "head_down", "nod", "head_up", "head_left", "head_right", "shake_head"):
         assert harness["builtin." + gid] == "ok", gid
-        # the first move of every head gesture is T3000, the owner's timing
+        # every frame slow (owner 4 Nov: "อย่าหันหัวไวเกินและถี่เกิน"), and each ends at centre on its own
+        assert int(harness["builtin_fastest." + gid]) >= 1200, gid
+        assert harness["builtin_last." + gid] == "true", gid
+        assert harness["builtin_return." + gid] == "true", gid
+    for gid in ("head_center", "head_down", "nod"):
+        # their 8 Oct first move, T3000 -- the owner's timing from before the prefix knew the head
         assert harness["builtin_first." + gid] == "3000", gid
-    assert harness["builtin_none.head_up"] == "null"
+    # what staff waits for, prefix aside
+    assert {gid: int(harness["builtin_total." + gid]) for gid in ("head_up", "head_left", "head_right",
+                                                                    "shake_head")} == {
+        "head_up": 5000, "head_left": 5000, "head_right": 5000, "shake_head": 4800}
+    assert harness["builtin_none.wave"] == "null"
     assert harness["prefix"] == "5000 {7=1500, 8=1500}"
+
+
+def test_a_head_gesture_starts_from_centre_timed_by_what_is_known(harness):
+    """8 Dec: the prefix was the blind 5 s whenever `headKnown` was false -- after every group,
+    i.e. after every speech gesture's rest -- or nothing at all once a head gesture had set it
+    true, though the head follow moved the head on. Now from the look's known position."""
+    assert harness["prefix_from.unknown"] == "5000 {7=1500, 8=1500}"       # nobody knows: the blind one
+    assert harness["prefix_from.left_at_centre"] == "null"                  # a head gesture left it there
+    assert harness["prefix_from.at_centre"] == "null"
+    assert harness["prefix_from.near"] == "1500 {7=1500, 8=1500}"           # 40 us: the floor
+    assert harness["prefix_from.far"] == "2000 {7=1500, 8=1500}"            # 200 us at 10 ms/us
+    assert harness["prefix_from.tilt"] == "1900 {7=1500, 8=1500}"
+    assert harness["prefix_from.look_wins"] == "1500 {7=1500, 8=1500}"      # a look since: it is not at centre
 
 
 @pytest.mark.parametrize("case, expected", [
     ("ok", "ok"), ("short", "refused"), ("long", "refused"), ("six", "ok"), ("seven", "refused"),
     ("total12000", "ok"), ("total12001", "refused"), ("channel", "refused"), ("narrowed", "refused"),
-    ("ch8_1541", "refused"), ("ch8_1459", "refused"), ("ch7_1580", "refused"),
+    ("ch8_1541", "refused"), ("ch8_1459", "refused"), ("ch7_1580", "ok"), ("ch7_1581", "refused"),
+    ("ch7_1420", "ok"), ("ch7_1419", "refused"),
     ("ch5_1701", "refused"), ("ch5_1299", "refused"), ("empty", "refused"),
     # 4 Nov dock ladder: the head stops going up at ~1468 -- ch8's minus side is
-    # 1472, ch7's stays 1460
+    # 1472; ch7 is +-80 since 8 Dec
     ("tilt_up_stop", "refused"), ("turn_minus", "ok"),
 ])
 def test_compiled_frame_clamps(harness, case, expected):
@@ -495,7 +572,8 @@ def test_compiled_pose_save_rules(harness):
     assert harness["save.not_played"] == "refused"       # rule 5: somebody watched it move
     assert harness["save.verified"] == "refused"         # rule 1: verified cannot be overwritten
     assert harness["save.rest"] == "refused"
-    assert harness["save.direction_known"] == "ok"
+    assert harness["save.head"] == "refused"          # head gestures are verified since 8 Dec
+    assert harness["save.shake"] == "refused"
     assert harness["save.unknown"] == "refused"
     assert harness["save.stop"] == "refused"
     # rule 6: a pose that leaves ch8 off-centre gets a T1200 return of what it touched
@@ -539,7 +617,7 @@ def test_a_body_stop_latches_and_voids_on_the_calling_thread_then_stops_off_io()
 
 def test_gesture_tasks_re_check_the_latch_and_the_walk_before_moving():
     body = code_only(read(BODY))
-    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech)")
+    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech, boolean armOut)")
     assert play.lstrip().startswith("if (stale(gen)) return;")
     assert play.index("host.ensureArm();") < play.index("if (stale(gen)) return;", 30)
     stale = method(body, "private boolean stale(int gen)")
@@ -924,7 +1002,7 @@ def test_a_stop_cannot_land_between_the_gate_check_and_the_arm_command():
     bump = void.index("generation.incrementAndGet();")
     assert gate_of(void, bump) is not None
     # the rest branch moves phase only inside the gate, after the check
-    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech)")
+    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech, boolean armOut)")
     rest_phase = play.index('phase = "rest_return";')
     assert gate_of(play, rest_phase) is not None
     # a frame run also stops on the OWNER's generation, not only poseGeneration
@@ -956,7 +1034,7 @@ def test_a_frame_gesture_whose_board_drops_off_still_ends():
         in loop
     assert "|| !armManager.isConnected()) return;" not in loop     # the silent exit is gone
     body = code_only(read(BODY))
-    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech)")
+    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech, boolean armOut)")
     call = play[play.index("arm.playFrames(poseFrames,"):]
     call = call[:call.index("});\n") + 3]
     abort = call[call.rindex("}, () -> {"):]
@@ -1273,7 +1351,7 @@ def test_a_speech_gesture_keeps_every_gate_but_the_cooldown_and_rests_once():
     assert "busy.compareAndSet(false, true)" in req
     assert "begin(id, now, true)" in req
     # frames end in "holding", not group 99; the rest comes once, after her last beat
-    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech)")
+    play = method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech, boolean armOut)")
     assert "if (speech) hold(gen, id);" in play
     hold = method(body, "private synchronized void hold(int gen, String id)")
     assert 'phase = "holding";' in hold and "busy.set(false);" in hold
@@ -1311,6 +1389,23 @@ def test_compiled_the_arm_comes_down_slowly(harness):
     assert harness["lower.already"] == "3000", "a slow last frame is never shortened"
     assert harness["lower.cap"] == "1500 12000", "stretched only as far as MAX_TOTAL_MS"
     assert harness["lower.full_cap"] == "1000"
+
+
+def test_compiled_a_recorded_arm_goes_up_quicker_and_still_down_slowly(harness):
+    """Owner 28 Nov: every arm gesture "เร็วขึ้น ยกเว้นเอามือลงหลังจับมือ". A recorded pose plays every frame but
+    its last at ARM_PLAY_PCT (80 % = each joint 1.25x as fast as it was recorded, the most any joint goes past
+    what it has already run on this robot), never under MIN_FRAME_MS (800 -- the design's floor, §4: no proven
+    software stop for the arms). raise_right_arm as recorded 15 Oct: 1000+800+800 -> 800+800+800, its way down
+    still stretched to ARM_LOWER_MIN_MS. Untouched: the last frame (the way down), any frame with ch7/ch8 (no head
+    motion gets faster -- ch8 burned on 12 Sep), a head-only pose, a one-frame pose, a frame already outside the
+    clamps (the play-time check must still refuse it)."""
+    assert harness["quick.pct"] == "80"
+    assert harness["quick.recorded"] == "800,800,800,2000 4400 {2=1300, 3=1700, 4=1340} {2=1500, 3=1300, 4=1500}"
+    assert harness["quick.recorded_clamps"] == "ok"
+    assert harness["quick.mixed"] == "2400,1500,800,1200,3000"
+    assert harness["quick.head"] == "3000,1500,1500,1500", "the nod is the head's: its own timings"
+    assert harness["quick.single"] == "1000"
+    assert harness["quick.bad"] == "700,1000 refused"
 
 
 def test_the_handshake_comes_down_slowly_before_group_99():
@@ -1353,22 +1448,28 @@ def test_the_handshake_comes_down_slowly_before_group_99():
     assert 'if ("rest_return".equals(phase) || "lowering".equals(phase)) return "rest_return";' in body
     assert '"lowering".equals(phase)) return true;' in method(body, "private boolean headBusy()")
     assert "busy.set(false)" not in low
-    # every recorded pose comes down slowly, wherever its frames are read
-    assert "return BodyGestures.lowerLastSlowly(pose.frames);" in method(
+    # every recorded pose goes up quicker (28 Nov) and comes down slowly (6 Nov), wherever its frames are read
+    assert "return BodyGestures.lowerLastSlowly(BodyGestures.quicker(pose.frames));" in method(
         body, "private List<BodyGestures.Frame> framesFor(String id)")
 
 
-def test_a_beat_with_its_slow_lowering_fits_the_servers_beat_gap():
+def test_a_beat_with_its_slow_lowering_fits_the_servers_beat_gap(harness):
     """The server asks for her next beat every SPEECH_GESTURE_BEAT_GAP_S. It
     must land while the arm holds: a beat (raise_right_arm as recorded 15 Oct:
     1000+800+800 ms, then the stretched lowering) still playing is refused
     "busy", and after SPEECH_REST_AFTER_MS of holding the arm goes to group 99
     (busy again -- review 6 Nov: a gap far past the window passed the first
-    version of this test)."""
+    version of this test). 28 Nov: the APK that plays it quicker (800+800+800,
+    BodyGestures.quicker) and the one on the robot before it (1000+800+800) --
+    one server gap for both, so the order the APK and the server go on in does
+    not matter."""
     gestures = read(GESTURES)
     lower = int(re.search(r"static final int ARM_LOWER_MIN_MS = (\d+);", gestures).group(1))
     hold = int(re.search(r"static final int SPEECH_REST_AFTER_MS = (\d+);", gestures).group(1))
     config = (ROOT / "app" / "config.py").read_text(encoding="utf-8")
     gap = float(re.search(r'"SPEECH_GESTURE_BEAT_GAP_S", "([\d.]+)"', config).group(1)) * 1000
-    beat = 1000 + 800 + 800 + lower
-    assert beat + 500 <= gap <= beat + hold - 500, (beat, gap, hold)
+    quick = int(harness["quick.recorded"].split()[1])                     # this APK, compiled and run
+    before = 1000 + 800 + 800 + lower                                      # the APK of 6-28 Nov
+    assert quick == 4400 and before == 4600
+    for beat in (quick, before):
+        assert beat + 500 <= gap <= beat + hold - 500, (beat, gap, hold)

@@ -206,9 +206,11 @@ def test_the_follow_up_question_is_not_vetoed_for_want_of_a_face_there(monkeypat
 
 # ---- settings ------------------------------------------------------------------------
 
-def test_the_robot_turns_it_on_and_the_pc_default_is_off():
+def test_the_bar_stays_in_robot_env_and_the_pc_default_is_off():
+    """4 Dec 2026, owner: "ไม่มีเปิดจอใหญ่แล้ว ทุกอย่างออกจากหุ่นทั้งหมดเลย" -- the bar stays and means nothing without the
+    screens' watcher (`at_screen` reads what the watcher polls); it works again when ROOM_SCREENS_ENABLED is back on."""
     root = Path(__file__).resolve().parent.parent
     assert 'FOCUS_SCREEN_RMS", "0"' in (root / "app" / "config.py").read_text(encoding="utf-8")
     env = (root / "data" / "robot-server" / "robot.env").read_text(encoding="utf-8")
     assert "\nFOCUS_SCREEN_RMS=0.03\n" in env
-    assert "\nROOM_SCREENS_ENABLED=true\n" in env, "at_screen needs the screens' watcher"
+    assert "\nROOM_SCREENS_ENABLED=false\n" in env

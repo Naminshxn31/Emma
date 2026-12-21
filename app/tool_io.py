@@ -2,11 +2,22 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from concurrent.futures import Future
 from contextvars import ContextVar
 from threading import Event
 
 _owner: ContextVar[tuple | None] = ContextVar("tool_io_owner", default=None)
+#: time.monotonic() when the current blocking tool call began (the registry's
+#: timeout clock starts then too), None outside one. The worker thread sees it
+#: through the context asyncio.to_thread copies. app/inventory_auth.py ends all
+#: of one call's reads on one deadline from here (28 Nov: find_units' two reads,
+#: each with its own budget, could together outlast the 15 s tool ceiling).
+_started: ContextVar[float | None] = ContextVar("tool_io_started", default=None)
+
+
+def call_started() -> float | None:
+    return _started.get()
 
 
 async def run_blocking(fn, *args, _abandoned=None, **kwargs):
@@ -18,12 +29,14 @@ async def run_blocking(fn, *args, _abandoned=None, **kwargs):
     """
     abandoned = _abandoned if _abandoned is not None else Event()
     token = _owner.set((asyncio.get_running_loop(), abandoned))
+    started = _started.set(time.monotonic())
     try:
         return await asyncio.to_thread(fn, *args, **kwargs)
     except asyncio.CancelledError:
         abandoned.set()
         raise
     finally:
+        _started.reset(started)
         _owner.reset(token)
 
 

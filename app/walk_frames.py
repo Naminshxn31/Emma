@@ -108,6 +108,12 @@ class Motion:
         self.pose: tuple[float, float, float] | None = None
         self.streak = 0
         self.until = -1.0
+        # where this run of motion began (the pose before its first moving poll) and the farthest it has been from
+        # there, in metres and in net degrees (`travelled`)
+        self.from_pose: tuple[float, float, float] | None = None
+        self.anchor: tuple[float, float, float] | None = None
+        self.far_m = 0.0
+        self.far_deg = 0.0
 
     def forget(self) -> None:
         """Another source is reporting the walk: the next pose starts afresh
@@ -126,9 +132,25 @@ class Motion:
             return
         turned = abs((math.degrees(here[2] - before[2]) + 180.0) % 360.0 - 180.0)
         moved = math.hypot(here[0] - before[0], here[1] - before[1]) >= MOTION_M or turned >= MOTION_DEG
+        if moved and not self.streak:
+            self.from_pose = before
         self.streak = self.streak + 1 if moved else 0
-        if self.streak >= MOTION_START_POLLS or (moved and self.active(now)):
+        was = self.active(now)
+        if self.streak >= MOTION_START_POLLS or (moved and was):
+            if not was:
+                self.anchor = self.from_pose or before
+                self.far_m = self.far_deg = 0.0
             self.until = now + MOTION_STILL_S
+        if self.active(now) and self.anchor is not None:
+            a = self.anchor
+            self.far_m = max(self.far_m, math.hypot(here[0] - a[0], here[1] - a[1]))
+            self.far_deg = max(self.far_deg, abs((math.degrees(here[2] - a[2]) + 180.0) % 360.0 - 180.0))
+
+    def travelled(self, now: float, min_m: float, min_deg: float) -> bool:
+        """This run of motion has really gone somewhere: >= `min_m` from where it began, or turned >= `min_deg` net
+        (a turn on the spot). Two poses 3 cm / 3 deg apart (the board's jitter at rest, a nudge) start a run; they
+        do not travel."""
+        return self.active(now) and (self.far_m >= min_m or self.far_deg >= min_deg)
 
     def active(self, now: float) -> bool:
         return now < self.until
@@ -195,6 +217,18 @@ def base_moving() -> bool:
     (then that source answers). For head_follow's walk scan and the arm lock
     (robot_face_link.server_walking), 4 Nov."""
     return _motion.active(time.monotonic())
+
+
+#: How far a run of motion must go before it counts as a WALK for her voice (robot_face_link.walk_quiet): the board's
+#: pose jitter at rest starts runs of 3 cm / 3 deg (25-26 Nov: 21 replies dropped `why=walking` 1-17 min after any
+#: walk, one 7 h after -- review 27 Nov evening). The head and arm locks keep `base_moving` (a nudge is enough there).
+TRAVEL_M = 0.30
+TRAVEL_DEG = 30.0
+
+
+def base_travelling() -> bool:
+    """The base on a walk of its own that has gone somewhere (`Motion.travelled`), not a jitter or a nudge."""
+    return _motion.travelled(time.monotonic(), TRAVEL_M, TRAVEL_DEG)
 
 
 async def _poll_motion(now: float) -> None:

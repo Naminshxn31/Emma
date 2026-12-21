@@ -84,14 +84,30 @@ def owns(action: str | None, started_at: float | None) -> bool:
         return False
 
 
+#: FACE_GREETING_WAVE (owner 14 Dec: "อยากให้มันทักก่อน แล้วยกมือทักทาย"): the camera's greeting is said first and her
+#: hand rises once her voice of it has started -- the vendor's "ยกแขนทักทาย" (group 3), our id `greet_arm`.
+WAVE_ACTION = "greet_arm"
+#: No voice of the greeting this long after its text was accepted = no wave (a gesture never goes without her
+#: voice: robot_arm.greet's rule, events.announce). Her first chunk comes 1-2 s after the text on the robot.
+WAVE_VOICE_WAIT_S = 8.0
+#: How long the wave holds the arm when the robot gives no `est_ms`: no speech beat is asked before it ends.
+WAVE_HOLD_S = 4.0
+#: The robot refused greet_arm for a reason that says it has no such gesture right now, not that the arm is busy:
+#: the handshake the greeting rode before goes instead (robot_arm.greet's own gates decide it).
+WAVE_FALLBACK = ("server_disabled", "no_caps", "not_playable", "disabled", "needs_mapping", "bad_request")
+
+
 class _State:
-    __slots__ = ("task", "side", "last", "silent_reason")
+    __slots__ = ("task", "side", "last", "silent_reason", "wave_queued", "wave_voice")
 
     def __init__(self) -> None:
         self.task: asyncio.Task | None = None
         self.side = 0
         self.last = float("-inf")
         self.silent_reason: str | None = None
+        #: FACE_GREETING_WAVE: when a camera greeting's text was accepted (monotonic), and when its voice began.
+        self.wave_queued: float | None = None
+        self.wave_voice: float | None = None
 
 
 def _state(session) -> _State:
@@ -158,6 +174,26 @@ def _why_not(session, action: str) -> str | None:
     except Exception:  # noqa: BLE001
         pass
     try:
+        from app import event_host
+
+        if event_host.meet_holds_arm():
+            # card 3's invitation (its line WITH its left arm) or the globe's reveal (right hand + line): rehearsal
+            # 28 Nov 01:27:12 a beat 0.8 s into the invitation's line took the arm, the invitation's own arm was
+            # refused busy until the line ended and went up again in silence (owner: "พูดไปประโยคหนึ่ง อีกประโยคเงียบ")
+            return "meet"
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from app import ceremony_hand_lines
+
+        if ceremony_hand_lines.holds_arm():
+            # a staff box of the debut by hand (its wave, its handshake after her first word): rehearsal 1 Dec 07:32,
+            # the box's own line started a beat and all three boxes' handshakes were refused (owner: "ตอนกดการ์ดทักแขก
+            # ไม่ยกมือขึ้นมาจับ")
+            return "hand_line"
+    except Exception:  # noqa: BLE001
+        pass
+    try:
         from app import event_box
 
         if event_box.holds(session):
@@ -176,17 +212,58 @@ def _why_not(session, action: str) -> str | None:
     return None
 
 
+def queue_greeting_wave(session) -> bool:
+    """events.announce accepted a camera greeting's text (FACE_GREETING_WAVE): her hand goes up once her voice of it
+    has started (`on_audio` -> `_run` -> `_wave`). False = not here (not the robot face): the caller sends the
+    handshake as before. Never raises."""
+    try:
+        from app import robot_face_link
+
+        if (not settings.face_greeting_wave or not settings.robot_greeting_gesture_enabled
+                or not robot_face_link.is_robot_face(session)):
+            # (ROBOT_GREETING_GESTURE_ENABLED off: no gesture rides a greeting -- robot_arm.greet says the same)
+            return False
+        st = _state(session)
+        st.wave_queued, st.wave_voice = time.monotonic(), None
+        return True
+    except Exception:  # noqa: BLE001 -- the handshake path, as before
+        logger.debug("greeting wave not queued", exc_info=True)
+        return False
+
+
+def _drop_wave(st: _State, why: str) -> None:
+    if st.wave_queued is not None:
+        st.wave_queued = st.wave_voice = None
+        _record(action=WAVE_ACTION, sent=False, reason=why, wave=True)
+
+
 def on_audio(session) -> None:
     """A chunk of her reply went to the page. Cheap: starts the pacing task
-    for this reply if none runs."""
-    if not settings.speech_gestures:
-        return
+    for this reply if none runs -- or, the first chunk of a camera greeting
+    with a wave queued, a fresh one that starts with the wave."""
     try:
+        st = getattr(session, "_speech_gestures", None)
+        waving = st is not None and st.wave_queued is not None
+        if not settings.speech_gestures and not waving:
+            return
         from app import robot_face_link
 
         if not robot_face_link.is_robot_face(session):
             return
         st = _state(session)
+        if st.wave_queued is not None and st.wave_voice is None:
+            now = time.monotonic()
+            if now - st.wave_queued > WAVE_VOICE_WAIT_S:
+                _drop_wave(st, "no_voice")
+            else:
+                # the greeting's first chunk: its wave is timed from here, whatever task ran for an older reply
+                st.wave_voice = now
+                if st.task is not None and not st.task.done():
+                    st.task.cancel()
+                st.task = asyncio.get_running_loop().create_task(_run(session, st))
+                return
+        if not settings.speech_gestures:
+            return
         if st.task is not None and not st.task.done():
             return
         st.task = asyncio.get_running_loop().create_task(_run(session, st))
@@ -195,10 +272,12 @@ def on_audio(session) -> None:
 
 
 def on_interrupted(session) -> None:
-    """Barge-in: no further gestures for that reply."""
+    """Barge-in: no further gestures for that reply -- and no wave for a greeting cut before its hand went up."""
     st = getattr(session, "_speech_gestures", None)
-    if st is not None and st.task is not None and not st.task.done():
-        st.task.cancel()
+    if st is not None:
+        _drop_wave(st, "interrupted")
+        if st.task is not None and not st.task.done():
+            st.task.cancel()
 
 
 on_closed = on_interrupted
@@ -212,10 +291,49 @@ def _beats(session) -> bool:
     return caps.get("speech") is True
 
 
+async def _wave(session, st: _State) -> None:
+    """The camera greeting's hand (FACE_GREETING_WAVE), once, SPEECH_GESTURE_FIRST_S into its voice: `greet_arm`
+    through the same face link and gates as a speech beat (`_why_not`: the server keys, the /arm latch, the event's
+    arm owners, the box, the robot's own caps), else the handshake (`WAVE_FALLBACK`). Never raises."""
+    from app import robot_arm, robot_face_link
+
+    st.wave_queued = st.wave_voice = None
+    why = _why_not(session, WAVE_ACTION)
+    accepted, reason, est_ms = False, why, None
+    try:
+        if why is None:
+            ack = await robot_face_link.request(session, "body", {"action": WAVE_ACTION},
+                                                settings.robot_body_ack_timeout_s)
+            accepted = ack.get("accepted") is True
+            reason = None if accepted else ack.get("reason")
+            est_ms = ack.get("est_ms")
+        if accepted:
+            LAST.update(action=WAVE_ACTION, at=time.time())
+            robot_arm.LAST_GREET[0] = time.monotonic()      # app/greet_back.py: one hand per greeting
+            hold = (float(est_ms) / 1000.0 if isinstance(est_ms, (int, float)) and est_ms > 0 else WAVE_HOLD_S)
+            # no speech beat until the wave is down (it would be refused busy, then retried onto the wave's rest)
+            st.last = time.monotonic() + hold
+            _record(action=WAVE_ACTION, sent=True, accepted=True, reason=None, wave=True)
+            return
+        fallback = False
+        if reason in WAVE_FALLBACK:
+            fallback = await robot_arm.greet(session=session)
+            if fallback:
+                st.last = time.monotonic() + WAVE_HOLD_S      # (the handshake holds the arm too: no beat over it)
+        _record(action=WAVE_ACTION, sent=why is None, accepted=False, reason=reason, wave=True,
+                fallback="handshake" if fallback else None)
+    except Exception:  # noqa: BLE001 -- a hand is never worth the call
+        logger.exception("greeting wave failed")
+
+
 async def _run(session, st: _State) -> None:
     from app import robot_face_link
 
     await asyncio.sleep(max(0.0, settings.speech_gesture_first_s))
+    if st.wave_voice is not None:
+        await _wave(session, st)
+        if not settings.speech_gestures:
+            return
     while True:
         beats = _beats(session)
         gap = settings.speech_gesture_beat_gap_s if beats else settings.speech_gesture_gap_s

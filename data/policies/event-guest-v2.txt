@@ -1,0 +1,87 @@
+ให้ Emma จำคุณได้
+
+เมื่อลงทะเบียนที่นี่ Emma หุ่นต้อนรับของโครงการ Embassy World จะจำใบหน้าของคุณได้ เมื่อเห็นคุณในงานนี้ หรือในวันที่คุณกลับมาเยี่ยมชมโครงการ เธอจะทักทายคุณด้วยชื่อ และในงานนี้เธออาจเดินเข้ามาทักและยื่นมือจับมือกับคุณ
+
+สิ่งที่เราเก็บ
+• ข้อมูลใบหน้าของคุณ ในรูปตัวเลขที่ระบบคำนวณจากภาพ (ข้อมูลชีวภาพ ซึ่งเป็นข้อมูลส่วนบุคคลที่มีความอ่อนไหว)
+• ชื่อที่ Emma จะใช้เรียกคุณ
+• ภาพถ่ายใบหน้าใช้เพื่อคำนวณเท่านั้น และถูกลบทันทีเมื่อส่งข้อมูลถึงหุ่น
+
+ใช้ทำอะไร
+• ให้ Emma จำและทักทายคุณ ในงานนี้และที่สำนักงานขายของโครงการ Embassy World เท่านั้น
+• ไม่ใช้เพื่อการตลาด ไม่ขาย และไม่ส่งต่อให้ผู้อื่น นอกจากที่เขียนไว้ในหัวข้อ "สิ่งที่ออกไปนอกเครื่องของเรา"
+• ข้อมูลใบหน้าคำนวณที่ตู้นี้ และอยู่ในเครื่องของเราเท่านั้น (ตู้นี้และตัวหุ่น) ไม่ถูกส่งออกไปที่ใด ภาพที่ถ่ายด้วยโทรศัพท์ของเจ้าหน้าที่ (ถ้าใช้) ส่งตรงถึงตู้นี้ผ่าน Wi-Fi ของเราเอง และไม่ถูกเก็บไว้ในโทรศัพท์
+
+สิ่งที่ออกไปนอกเครื่องของเรา
+• Emma พูดคุยกับทุกคนผ่านบริการ AI ของ Google (Gemini) เมื่อเธอทักทายคุณ ชื่อของคุณจะถูกส่งไปยัง Google พร้อมกับบทสนทนาเพื่อให้เธอตอบได้ และ Google อาจนำข้อมูลนั้นไปใช้ปรับปรุงบริการของ Google ตามเงื่อนไขของ Google
+• บทสนทนา (คำที่ระบบได้ยินและคำตอบของ Emma) ถูกบันทึกในเครื่องของเรา 30 วันเพื่อตรวจการทำงาน แล้วลบอัตโนมัติ
+
+สแกนด้วยโทรศัพท์ของเจ้าหน้าที่
+• หลังคุณกดยินยอมที่ตู้นี้ เจ้าหน้าที่อาจถ่ายภาพใบหน้าของคุณด้วยโทรศัพท์ของเจ้าหน้าที่แทนกล้องของตู้ เพื่อแนะนำคุณระหว่างสแกนได้
+• ภาพจากโทรศัพท์ส่งตรงถึงตู้นี้ผ่าน Wi-Fi ของเราเอง และใช้แบบเดียวกับภาพจากกล้องของตู้ที่เขียนไว้ข้างต้น
+• โทรศัพท์ไม่เก็บภาพไว้ ไม่เห็นชื่อของคุณ และถ่ายได้เฉพาะหลังจากที่คุณกดยินยอมที่ตู้นี้แล้วเท่านั้น
+• ถ้าต้องการใช้กล้องของตู้แทน แตะ "ใช้กล้องของตู้" บนจอ หรือบอกเจ้าหน้าที่
+
+รูปที่ระลึก (ถ้าคุณเลือกถ่าย)
+• หลังลงทะเบียนเสร็จ คุณเลือกถ่ายรูปที่ระลึกพร้อมกรอบรูปได้ จะถ่ายหรือไม่ก็ได้ ไม่ถ่ายรูป Emma ก็ยังจำและทักทายคุณได้ตามปกติ
+• สิ่งที่เราเก็บ: รูปที่ระลึกพร้อมกรอบที่คุณเลือกถ่ายเอง ชื่อที่คุณลงทะเบียนไว้ และวันเวลาที่ถ่าย รูปนี้แยกจากภาพที่ใช้สแกนข้างต้น (ซึ่งยังถูกลบทันทีเมื่อส่งข้อมูลถึงหุ่น) และไม่ใช้ในการจดจำใบหน้า
+• ใช้ทำอะไร: เป็นของที่ระลึกให้คุณ พิมพ์ให้คุณที่งานนี้ (เมื่อมีเครื่องพิมพ์) และแสดงบนจอภายในงานซึ่งผู้ร่วมงานคนอื่นมองเห็นได้ เฉพาะเมื่อคุณตอบ "ได้" ในคำถามแยกต่างหากเรื่องการแสดงบนจอ ถ้าตอบ "ไม่" หรือไม่ได้ตอบ รูปจะไม่ขึ้นจอ
+• รูปอยู่ในเครื่องของเราเท่านั้น ไม่โพสต์ลงอินเทอร์เน็ต ไม่ใช้ในการโฆษณา และไม่ส่งต่อให้ผู้อื่น
+• เก็บถึงวันที่ {until_th} เช่นเดียวกับข้อมูลใบหน้า แล้วลบอัตโนมัติ
+• เมื่อถอนความยินยอมที่ตู้นี้หรือกับเจ้าหน้าที่ โดยแจ้งชื่อที่ลงทะเบียนไว้ รูปที่ระลึกของคุณจะถูกลบไปพร้อมกับข้อมูลใบหน้า หรือจะขอลบเฉพาะรูปที่ระลึกก็ได้ ส่วนรูปที่พิมพ์ให้คุณไปแล้วเป็นของคุณ
+
+เก็บนานแค่ไหน
+• ถึงวันที่ {until_th} แล้วลบอัตโนมัติ ทั้งที่ตู้นี้และที่ตัวหุ่น
+
+สิทธิของคุณ
+• การลงทะเบียนเป็นความสมัครใจ ไม่ลงทะเบียนก็ร่วมงานและเยี่ยมชมโครงการได้ตามปกติ
+• ขอถอนความยินยอมและให้ลบข้อมูลได้ทุกเมื่อ ที่ตู้นี้หรือกับเจ้าหน้าที่ของโครงการ โดยแจ้งชื่อที่คุณลงทะเบียนไว้
+• ผู้ควบคุมข้อมูล: {controller}
+• ติดต่อ: {contact}
+
+กด "ยินยอม" เมื่อคุณเป็นผู้ลงทะเบียนเอง อายุ 20 ปีขึ้นไป และตกลงตามข้อความนี้
+
+———— English ————
+
+Let Emma remember you
+
+When you register here, Emma, the welcome robot of Embassy World, will recognise your face. When she sees you at this event, or on a day you come back to visit the project, she will greet you by name, and at this event she may walk up to you and offer a handshake.
+
+What we keep
+• Your face, as numbers the system calculates from the pictures (biometric data, a sensitive kind of personal data)
+• The name Emma will call you by
+• The pictures are used only for that calculation and are deleted as soon as the data reaches the robot
+
+What it is used for
+• Only for Emma to recognise and greet you, at this event and at the Embassy World sales office
+• Not for marketing, not sold, and not passed on to anyone except as written under "What leaves our machines"
+• Your face data is calculated on this booth and stays on our own machines (this booth and the robot); it is not sent anywhere. Pictures taken with a staff member's phone (if used) go straight to this booth over our own Wi-Fi and are not kept on the phone
+
+What leaves our machines
+• Emma talks with everyone through Google's AI service (Gemini). When she greets you, your name goes to Google together with the conversation so that she can answer, and Google may use it to improve its services under Google's terms
+• Conversations (what the system heard and what Emma said) are kept on our machine for 30 days to check how she works, then deleted automatically
+
+Scanning with a staff member's phone
+• After you agree at this booth, a staff member may take the pictures of your face with their phone instead of the booth's camera, so that they can guide you through the scan
+• The pictures go straight from the phone to this booth over our own Wi-Fi, and are used in the same way as pictures from the booth's camera, as written above
+• The phone keeps no pictures, never sees your name, and can take pictures only after you have agreed at this booth
+• If you would rather use the booth's camera, tap "Use the booth camera" on the screen or tell the staff member
+
+Souvenir photo (if you choose to take one)
+• After you register you can take a souvenir photo in a frame you pick. It is your choice: without it, Emma still recognises and greets you as usual
+• What we keep: the framed photo you chose to take, the name you registered and when it was taken. It is separate from the scan pictures above (those are still deleted as soon as the data reaches the robot) and it is not used to recognise your face
+• What it is for: a keepsake for you, printed for you at this event (where a printer is set up), and shown on a screen at the event, where other guests can see it, only if you say yes to a separate question about the screen. If you say no, or do not answer, it is not shown
+• The photo stays on our own machines. It is not posted online, not used in advertising, and not passed on to anyone
+• Kept until {until_en}, the same date as your face data, then deleted automatically
+• Withdrawing at this booth or with our staff, by the name you registered, deletes your souvenir photos together with your face data. You can also ask for only the photo to be deleted. A copy already printed for you is yours to keep
+
+How long
+• Until {until_en}, then deleted automatically, on this booth and on the robot
+
+Your rights
+• Registering is your choice. Without it you can join the event and visit the project as usual
+• You can withdraw and have your data deleted at any time, at this booth or with our staff, by telling them the name you registered
+• Data controller: {controller}
+• Contact: {contact}
+
+Press "ยินยอม · I agree" if you are registering yourself, are 20 or older, and agree to the above.

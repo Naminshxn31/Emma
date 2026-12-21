@@ -1,0 +1,225 @@
+[
+ {
+  "id": "n_dev_sky_hyde_park_1",
+  "source": "marketing_1125/timeline/skyline/hyde_park_1.png",
+  "source_sha256": "1ff7fb0fe2358d801487cca72df36e73ecdc68b915355f4762e2f16b36b0f565",
+  "crop": [
+   0,
+   0,
+   404,
+   242
+  ],
+  "max_w": 404,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Hyde Park I (2006 – 2008) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: people on the pavement under the building (rows 245-279): cut below row 242."
+ },
+ {
+  "id": "n_dev_sky_hyde_park_2",
+  "source": "marketing_1125/timeline/skyline/hyde_park_2.png",
+  "source_sha256": "383496384780e90b3dc941307ade5068a1aff969b06d3855cd4dbbb270b5f1bb",
+  "crop": [
+   0,
+   0,
+   500,
+   276
+  ],
+  "max_w": 500,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Hyde Park II (2006 – 2008) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: people walking on the lawn and the path (rows 280-344): cut below row 276."
+ },
+ {
+  "id": "n_dev_sky_sunset_boulevard_1",
+  "source": "marketing_1125/timeline/skyline/sunset_boulevard.png",
+  "source_sha256": "3d747449caf2b764e2dac029e7cd9819bc8b2caa9db1193f28b596461aed3fa9",
+  "crop": [
+   0,
+   0,
+   330,
+   268
+  ],
+  "max_w": 330,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Sunset Boulevard I (2006 – 2008) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: the left tower of the svg's one Sunset Boulevard picture; a person in the lobby and people on the pavement (rows 271-338): cut below row 268."
+ },
+ {
+  "id": "n_dev_sky_pattaya_heights",
+  "source": "marketing_1125/timeline/skyline/pattaya_heights.png",
+  "source_sha256": "27b252c7726a95920edd34c15489f68f242569c69f6328dd4b47cb590bda4986",
+  "max_w": 462,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Pattaya Heights (2007 – 2008) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: an aerial photo: no person seen at full size."
+ },
+ {
+  "id": "n_dev_sky_park_lane_jomtien",
+  "source": "marketing_1125/timeline/skyline/park_lane_jomtien.png",
+  "source_sha256": "4dacd2768f220888841c8641496661e12b1437fa3f66d3bbfd92eb5f52ef7477",
+  "crop": [
+   0,
+   0,
+   560,
+   238
+  ],
+  "max_w": 560,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Park Lane Jomtien (2009 – 2010) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: swimmers in the pool and guests on the lawn (rows 245-343): cut below row 238 -- the buildings round the courtyard stay."
+ },
+ {
+  "id": "n_dev_sky_sunset_boulevard_2",
+  "source": "marketing_1125/timeline/skyline/sunset_boulevard.png",
+  "source_sha256": "3d747449caf2b764e2dac029e7cd9819bc8b2caa9db1193f28b596461aed3fa9",
+  "crop": [
+   330,
+   0,
+   607,
+   268
+  ],
+  "max_w": 277,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Sunset Boulevard II (2010 – 2013) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: the right tower of the svg's one Sunset Boulevard picture; people on the pavement (rows 280-338): cut below row 268."
+ },
+ {
+  "id": "n_dev_sky_view",
+  "source": "marketing_1125/timeline/skyline/view.png",
+  "source_sha256": "844eefdb3b16687b78afcfa380cec37136872b4368d01ec2c52f668d057c7c06",
+  "crop": [
+   0,
+   0,
+   540,
+   700
+  ],
+  "max_w": 540,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "View (2010 – 2014) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: an aerial photo; one person in the drive at the foot (rows 703-721): cut below row 700."
+ },
+ {
+  "id": "n_dev_sky_paradise_park",
+  "source": "marketing_1125/timeline/skyline/paradise_park.png",
+  "source_sha256": "af39a95919aa960dd4f64558d4829c25900cb6c2d3d7326006dfce35cab3a299",
+  "post": [
+   "inpaint:352,188,359,196",
+   "inpaint:356,226,366,235",
+   "inpaint:371,231,380,240",
+   "inpaint:481,260,493,281"
+  ],
+  "max_w": 819,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Paradise Park (2010 – 2013) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: an aerial photo; two swimmers, one figure at the pool's edge and one man in the garden (a few px each): inpainted from the pixels beside them."
+ },
+ {
+  "id": "n_dev_sky_art_on_the_hill",
+  "source": "marketing_1125/timeline/skyline/art_on_the_hill.png",
+  "source_sha256": "4fabf5aba226195042472bbfd47f221a3b0f78ef2ae3cf7c6a14b9b1b7fdbfbd",
+  "crop": [
+   0,
+   0,
+   532,
+   396
+  ],
+  "max_w": 532,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Art on the Hill (2011 – 2014) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: a small figure by the steps (rows 400-410): cut below row 396; the building's own 'art on the hill' sign is the project's name."
+ },
+ {
+  "id": "n_dev_sky_the_vision",
+  "source": "marketing_1125/timeline/skyline/the_vision.png",
+  "source_sha256": "4be767af0bfdcf52282be3196c93731906a76ea058ce9f028f0cd09adf5eb56b",
+  "max_w": 527,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "The Vision (2012 – 2015) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: the tower and its hill: no person seen at full size."
+ },
+ {
+  "id": "n_dev_sky_amazon_residence",
+  "source": "marketing_1125/timeline/skyline/amazon_residence.png",
+  "source_sha256": "fd592d8d344884aa93a1f1e28aeda29ef41361de23d0bcac7a277b1d1cb5dc0a",
+  "post": [
+   "inpaint:31,275,46,291",
+   "inpaint:44,255,57,274",
+   "inpaint:231,248,247,274",
+   "inpaint:401,238,429,280"
+  ],
+  "max_w": 437,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Amazon Residence (2013 – 2017) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: a render with a swimmer, a figure on the left rock, one behind the rocks and two by the right building: each inpainted from the pixels beside it."
+ },
+ {
+  "id": "n_dev_sky_city_center",
+  "source": "marketing_1125/timeline/skyline/city_center.png",
+  "source_sha256": "3572b1bc04958d11d3249652c43373ee518e19a01733187d78bdfb7d5635399f",
+  "max_w": 759,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "City Center Residence (2013 – 2017) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: a render of the two towers and the gate: no person seen at full size (the gate's own 'CITY CENTER' sign is the project's name)."
+ },
+ {
+  "id": "n_dev_sky_the_orient",
+  "source": "marketing_1125/timeline/skyline/the_orient.png",
+  "source_sha256": "a15cd972e48a81ba56f04d1c74b81e0902f807b3503346b2d7e256da3fa4abd4",
+  "crop": [
+   0,
+   0,
+   528,
+   335
+  ],
+  "post": [
+   "inpaint:335,225,361,268"
+  ],
+  "max_w": 528,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "The Orient Resort & Spa (2015 – 2018) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: a woman and a child on the pool deck: inpainted; a website watermark in the bottom-left corner (rows 340-355): cut below row 335."
+ },
+ {
+  "id": "n_dev_sky_the_empire_tower",
+  "source": "marketing_1125/timeline/skyline/the_empire_tower.png",
+  "source_sha256": "87acb42043d4df274f4440179a9c8dfa79bfd32fc7f65b84c66f2f0a9f506b1f",
+  "max_w": 732,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "The Empire Tower (2019 – 2023) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: a render of the tower: no person seen at full size."
+ },
+ {
+  "id": "n_dev_sky_embassy",
+  "source": "marketing_1125/timeline/skyline/embassy.png",
+  "source_sha256": "c059a5f986e67dbc45eb61873a07b8a5677601cc909346da4ee580f34f33e83c",
+  "max_w": 473,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Embassy (now building) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: a render of the entrance: no person seen at full size; no dates on screen (its 2027 is a completion date the sales system does not share)."
+ },
+ {
+  "id": "n_dev_sky_embassy_life",
+  "source": "marketing_1125/timeline/skyline/embassy_life.png",
+  "source_sha256": "6d7fb5fccd0900cccb45c68c6dd5d2f249af755300d00c14cc1481422efe660d",
+  "max_w": 973,
+  "format": "webp",
+  "quality": 86,
+  "max_kb": 260,
+  "why": "Embassy Life (now building) on Empire Group's skyline, for the hall screen's developer_projects film (marketing review 25 Nov p2: \"Sales kit.svg ... ค่อยไล่ทีละโครงการเป็นโมชั่นแบบเฟด ไปจนครบทุกโครงการ\"). Source = the building as marketing's Sales Kit svg draws it (sha256 3908354b8a423eb106ee1adb480e3d4a374b07be1af93ecdd0225dfe0ae0da61), cut out with its own mask by scripts/cut_saleskit_skyline.py: transparent around the building, its native pixels. People: a model render: no person seen at full size; no dates on screen (the kit's 2027 is not the sales system's completion date)."
+ }
+]

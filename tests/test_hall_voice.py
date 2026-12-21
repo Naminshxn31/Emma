@@ -65,8 +65,11 @@ def test_the_line_goes_whole_at_its_first_chunk_and_the_robots_chunks_are_not_se
     _robot_pushes(pcm)
     items = _drain(q)
     head = json.loads(items[0])
+    # (+ the server's clock and where the robot is: a silent hall keeps the robot's time, test_hall_voice_catchup.py)
+    stamps = {k: head.pop(k) for k in ("mono_ms", "pos_ms")}
     assert head == {"type": "mirror_voice", "id": "s02_l03", "tok": face_mirror._state["ahead"]["tok"],
                     "from": 0, "bytes": len(pcm)}
+    assert isinstance(stamps["mono_ms"], int) and stamps["pos_ms"] == 0
     assert b"".join(items[1:]) == pcm            # all of it, once, in order
     assert all(len(x) <= int(RATE * face_mirror.AHEAD_PIECE_S) * 2 for x in items[1:])
 
@@ -184,7 +187,8 @@ def test_the_resume_question_is_validated():
 
 def test_a_plain_join_is_the_snapshot_it_always_was():
     face_mirror.reset()
-    assert json.loads(face_mirror.snapshot()[0]) == {"type": "mirror_hello", "in_call": False}
+    hello = json.loads(face_mirror.snapshot()[0])
+    assert isinstance(hello.pop("mono_ms"), int) and hello == {"type": "mirror_hello", "in_call": False}
     _started()
     kinds = [json.loads(x)["type"] for x in face_mirror.snapshot()]
     assert kinds == ["mirror_hello", "mirror_start", "ready"]
@@ -341,20 +345,29 @@ def test_off_nothing_about_the_voice_is_said_to_any_page(monkeypatch):
     assert face_mirror.voice_on_robot() is False
 
 
-def test_on_only_the_ceremonys_ready_carries_it_and_a_joining_screen_gets_it(monkeypatch):
+def test_on_the_ceremonys_and_the_event_apps_ready_carry_it_and_a_joining_screen_gets_it(monkeypatch):
+    # (owner 29 Nov, the Event app up and the big screen open: "ทำไมเสียง emma ออกลำโพงจอใหญ่ได้ ให้เสียงออกจากตัวหุ่น")
     from app.config import settings
     monkeypatch.setattr(settings, "ceremony_voice_on_robot", True)
-    assert _ready("ceremony")["voice_on_robot"] is True
-    assert "voice_on_robot" not in _ready("event") and "voice_on_robot" not in _ready("condo")
+    assert _ready("ceremony")["voice_on_robot"] is True and _ready("event")["voice_on_robot"] is True
+    assert "voice_on_robot" not in _ready("condo") and "voice_on_robot" not in _ready("emma")
     _started()
     ready = [json.loads(t) for t in face_mirror.snapshot() if json.loads(t)["type"] == "ready"][0]
     assert ready["voice_on_robot"] is True
     face_mirror.publish_json({"type": "ready", "output_rate": RATE, "profile": "event"})
-    assert face_mirror.voice_on_robot() is False
+    assert face_mirror.voice_on_robot() is True
+    face_mirror.publish_json({"type": "ready", "output_rate": RATE, "profile": "condo"})
+    assert face_mirror.voice_on_robot() is False                # (the sales app's hall voice is as it was)
+
+
+def test_the_page_silences_her_voice_for_the_ceremony_and_the_event_app_only():
+    html = PAGE.read_text(encoding="utf-8")
+    assert ("if (t === 'ready') mirrorHerVoice((said.profile === 'ceremony' || said.profile === 'event') "
+            "&& said.voice_on_robot === true);") in html
 
 
 @pytest.mark.parametrize("flag,profile,expect", [(False, "ceremony", 0.8), (True, "ceremony", 0.0),
-                                                 (True, "event", 0.8), (True, "condo", 0.8)])
+                                                 (False, "event", 0.8), (True, "event", 0.0), (True, "condo", 0.8)])
 def test_the_echo_tail_applies_only_where_the_screen_really_plays_her_voice(monkeypatch, flag, profile, expect):
     from app import room_screens
     from app.config import settings
@@ -391,7 +404,10 @@ def test_the_page_names_for_her_voice_stay_out_of_the_shared_handlers_and_the_ro
     html = PAGE.read_text(encoding="utf-8")
     on_message = html.split("function onMessage(", 1)[1].split(chr(10) + "    function ", 1)[0]
     assert "mirrorHerVoice" not in on_message
-    assert html.count("mirrorHerVoice(") == 2                                  # its definition, its one caller
+    # its definition and its two callers: the call's `ready` and the staff switch mid-call (owner 30 Nov, `mirror_hall_voice`,
+    # tests/test_hall_voice_switch.py) -- both in the mirror's own socket handler
+    assert html.count("mirrorHerVoice(") == 3
+    assert "said.voice_on_robot === true);" in html and "mirrorHerVoice(said.silent === true)" in html
     assert "if (mirror && mirrorHerVoiceSilent) playbackBaseGain = 0.0001;" in html     # never 0: the clock would stop
     # a resume asks for the play it holds (review 24 Nov)
     assert "'&tok=' + mirrorBlink.tok" in html and "v.tok === k.tok" in html

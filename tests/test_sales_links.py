@@ -139,6 +139,20 @@ def test_no_promotions_is_said_not_invented(live):
     assert "ยังไม่มีโปรโมชั่น" in out["instruction"]
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_no_promotion_names_the_sales_team_not_the_system(live, monkeypatch, enabled):
+    """Robot 7 Dec: "Can you give me a discount?" -> "There are currently no promotions or discounts
+    available in the system." -- the instruction's own "ในระบบผังขาย ... ยังไม่ลงระบบ" was her
+    "in the system" (a no-information sentence), and the sales team it asked for never came up."""
+    monkeypatch.setattr(settings, "units_promotions", enabled)
+    live.answers["pricing_unit_promotions"] = []
+    text = units.list_promotions()["instruction"]
+    assert "ทีมขาย" in text and "ลงระบบ" not in text and "ในระบบ" not in text, text
+    # ...and the declaration she reads every turn said it too: "ยังไม่มีโปรโมชั่นในระบบ" (review 7 Dec)
+    from app.tools import registry
+    assert "ในระบบ" not in registry.get("list_promotions").description
+
+
 def test_promotions_by_building_filter_the_joined_unit(live):
     units.list_promotions(building="b")
     assert live[-1][1]["units.unit_no"] == "like.B-*"
@@ -341,3 +355,25 @@ def test_all_four_tools_are_in_the_units_group():
         spec = registry.get(name)
         assert spec is not None, name
         assert "units" in spec.tags
+
+
+def test_the_quotation_without_a_stage_hands_off_in_the_guests_terms(live, monkeypatch):
+    """Robot 28 Nov (Emma Event): she read the instruction out -- "ขอให้ฝ่ายขายเปิด
+    ใบเสนอราคาให้จากระบบผังขายโดยตรงได้เลยค่ะ" -- the sales team's system by name."""
+    monkeypatch.setattr(settings, "web_stage", False)
+    text = units.show_quotation("a203", ownership="thai")["instruction"]
+    assert "ระบบผังขาย" not in text and "จากระบบ" not in text
+    assert "ทีมขายที่โต๊ะ" in text and "A-203" in text and "ห้ามบอกว่าเปิดแล้ว" in text
+    assert "ของห้อง" not in units.show_quotation("cheapest", ownership="thai")["instruction"]
+
+
+def test_no_map_answer_has_no_sentence_about_a_missing_link():
+    """Replay of the 4-7 Dec robot log (7 Dec): "โชว์ แผนที่" -> "ตอนนี้ยังไม่มีลิงก์แผนที่ที่ฝ่ายขายยืนยันนะคะ" -- the
+    declaration's own "ถ้ายังไม่มีลิงก์แผนที่ที่ฝ่ายขายยืนยัน" read out. Neither it nor the no-link answers say so."""
+    from app.tools import registry
+
+    assert "ยังไม่มีลิงก์" not in registry.get("show_map").description
+    for text in (units.MAP_IN_WORDS, units.NO_WEB_MAP, units.NO_WEB_MAP_STORY):
+        assert "ยังไม่มีลิงก์" not in text and "ในระบบ" not in text, text
+    out = units.show_map()
+    assert "ยังไม่มีลิงก์" not in out.get("instruction", "")

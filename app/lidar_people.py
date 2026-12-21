@@ -568,7 +568,8 @@ async def poll_once(now: float | None = None) -> list[Person]:
                            range_m=(RANGE_M[0], FAR_RANGE_M) if far else RANGE_M)
     if tracker.resets != resets:
         follow.reset()                         # the frame they were tracked in is gone
-    if far:
+    if far or settings.face_step_back:
+        # (FACE_STEP_BACK asks only somebody who walked up and stood: the greeter reads `standing`)
         follow.update(found, now)
     if now - STATE["logged_at"] >= LOG_EVERY_S and found:
         STATE["logged_at"] = now

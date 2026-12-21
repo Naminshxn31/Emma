@@ -52,6 +52,16 @@ from app.tools.registry import tool
 )
 async def move_body(action: str) -> dict:
     if action == "stop":
+        # The Emma Ceremony app's call: her voice's stop is not honored (owner 25 Nov, "ไม่ฟัง
+        # ภาษาไทยกับคำว่าหยุด" -- Thai words in the room cut card 1 through stop_moving; this
+        # is the other stop she has). The deliberate, ceremony-only exception to "a stop is
+        # never refused": staff's red stop and the E-stop never come through here
+        # (app/robot_nav.py `voice_stop_refused`). Nothing below runs: not the walk's stop,
+        # not the arm's (the app latches arm and wheels for 60 s on every stop it takes).
+        from app import robot_nav
+
+        if robot_nav.ceremony_refuses_voice_stop():
+            return robot_nav.voice_stop_refused("move_body", action="stop")
         # "หยุด" during the event host's walk (app/event_walk.py) may come
         # out as the body's stop: that walk stops too, first.
         from app import event_walk

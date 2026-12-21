@@ -221,7 +221,10 @@ def test_switch_off_a_healthy_call_carries_nothing_new(monkeypatch, rows, no_pro
     ready = page.frames_of("ready")
     assert len(ready) == 1 and ready[0]["provider"] == "gemini" and "offline" not in ready[0]
     start = [r for r in rows if r["event"] == "session_start"]
-    assert start == [{"event": "session_start", "provider": "gemini", "voice": settings.gemini_voice}]
+    # (+ the call's profile since 27 Nov -- the event's, the ceremony's and the sales calls apart in the logs)
+    assert [{k: v for k, v in r.items() if k != "profile"} for r in start] == [
+        {"event": "session_start", "provider": "gemini", "voice": settings.gemini_voice}]
+    assert "profile" in start[0]
     voice_ready = [r for r in rows if r["event"] == "voice_ready"]
     assert len(voice_ready) == 1 and set(voice_ready[0]) == {"event", "connect_ms"}
     assert not [r for r in rows if r["event"].startswith("offline")]

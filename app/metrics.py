@@ -15,6 +15,9 @@ from app import turnlog
 
 active: ContextVar["SessionMetrics | None"] = ContextVar("voice_metrics", default=None)
 
+#: A reply starting later than this after the server's own text is not timed from it.
+ROBOT_TURN_MAX_S = 15.0
+
 
 def counts(value, keys):
     """Copy only finite nonnegative integer counters, never arbitrary payloads."""
@@ -34,6 +37,8 @@ class SessionMetrics:
         self.pending_hops = 0
         self.recent = OrderedDict()
         self.responses = OrderedDict()
+        #: When the server's own text last went up (`robot_turn`), for the reply it starts.
+        self.robot_at = None
 
     def record(self, event, **fields):
         turnlog.record(event, **self.labels, **fields)
@@ -41,20 +46,31 @@ class SessionMetrics:
     def speech_end(self, source):
         self.pending_end = (self.clock(), source)
         self.pending_hops = 0
+        self.robot_at = None                # the next reply answers the guest, not the server
 
     def robot_turn(self):
         """The server is starting a turn of its own (an announcement): its
         reply is not the answer to the guest's last words, so an end signal
-        still waiting for audio stops here instead of timing it."""
+        still waiting for audio stops here instead of timing it.
+
+        And it is timed from here instead (`robot_turn_to_audio_ms` on the reply's first audio):
+        a camera greeting's wait for the model was readable only off one-second `t` stamps
+        (owner 29 Nov, "ค.เร็วในการทักทาย?")."""
         self.pending_end = None
         self.pending_hops = 0
+        self.robot_at = self.clock()
 
     def ensure(self):
         if self.current is None:
             now = self.clock()
+            robot_at = self.robot_at
+            if robot_at is not None and now - robot_at > ROBOT_TURN_MAX_S:
+                robot_at = None             # a reply this late is not this text's
             self.current = {"id": uuid.uuid4().hex, "start": now,
                             "end_signal": self.pending_end, "audio": None,
-                            "hops": self.pending_hops if self.pending_end else 0}
+                            "hops": self.pending_hops if self.pending_end else 0,
+                            "robot_at": robot_at}
+            self.robot_at = None
             self.pending_end = None
             self.pending_hops = 0
             self.recent[self.current["id"]] = set()
@@ -71,6 +87,8 @@ class SessionMetrics:
         self.current["audio"] = now
         signal = self.current["end_signal"]
         extra = {"tool_hops": self.current["hops"]} if signal and self.current.get("hops") else {}
+        if self.current.get("robot_at") is not None:
+            extra["robot_turn_to_audio_ms"] = round((now - self.current["robot_at"]) * 1000, 3)
         self.record("metric_first_audio", turn_id=turn_id,
                     reply_start_to_audio_ms=round((now-self.current["start"])*1000, 3),
                     end_signal_to_audio_ms=round((now-signal[0])*1000, 3) if signal else None,

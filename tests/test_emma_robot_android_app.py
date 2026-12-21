@@ -1,4 +1,5 @@
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
@@ -89,6 +90,116 @@ def test_the_ceremony_manifest_sees_emma_event_and_starts_nothing_on_boot():
         assert word not in body, word
 
 
+# ---- start on boot: the sales and event apps, never the ceremony (owner 3 Dec 2026) -----------------
+# The robot stands in the floor-1 lobby every day with the sales app, which must open itself after
+# Android boots, as Emma Event has since 4 Nov. src/main is the base of all three builds, so the
+# receiver lives in the overlays build.gradle picks per build, and the ceremony's has none.
+
+ANDROID_NAME = "{http://schemas.android.com/apk/res/android}name"
+ANDROID_EXPORTED = "{http://schemas.android.com/apk/res/android}exported"
+BOOT_PERMISSION = "android.permission.RECEIVE_BOOT_COMPLETED"
+BOOT_RECEIVER = "com.emma.robot.control.BootReceiver"
+BOOT_ACTION = "android.intent.action.BOOT_COMPLETED"
+# (emmaEvent, emmaCeremony) as build.gradle reads -PemmaApp; "robot" = the plain build, the sales app
+BUILDS = {"robot": (False, False), "event": (True, False), "ceremony": (False, True)}
+
+
+def _manifest_overlays(build: str) -> list:
+    """build.gradle's manifest overlays as (condition, path): each block points debug and release at one file."""
+    blocks = re.findall(r"\n    if \(([^)]*)\) \{\n"
+                        r"        sourceSets\.debug\.manifest\.srcFile '([^']+)'\n"
+                        r"        sourceSets\.release\.manifest\.srcFile '([^']+)'\n    \}", build)
+    assert build.count("manifest.srcFile") == 2 * len(blocks), "a manifest overlay outside the one-file blocks"
+    for condition, debug, release in blocks:
+        assert debug == release, (condition, debug, release)
+    return [(condition, debug) for condition, debug, _ in blocks]
+
+
+def _holds(condition: str, event: bool, ceremony: bool) -> bool:
+    """One overlay condition: `emmaEvent`, `emmaCeremony`, their `!`, joined by `&&` -- nothing else."""
+    value = True
+    for term in condition.split("&&"):
+        term = term.strip()
+        negated = term.startswith("!")
+        name = term.lstrip("!").strip()
+        assert name in ("emmaEvent", "emmaCeremony"), condition
+        value = value and ((event if name == "emmaEvent" else ceremony) != negated)
+    return value
+
+
+def _manifest(path: Path) -> ET.Element:
+    """Parsed, so a double hyphen inside a comment (an unparseable manifest, 24 Nov) fails here too."""
+    return ET.fromstring(path.read_bytes())
+
+
+def _boot_parts(root: ET.Element) -> tuple:
+    permissions = {p.get(ANDROID_NAME) for p in root.iter("uses-permission")}
+    receivers = {r.get(ANDROID_NAME): {a.get(ANDROID_NAME) for a in r.iter("action")} for r in root.iter("receiver")}
+    return permissions, receivers
+
+
+def test_only_the_sales_and_event_builds_open_themselves_after_a_boot():
+    """Each build = src/main + exactly one overlay of build.gradle. The sales and event builds end up with the
+    BootReceiver on BOOT_COMPLETED and its permission; the ceremony build has neither. src/main never has them:
+    a receiver there would reach the ceremony build unless its overlay removed it (tools:node="remove", an
+    opt-out one missed line breaks) -- and this test models the merge as a union, so no removal markers at all."""
+    build = (APP / "app" / "build.gradle").read_text(encoding="utf-8")
+    overlays = _manifest_overlays(build)
+    src = APP / "app" / "src"
+    for path in src.glob("*/AndroidManifest.xml"):
+        for node in _manifest(path).iter():
+            assert "{http://schemas.android.com/tools}node" not in node.attrib, (path, node.tag)
+    main = _manifest(src / "main" / "AndroidManifest.xml")
+    assert _boot_parts(main) == ({"android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE",
+                                  "android.permission.RECORD_AUDIO", "android.permission.MODIFY_AUDIO_SETTINGS",
+                                  "android.permission.CAMERA"}, {})
+    boots = {}
+    for app, (event, ceremony) in BUILDS.items():
+        chosen = [path for condition, path in overlays if _holds(condition, event, ceremony)]
+        assert len(chosen) == 1, (app, chosen)
+        permissions, receivers = _boot_parts(_manifest(APP / "app" / chosen[0]))
+        boots[app] = (chosen[0], BOOT_PERMISSION in permissions, receivers.get(BOOT_RECEIVER) == {BOOT_ACTION})
+    assert boots == {"robot": ("src/sales/AndroidManifest.xml", True, True),
+                     "event": ("src/event/AndroidManifest.xml", True, True),
+                     "ceremony": ("src/ceremony/AndroidManifest.xml", False, False)}
+
+
+def test_the_sales_overlay_adds_the_boot_receiver_and_nothing_else():
+    """The sales room's app gains one permission and one receiver (the P4 must-not-change list of src/main
+    stays as it was), declared exactly as Emma Event's: not exported, BOOT_COMPLETED only."""
+    sales = _manifest(APP / "app" / "src" / "sales" / "AndroidManifest.xml")
+    event = _manifest(APP / "app" / "src" / "event" / "AndroidManifest.xml")
+    assert [child.tag for child in sales] == ["uses-permission", "application"]
+    assert _boot_parts(sales) == ({BOOT_PERMISSION}, {BOOT_RECEIVER: {BOOT_ACTION}})
+    application = sales.find("application")
+    assert [child.tag for child in application] == ["receiver"]
+    assert not application.attrib                      # nothing of src/main's <application> overridden
+
+    def receiver(root):
+        node = root.find("application/receiver")
+        return dict(node.attrib), [(n.tag, dict(n.attrib)) for n in node.iter() if n is not node]
+
+    assert receiver(sales) == receiver(event)
+    assert receiver(sales)[0][ANDROID_EXPORTED] == "false"
+
+
+def test_the_boot_receiver_starts_its_own_package_in_every_build():
+    """One class in all three builds (namespace com.emma.robot.control): the `am start` names the package it runs
+    in, so the sales build opens com.emma.robot.control and the event build com.emma.robot.event -- never a
+    package written into the code."""
+    text = (JAVA / "BootReceiver.java").read_text(encoding="utf-8")
+    code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+    assert ('final String command = "am start -n " + context.getPackageName() + "/" + '
+            'MainActivity.class.getName();') in code
+    assert "RootShell.run(command, RootShell.TIMEOUT_MS)" in code
+    for literal in re.findall(r'"((?:[^"\\]|\\.)*)"', code):
+        assert "com.emma" not in literal, literal
+    build = (APP / "app" / "build.gradle").read_text(encoding="utf-8")
+    assert "namespace 'com.emma.robot.control'" in build
+    manifest = (APP / "app" / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    assert 'android:name=".MainActivity"' in manifest   # the same class name whichever package it is in
+
+
 def test_the_ceremony_app_opens_the_face_as_the_ceremony():
     face = (JAVA / "EmmaFace.java").read_text(encoding="utf-8")
     assert 'static final String CEREMONY_PACKAGE = "com.emma.robot.ceremony";' in face
@@ -118,19 +229,29 @@ def test_each_app_stops_both_of_the_other_two():
         assert stops == set(PACKAGES.values()) - {PACKAGES[app]}, (app, stops)
 
 
-def test_only_the_ceremony_app_opens_emma_event_and_without_su():
+def test_each_robot_app_opens_only_the_other_one_and_without_su():
+    """The ceremony app opens Emma Event (its last step, 9 Nov); Emma Event opens Emma Ceremony (the cards page's button,
+    owner 26 Nov ~10:50 "ไม่มีบังคับเปิดแอพงานหรอ"). Each by its own literal; the sales build answers not_ceremony_app."""
     face = (JAVA / "EmmaFace.java").read_text(encoding="utf-8")
     answer = _method(face, "private String answer(String message)")
-    case = answer.index('case "emma-face:open:event":')
-    assert answer.startswith('return bridge.openApp("event");', answer.index("return", case))
-    assert answer.count("bridge.openApp(") == 1                 # the app's own literal, one case
+    for app in ("event", "ceremony"):
+        case = answer.index('case "emma-face:open:%s":' % app)
+        assert answer.startswith('return bridge.openApp("%s");' % app, answer.index("return", case))
+    assert answer.count("bridge.openApp(") == 2                 # each app's own literal, one case each
     main = (JAVA / "MainActivity.java").read_text(encoding="utf-8")
     open_app = _method(main, "@Override public String openApp(String app)")
-    lines = [ln.strip() for ln in open_app.strip().splitlines()]
-    # the ceremony app alone, Emma Event alone -- both before anything is looked up or started
-    assert lines[0] == 'if (!EmmaFace.isCeremonyApp(this)) return openRefusal("not_ceremony_app");'
-    assert lines[1] == 'if (!"event".equals(app)) return openRefusal("unknown_app");'
-    assert "getPackageManager().getLaunchIntentForPackage(EmmaFace.EVENT_PACKAGE)" in open_app
+    lines = [ln.strip() for ln in open_app.strip().splitlines() if not ln.strip().startswith("//")]
+    # which app this is, and the one other app it may open -- before anything is looked up or started
+    assert lines[:5] == [
+        "String target;",
+        'if (EmmaFace.isCeremonyApp(this)) target = "event".equals(app) ? EmmaFace.EVENT_PACKAGE : null;',
+        'else if (EmmaFace.isEventApp(this)) target = "ceremony".equals(app) ? EmmaFace.CEREMONY_PACKAGE : null;',
+        'else return openRefusal("not_ceremony_app");',
+        'if (target == null) return openRefusal("unknown_app");']
+    assert "getPackageManager().getLaunchIntentForPackage(target)" in open_app
+    # Android 11+: the event build may see the ceremony package (else "not_installed" for an installed app)
+    manifest = (JAVA.parents[5] / "event" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    assert '<package android:name="com.emma.robot.ceremony" />' in manifest
     assert 'if (launch == null) return openRefusal("not_installed");' in open_app
     assert open_app.index("launch == null") < open_app.index("startActivity(launch)")
     for word in ("RootShell", "am start", " su ", "Runtime.getRuntime"):
@@ -272,3 +393,23 @@ def test_the_app_lifts_a_pause_latch_only_on_a_verified_sibling():
     queries = manifest.split("<queries>", 1)[1].split("</queries>", 1)[0]
     assert set(re.findall(r'<package android:name="([^"]+)"', queries)) == set(PACKAGES.values()) | {
         "com.emma.robot.control"}
+
+def test_the_ceremony_app_sets_the_speaker_full_the_event_app_half_and_the_sales_app_nothing():
+    """Owner 30 Nov 2026: "เวลาเปิด emma ceremony ให้หุ่นเสียงเต็มเลย แต่ event เสียงครึ่งเดียวพอ". Set when the app comes
+    to the front from elsewhere -- at its start and after onStop (the ceremony's hand-over brings Event back = its half) --
+    not on every resume (a dialog's pause), so a level staff set by hand stays while the app stays in front."""
+    main = (JAVA / "MainActivity.java").read_text(encoding="utf-8")
+
+    def body(signature: str) -> str:
+        return re.search(re.escape(signature) + r" \{(.*?)\n    \}", main, re.S).group(1)
+
+    share = body("static Float appVolumeShare(Context context)")
+    assert "isCeremonyApp(context)) return 1.0f" in share and "isEventApp(context)) return 0.5f" in share
+    assert share.strip().endswith("return null;")                       # the sales app: no level set at all
+    apply = body("private void applyAppVolume()")
+    assert "if (share == null) return;" in apply and "STREAM_MUSIC" in apply and "catch (RuntimeException" in apply
+    assert "Math.max(1, Math.min(max, Math.round(max * share)))" in body("static int appVolumeLevel(int max, float share)")
+    assert re.search(r"if \(appVolumeDue\) \{\s*appVolumeDue = false;\s*applyAppVolume\(\);", body("protected void onResume()"))
+    assert "appVolumeDue = true;" in body("protected void onStop()")
+    assert "private boolean appVolumeDue = true;" in main
+    assert main.count("applyAppVolume()") == 2                           # its definition and the one call

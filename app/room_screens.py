@@ -65,6 +65,12 @@ ROOT = Path(__file__).resolve().parent.parent
 
 #: The only two things this server may ask of a room PC.
 OPEN, CLOSE = "emma_screen_open", "emma_screen_close"
+#: ...and a third, the hall laptop's master volume (owner 1 Dec ~07:50: the cards page's "เสียงจอใหญ่ − / +" =
+#: "ทั้งหมดของจอใหญ่ทีเดียว", every sound of the hall at once). Its level only: nothing opens, closes or plays.
+VOLUME = "emma_screen_volume"
+#: The agent compiles its audio code for each ask (~1 s on the dev PC) and allows itself 45 s -- waiting less here would
+#: call a slow step "unreachable" while the laptop still applies it, and a second tap would make it two (review 1 Dec).
+VOLUME_TIMEOUT_S = 50.0
 #: Polls in a row inside (or beyond the margin) before anything changes: one
 #: odd pose reading must not flash a screen on and off.
 READINGS = 2
@@ -77,6 +83,9 @@ REQUEST_TIMEOUT_S = 10.0
 BOOT_TIMEOUT_S = 4.0
 
 STATE: dict[str, Any] = {"open": None, "by": None, "seen_inside": False}
+#: The hall laptop's master volume as its agent last said it ({"screen", "level" 0-100, "mute", "at"}), or None: the cards
+#: page shows this -- never asked on a poll (each ask runs a PowerShell on that laptop).
+_volume: dict[str, Any] = {"last": None}
 #: name -> [polls inside in a row, polls beyond the margin in a row]
 _runs: dict[str, list[int]] = {}
 #: Closed by hand while inside: no auto-open until the robot has left.
@@ -104,6 +113,7 @@ def reset() -> None:
     _cache.update({"key": None, "screens": []})
     _lock.update({"loop": None, "lock": None})
     _present.update({"name": None, "at": None})
+    _volume["last"] = None
 
 
 def state() -> dict:
@@ -386,6 +396,8 @@ def mirror_url(screen: dict) -> str:
 
     host = urlparse(screen["agent"]).hostname or ""
     query = {"ticket": mirror_server.issue_ticket()}
+    if settings.room_screen_show_first:
+        query["show"] = "1"            # the ceremony look from its first frame (ROOM_SCREEN_SHOW_FIRST)
     if settings.room_screen_sound:
         query["sound"] = "1"
         tone = keep_tone(settings.room_screen_keep_tone)
@@ -395,7 +407,7 @@ def mirror_url(screen: dict) -> str:
 
 
 async def _ask(screen: dict, action: str, args: dict, timeout: float = REQUEST_TIMEOUT_S) -> dict:
-    if action not in (OPEN, CLOSE):          # the whole surface, said twice
+    if action not in (OPEN, CLOSE, VOLUME):  # the whole surface, said twice
         raise ValueError(action)
     import httpx
 
@@ -476,6 +488,33 @@ async def open_screen(name: str | None = None, *, by: str = "asked") -> dict:
     return {"ok": ok, "screen": screen["name"], "error": None if ok else result.get("error")}
 
 
+async def volume(step: str, name: str | None = None) -> dict:
+    """The hall laptop's master volume one step up / down (its agent's SCREEN_VOLUME_STEP). {"ok", "screen", "volume"
+    0-100, "mute"} or {"ok": False, "error"}. Not under the open/close lock: a level is no window."""
+    if step not in ("up", "down"):
+        return {"ok": False, "error": "bad_step"}
+    screen = pick(name, current_pose())
+    if screen is None:
+        return {"ok": False, "error": "which_screen" if not name else "unknown_screen", "screens": names()}
+    result = await _ask(screen, VOLUME, {"step": step}, VOLUME_TIMEOUT_S)
+    ok = bool(result.get("ok")) and isinstance(result.get("volume"), int)
+    if ok:
+        _volume["last"] = {"screen": screen["name"], "level": int(result["volume"]), "mute": bool(result.get("mute")),
+                           "at": time.time()}
+    turnlog.record("room_screen", action="volume", screen=screen["name"], step=step, ok=ok,
+                   level=result.get("volume") if ok else None, error=None if ok else result.get("error"))
+    return {"ok": ok, "screen": screen["name"], "volume": result.get("volume") if ok else None,
+            "mute": bool(result.get("mute")) if ok else None, "error": None if ok else (result.get("error") or "error")}
+
+
+def volume_state() -> dict | None:
+    """The hall laptop's master volume as last heard ({"level", "mute", "age_s"}), None = not asked since the start."""
+    last = _volume["last"]
+    if last is None:
+        return None
+    return {"level": last["level"], "mute": last["mute"], "age_s": round(time.time() - last["at"])}
+
+
 async def close_screen(name: str | None = None, *, by: str = "asked") -> dict:
     """Take the face down: the named screen, else the one up, else every
     screen (the robot may have restarted since it opened one)."""
@@ -511,7 +550,8 @@ async def close_screen(name: str | None = None, *, by: str = "asked") -> dict:
 
 
 async def _watch() -> None:
-    if offered():
+    # (ROOM_SCREEN_BOOT_CLOSE false on event days: a restart leaves the hall page up -- config.py says why)
+    if offered() and settings.room_screen_boot_close:
         await asyncio.gather(*(_close_one(s, "boot", BOOT_TIMEOUT_S) for s in screens()))
     while True:
         await asyncio.sleep(max(0.5, settings.robot_chassis_poll_s))

@@ -320,6 +320,9 @@ NEAR_LEG_M = 0.5
 #: along it +-3 cm. (A first version, uniform +-3.75 cm a side, could never end past 4.3 cm -- under the
 #: 5 cm bar, so it could not show coming again failing: review 21 Nov.)
 FAR_20NOV_INNER_M, FAR_20NOV_OUTER_M, FAR_20NOV_OUTER_SHARE = 0.03, 0.06, 0.2
+#: The simulated wheels' odometry (`DockWorld.odo`): what they read of the way and of a turn (scripts/floor_sim.py's
+#: numbers; 24 Nov on the robot: 0.974-0.989 of the way against the lidar).
+WHEEL_SCALE, WHEEL_TURN = 0.98, 0.975
 
 
 class DockWorld:
@@ -449,6 +452,23 @@ class DockWorld:
         return (self.base.x + off * self.ux + n[0] + self.perr[0], self.base.y + off * self.uy + n[1] + self.perr[1],
                 rl.wrap_pi(self.base.yaw - self.off + self.rng.normal(0.0, self.noise_rad)))
 
+    def odo(self):
+        """`getodopose` (`run_dock(wheels=True)`, board_walk DOCK_BY_WHEELS, 26 Nov): the wheels' own frame and scale
+        (WHEEL_SCALE / WHEEL_TURN, as scripts/floor_sim.py's) -- what the wheels rolled along the base's TRUE heading and
+        turned, never the board's pose; a slide of the base aside (`turn_slide_m_per_rad`) is not rolled, not seen."""
+        b = self.base
+        st = getattr(self, "_wheels", None)
+        if st is None:
+            st = self._wheels = {"true": (b.x, b.y, b.yaw), "odo": (3.0, -1.0, 2.1)}
+        tx, ty, tyaw = st["true"]
+        ahead = (b.x - tx) * math.cos(tyaw) + (b.y - ty) * math.sin(tyaw)
+        ox, oy, oyaw = st["odo"]
+        ox += WHEEL_SCALE * ahead * math.cos(oyaw)
+        oy += WHEEL_SCALE * ahead * math.sin(oyaw)
+        oyaw = rl.wrap_pi(oyaw + WHEEL_TURN * rl.wrap_pi(b.yaw - tyaw))
+        st["true"], st["odo"] = (b.x, b.y, b.yaw), (ox, oy, oyaw)
+        return ox, oy, oyaw
+
     def power(self) -> dict:
         out, lat = self.out_lat()
         on = out <= 0.0 and abs(lat) <= DOCK_CONTACT_HALF_M and self.arrivals > self.contacts_miss
@@ -524,13 +544,29 @@ class DockWorld:
 
 
 def run_dock(dock, start, *, back_from: float = 0.0, approach=None, seed: int = 0, slip: bool = True,
-             straight_m: float | None = None, axis_offset_deg: float = 0.0, **world) -> dict:
+             straight_m: float | None = None, axis_offset_deg: float = 0.0, wheels: bool = False,
+             dock_jump_m: float = 0.0, **world) -> dict:
     """Walker.dock() -- the robot's own code -- from `start` (x, y, yaw) onto `dock`
-    (x, y, deg). Returns how it ended and where she truly sits: `aside_m`, `crooked_deg`."""
+    (x, y, deg). Returns how it ended and where she truly sits: `aside_m`, `crooked_deg`.
+    `wheels`: the board answers `getodopose` (`DockWorld.odo`) -- the long reverse goes by them
+    (board_walk DOCK_BY_WHEELS); without, as before 26 Nov: no odometry, the board's pose.
+    `dock_jump_m`: the board's pose steps that far deeper along the dock's line while she is within
+    1.1 m out of it, reversing (26 Nov in the turned box: 0.17-0.19 m, 0.5-1.1 m out)."""
     import app.slamware_sdk as sw
 
     bw = load_board_walk()
     w_ = DockWorld(dock, start, seed=seed, slip=slip, **world)
+    if dock_jump_m:
+        plain_pose = w_.pose
+
+        def jumped_pose():
+            x, y, h = plain_pose()
+            out, _ = w_.out_lat()
+            if -0.3 < out < 1.1 and abs(rl.wrap_pi(w_.base.yaw - w_.dyaw)) < math.radians(30):
+                return x - dock_jump_m * w_.ux, y - dock_jump_m * w_.uy, h
+            return x, y, h
+
+        w_.pose = jumped_pose
     bw.time = w_                                                  # monotonic / sleep roll the base
     if straight_m is not None:
         bw.BACK_STRAIGHT_M = straight_m
@@ -570,6 +606,8 @@ def run_dock(dock, start, *, back_from: float = 0.0, approach=None, seed: int = 
     said: list[str] = []
     walker.say = said.append
     walker.scan = w_.scan
+    if wheels:
+        walker._glide_odo = w_.odo
     real = sw.VelocitySession
     sw.VelocitySession = Session
     end, reason = "docked", ""

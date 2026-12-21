@@ -223,12 +223,51 @@ def portrait_min_px() -> int:
     return max(settings.face_min_px, 110)
 
 
-def usable_face(image: np.ndarray, min_px: int | None = None) -> tuple[faces.Face | None, str]:
+#: The scan booth's guest lock (owner, 28 Nov 2026, after two colleagues alone at the booth were told "someone else
+#: came into the pictures": "ทำไมให้มันโฟกัสคนหน้าพอ"). Once the first shot is taken the scan knows who its guest is;
+#: in a frame with several faces it takes the one most like the guest's shots so far, not the biggest -- the step-back
+#: pose shrinks the guest until somebody nearer the lens is "the biggest face" and was shot instead. A face is the
+#: guest only at least this alike (a turned or stepped-back pose of one person against the front shot scored .33 at
+#: the worst on the robot's poorer camera; strangers sit near 0) and this much ahead of every other face in the frame.
+LOCK_FLOOR = 0.25
+LOCK_MARGIN = 0.10
+#: The size ratio the biggest face needs over the next before the guest is known (the scan booth's first shot): the
+#: middle of the measured gap is 4 (faces.DOMINANT_RATIO, bystanders 7-60x smaller, two people posing within 1.5x);
+#: 2.5 is still in it and takes a guest with somebody standing 1.6x farther behind, as a busy lobby has.
+LOCK_DOMINANT = 2.5
+
+
+def pick_guest(image: np.ndarray, found: list, reference: np.ndarray, min_px: float) -> faces.Face | None:
+    """The face in `found` that is the guest -- most like `reference` (unit vector), at least LOCK_FLOOR and
+    LOCK_MARGIN ahead of every other -- or None. Describes only faces of at least `min_px` (frame pixels): the
+    expensive half, and only in frames with more than one face."""
+    best, best_sim, second = None, -1.0, -1.0
+    for face in found:
+        if face.bbox[2] - face.bbox[0] < min_px:
+            continue
+        if face.vec is None and faces.describe(image, face) is None:
+            continue
+        sim = float(np.dot(np.asarray(face.vec, dtype=np.float32), reference))
+        if sim > best_sim:
+            best, best_sim, second = face, sim, best_sim
+        elif sim > second:
+            second = sim
+    if best is None or best_sim < LOCK_FLOOR or best_sim - max(second, 0.0) < LOCK_MARGIN:
+        return None
+    return best
+
+
+def usable_face(image: np.ndarray, min_px: int | None = None, reference: np.ndarray | None = None,
+                dominant: float | None = None) -> tuple[faces.Face | None, str]:
     """(the one face worth enrolling, why not).
 
     The single place that decides whether a frame is a portrait of somebody.
     Both front ends show the reason to whoever is standing in front of the
     lens, so the strings are the user interface, not debug output.
+
+    `reference` (the scan booth's guest lock, 28 Nov): in a frame with several faces, the one most like the shots
+    already taken of this guest is theirs (`pick_guest`), whoever else stands nearer. `dominant`: the size ratio the
+    biggest face needs over the next when there is no reference yet (default faces.DOMINANT_RATIO).
     """
     min_px = portrait_min_px() if min_px is None else min_px
     # 640 whatever FACE_DET_SIZE says: this frame's landmarks align the vector
@@ -236,11 +275,15 @@ def usable_face(image: np.ndarray, min_px: int | None = None) -> tuple[faces.Fac
     found = faces.locate(image, det_size=640)
     if not found:
         return None, "no face"
-    if len(found) > 1:
-        biggest, runner_up = found[0].area, found[1].area
-        if runner_up <= 0 or biggest < faces.DOMINANT_RATIO * runner_up:
-            return None, f"{len(found)} faces - only one person please"
     face = found[0]
+    if len(found) > 1:
+        guest = pick_guest(image, found, reference, min_px / 2) if reference is not None else None
+        if guest is not None:
+            face = guest
+        else:
+            biggest, runner_up = found[0].area, found[1].area
+            if runner_up <= 0 or biggest < (dominant or faces.DOMINANT_RATIO) * runner_up:
+                return None, f"{len(found)} faces - only one person please"
     width = face.bbox[2] - face.bbox[0]
     if width < min_px:
         return None, "come closer"
@@ -314,6 +357,46 @@ def shots_agree(vecs: list[np.ndarray]) -> float:
     stack = np.stack(vecs)
     pairs = stack @ stack.T
     return float(pairs[~np.eye(len(vecs), dtype=bool)].min())
+
+
+#: The front-facing poses: a trimmed batch must keep at least one (recognition is done face-on).
+FRONT_POSES = ("front", "front2")
+#: The fewest shots a trimmed batch may keep.
+TRIM_MIN_SHOTS = 3
+
+
+def consistent_shots(vecs: list[np.ndarray], keys: list[str], floor: float = LINK_FLOOR) -> list[int] | None:
+    """The shots to keep when a batch does not hang together: the largest group linked at `floor` (every shot in it
+    reachable from every other through pairs at least that alike), ties to the group with a front pose. None when
+    that group is under TRIM_MIN_SHOTS or has no front pose -- then the batch is refused as before.
+
+    The scan booth only (owner, 28 Nov 2026: two colleagues, each alone at the booth, "Someone else came into the
+    pictures" -- "ถ่ายคนเดียวแต่ขึ้นแบบนี้ทำไม"): one weak shot (a turned head, the step-back pose's small face on a
+    poorer camera) used to throw the whole scan away. A stranger's shot still links to nobody and is left out."""
+    n = len(vecs)
+    if n < 2:
+        return list(range(n))
+    stack = np.stack([np.asarray(v, dtype=np.float32) for v in vecs])
+    pairs = stack @ stack.T
+    parent = list(range(n))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for a in range(n):
+        for b in range(a + 1, n):
+            if pairs[a, b] >= floor:
+                parent[root(a)] = root(b)
+    groups: dict[int, list[int]] = {}
+    for i in range(n):
+        groups.setdefault(root(i), []).append(i)
+    best = max(groups.values(), key=lambda g: (len(g), any(keys[i] in FRONT_POSES for i in g), -min(g)))
+    if len(best) < min(TRIM_MIN_SHOTS, n) or not any(keys[i] in FRONT_POSES for i in best):
+        return None
+    return sorted(best)
 
 
 def batch_link(vecs: list[np.ndarray]) -> float:
@@ -522,8 +605,13 @@ def _log_batch(keys: list[str], vecs: list[np.ndarray]) -> None:
                 batch_link(vecs), LINK_FLOOR, pairs)
 
 
-def review(vecs: list[np.ndarray], name: str) -> str | None:
-    """Everything that can refuse a batch, asked in order. None means fine."""
+def review(vecs: list[np.ndarray], name: str, gallery: bool = True) -> str | None:
+    """Everything that can refuse a batch, asked in order. None means fine.
+
+    `gallery` False skips the "this face is already here under another name" check -- the scan booth only (owner,
+    28 Nov: "เวลาแสกนไม่ต้องมาเช็คว่ามีหรือไม่มี จะได้เก็บทุกคน"): the robot keeps such a scan for the staff to sort
+    out (app/guests.py HELD_FILE) instead of the guest being turned away. The batch-link check stays: shots of two
+    people are no scan of anyone."""
     link = batch_link(vecs)
     if link < LINK_FLOOR:
         # Logged with the numbers and no name: the call screen shows only a
@@ -541,7 +629,7 @@ def review(vecs: list[np.ndarray], name: str) -> str | None:
     # name matched it at 0.507/0.546 front-on, averaged 0.45, passed — and
     # 23 of the next 27 "recognised but not named" lines were her (merged
     # 2026-10-08).
-    for vec in vecs:
+    for vec in vecs if gallery else ():
         reason = check_against_gallery(np.asarray(vec, dtype=np.float32), name)
         if reason:
             return reason
@@ -871,7 +959,15 @@ class Session:
     lens. Cleared on save and on discard, never carried to the next name.
     """
 
-    def __init__(self, pending: list[dict] | None = None):
+    def __init__(self, pending: list[dict] | None = None, guest_lock: bool = False, step_back: bool = True):
+        #: The scan booth's guest lock (LOCK_FLOOR): the station and the call screen are as they were.
+        self.guest_lock = guest_lock
+        #: The poses this scan asks for. `step_back=False` (the scan booth, owner 30 Nov 2026: "ตรงแสกนที่อยากให้มันสแกนง่ายขึ้น
+        #: พวกเดินถอยหลังเอาออกได้ไหม") = no distance shot -- and so no "come closer first, to leave room to step back":
+        #: four poses, the first one taken wherever the guest stands (above the portrait floor). The robot then keeps
+        #: the guest's front and smile rows (booth.ROWS keeps what the scan has).
+        self._steps = STEPS if step_back else [s for s in STEPS if s["axis"] != "distance"]
+        self._wants_far = any(s["axis"] == "distance" for s in self._steps)
         self._lock = threading.Lock()
         #: Held for the whole of `save`. A double-tap is two saves of one
         #: batch — ten files and every vector in the gallery twice. With
@@ -902,7 +998,7 @@ class Session:
         """
         done = {p.get("step") for p in self._pending}
         reference = self._reference_width()
-        return [s for s in STEPS
+        return [s for s in self._steps
                 if s["key"] not in done
                 and (not reference or step_applies(s, reference))]
 
@@ -914,7 +1010,7 @@ class Session:
         done = {p.get("step") for p in self._pending}
         reference = self._reference_width()
         steps = []
-        for step in STEPS:
+        for step in self._steps:
             skipped = bool(reference) and not step_applies(step, reference)
             steps.append({
                 "key": step["key"], "done": step["key"] in done, "skipped": skipped,
@@ -954,13 +1050,18 @@ class Session:
             return {**base, "ok": False, "reason": "ยังไม่เห็นหน้า",
                     "say": SPOKEN["no_face"], **state}
 
-        face = found[0]
+        face, picked = found[0], False
+        if len(found) > 1 and self.guest_lock:
+            guest = self._pick_guest(frame, found, portrait_min_px() / scale / 2)
+            if guest is not None:
+                face, picked = guest, True
         width = int(round((face.bbox[2] - face.bbox[0]) * scale))
         base.update(box=list(face.bbox), width=width)
 
-        if len(found) > 1:
+        if len(found) > 1 and not picked:
             runner_up = found[1].area
-            if runner_up > 0 and face.area < faces.DOMINANT_RATIO * runner_up:
+            ratio = LOCK_DOMINANT if self.guest_lock else faces.DOMINANT_RATIO
+            if runner_up > 0 and face.area < ratio * runner_up:
                 return {**base, "ok": False,
                         "reason": f"มี {len(found)} หน้าในภาพ — ทีละคน",
                         "say": SPOKEN["crowd"], **state}
@@ -968,7 +1069,7 @@ class Session:
             return {**base, "ok": False,
                     "reason": f"เข้ามาใกล้อีกนิด ({width}px ขอ {portrait_min_px()}px)",
                     "say": SPOKEN["closer"], **state}
-        if first and width < first_shot_min_px():
+        if first and self._wants_far and width < first_shot_min_px():
             # The first shot sets the scale every later step is measured
             # against, so it is the one place to insist on room: a first
             # portrait this small has no step-back, and the station used to
@@ -1000,8 +1101,12 @@ class Session:
         scale = scale_to_camera(frame, full_width)
         with self._lock:
             first = not self._pending
-        need = first_shot_min_px() if first else portrait_min_px()
-        face, why = usable_face(frame, min_px=need / scale)
+        need = first_shot_min_px() if first and self._wants_far else portrait_min_px()
+        if self.guest_lock:
+            face, why = usable_face(frame, min_px=need / scale, reference=self._guest_reference(),
+                                    dominant=LOCK_DOMINANT)
+        else:
+            face, why = usable_face(frame, min_px=need / scale)
         if face is None:
             return {"ok": False, "reason": why, **self.state()}
         yaw, _ = head_pose(face)
@@ -1034,7 +1139,8 @@ class Session:
         return {"ok": True, "shots": shots, "spread": round(spread, 3), **state}
 
     def save(self, name: str, replace: bool = False, add_to_gallery: bool = False,
-             consent_version: str | None = None, existing_ok: bool = False) -> dict:
+             consent_version: str | None = None, existing_ok: bool = False, gallery_check: bool = True,
+             trim: bool = False) -> dict:
         """Refuse, or write the batch under `name` and start the next person.
 
         `add_to_gallery` appends the batch's vectors to the live gallery as
@@ -1060,12 +1166,24 @@ class Session:
             # The data LINK_FLOOR is tuned from: which poses, and how alike
             # each pair was — numbers and pose names only, never the name.
             _log_batch(keys, vecs)
+            link, dropped = batch_link(vecs), []
+            if trim and link < LINK_FLOOR:
+                # `trim` (the scan booth, 28 Nov): the largest group that hangs together, not the whole batch refused
+                # for one weak shot (`consistent_shots`). None = too little left: refused below, as before.
+                keep = consistent_shots(vecs, keys)
+                if keep is not None:
+                    dropped = [keys[i] for i in range(len(keys)) if i not in keep]
+                    vecs, crops, keys = [vecs[i] for i in keep], [crops[i] for i in keep], [keys[i] for i in keep]
+                    logger.info("enrolment batch trimmed: dropped %s (link %.3f < %.2f)", ",".join(dropped), link,
+                                LINK_FLOOR)
             # A refusal keeps the batch: the operator's next move is usually
             # to fix the name, not to stand everybody in front of the camera
             # again.
-            refusal = review(vecs, name)
+            # The keyword only when it says something: the station and the call screen still call review(vecs, name).
+            refusal = review(vecs, name) if gallery_check else review(vecs, name, gallery=False)
             if refusal:
-                return {"ok": False, "reason": refusal}
+                return {"ok": False, "reason": refusal, "link": round(link, 3)} if trim else {"ok": False,
+                                                                                            "reason": refusal}
 
             written: list[Path] = []
             try:
@@ -1091,6 +1209,8 @@ class Session:
             result = {"ok": True, "name": name, "total": total,
                       "spread": round(shots_agree(vecs), 3),
                       "enrolled": enrolled(), **state}
+            if trim:
+                result.update(link=round(link, 3), dropped=dropped)
             if add_to_gallery:
                 result.update(_join_gallery(name, vecs, written))
             return result
@@ -1100,6 +1220,26 @@ class Session:
         that sends vectors on: the booth, to the robot."""
         with self._lock:
             return [p["vec"] for p in self._pending if keys is None or p.get("step") in keys]
+
+    def _guest_reference(self) -> np.ndarray | None:
+        """The guest so far: the mean of the shots taken, unit length; None before the first."""
+        with self._lock:
+            vecs = [np.asarray(p["vec"], dtype=np.float32) for p in self._pending if p.get("vec") is not None]
+        if not vecs:
+            return None
+        mean = np.mean(np.stack(vecs), axis=0)
+        norm = float(np.linalg.norm(mean))
+        return mean / norm if norm > 0 else None
+
+    def _pick_guest(self, frame: np.ndarray, found: list, min_px: float):
+        reference = self._guest_reference()
+        return None if reference is None else pick_guest(frame, found, reference, min_px)
+
+    def keyed_vectors(self, keys=None) -> list[tuple[str, np.ndarray]]:
+        """(pose, vector) of the batch, of these poses: the booth keeps for the robot only what `save(trim=True)`
+        kept for itself."""
+        with self._lock:
+            return [(str(p.get("step", "?")), p["vec"]) for p in self._pending if keys is None or p.get("step") in keys]
 
     def discard(self) -> dict:
         with self._lock:

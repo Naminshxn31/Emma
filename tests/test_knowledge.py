@@ -657,7 +657,13 @@ def test_every_search_result_says_only_what_it_found(loaded):
     out = run(registry.dispatch("search_condo_info", {"query": "ฟิตเนสอยู่ไหน"}))
     assert out["found"] is True
     assert knowledge.GROUNDED_ONLY in out["instruction"]
-    assert "'มีอุปกรณ์ครบครัน'" in knowledge.GROUNDED_ONLY and "'วิวทะเล'" in knowledge.GROUNDED_ONLY
+    assert "'มีอุปกรณ์ครบครัน'" in knowledge.GROUNDED_ONLY and "'ห้องนี้วิวทะเล'" in knowledge.GROUNDED_ONLY
+    # Robot 1 Dec: the bare 'วิวทะเล' here, after a price search, came back as "our apartments have no sea view"
+    # (they do). The example is a claim about one room; a result's silence is never a "no".
+    assert "'วิวทะเล'" not in knowledge.GROUNDED_ONLY
+    assert "ไม่ได้แปลว่าโครงการไม่มี" in knowledge.GROUNDED_ONLY
+    # the subject's own tool, not "search": a story topic is present_story's (review 4 Dec)
+    assert "ให้เรียกเครื่องมือของเรื่องนั้นก่อนตอบ" in knowledge.GROUNDED_ONLY
 
 
 def test_every_result_says_numbers_the_owners_way(loaded):
@@ -796,3 +802,13 @@ def test_a_width_by_length_of_a_common_area_goes_whole():
     assert cut("ห้องติดกระจกเห็นลากูน ขนาด 16.125 × 5.85 เมตร") == "ห้องติดกระจกเห็นลากูน"
     assert cut("the lagoon is 16 x 5 m") == "the lagoon is"
     assert cut("Studio 24 ตร.ม. ระเบียง 2.5 × 1 เมตร") == "Studio 24 ตร.ม. ระเบียง 2.5 × 1 เมตร"
+
+
+def test_the_reports_own_gap_words_are_banned_too():
+    """Robot 28 Nov (Emma Event): "มี EV Charger กี่ตัว" found 07_parking.md, which
+    says "จำนวนหัวชาร์จยังไม่ระบุ" (the FAQ: "ยังไม่ได้ประกาศ"); she answered "...ยังไม่ระบุ
+    ไว้ในแบบโครงการอย่างเป็นทางการ" -- one spelling past the 'ไม่ได้ระบุ' ban."""
+    from app.tools import knowledge
+
+    for fragment in ("'ยังไม่ระบุ'", "'ยังไม่ได้ประกาศ'", "'ไม่ได้ระบุ'", "'ไม่มีข้อมูล'"):
+        assert fragment in knowledge.GROUNDED_ONLY, fragment

@@ -195,12 +195,14 @@ def test_the_head_limits_are_the_swept_range_and_the_gestures_keep_theirs():
     # the cited evidence exists
     assert "docs/robot-servo-limits-2026-10-31.md" in head
     assert (ROOT / "docs" / "robot-servo-limits-2026-10-31.md").is_file()
-    # the voice gestures' +-40 is untouched (their own scan test still holds)
+    # the voice gestures' own, narrower (their scan test holds them): ch7 +-80 since 8 Dec, inside
+    # this file's swept range; ch8 the same stops as HeadLook's
     gestures = read(GESTURES)
-    assert "static final int HEAD_LIMIT_MIN = 1460;" in gestures
-    assert "static final int HEAD_LIMIT_MAX = 1540;" in gestures
-    # ch8's minus side: the head's up stop (4 Nov), the same number as HeadLook's
+    assert "static final int HEAD_TURN_LIMIT_MIN = 1420;" in gestures
+    assert "static final int HEAD_TURN_LIMIT_MAX = 1580;" in gestures
     assert "static final int HEAD_TILT_LIMIT_MIN = 1472;" in gestures
+    assert "static final int HEAD_TILT_LIMIT_MAX = 1540;" in gestures
+    assert "docs/robot-servo-limits-2026-10-31.md" in gestures
     assert "HeadLook" not in code_only(gestures)
     assert "import android" not in code_only(head) and "org.json" not in code_only(head)
 
@@ -266,8 +268,12 @@ def test_every_stop_voids_queued_looks_and_forgets_the_head():
     assert "headLost();" in void
     # every place that already forgot the head for the gestures forgets the look's too
     resets = body.count("headKnown = false;") - 1          # minus the field's own declaration
-    assert resets == 6                                     # 6th: the pageant turns the head (9 Nov)
-    assert body.count("headLost();") == resets + 2        # + voidEverything, + a failed write
+    assert resets == 7                                     # 6th: the pageant turns the head (9 Nov)
+    # the 7th is a look's own (8 Dec, sendLook): the head leaves the centre a head gesture left it
+    # at, and the look KNOWS where it goes -- the one reset that does not forget the look's move
+    look = method(body, "private void sendLook(int toPan, int toTilt)")
+    assert look.count("headKnown = false;") == 1
+    assert body.count("headLost();") == (resets - 1) + 2  # + voidEverything, + a failed write
 
 
 def test_the_raw_line_shares_the_frames_write_lock_and_does_not_end_a_pose_run():

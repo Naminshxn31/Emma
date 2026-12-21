@@ -727,3 +727,209 @@ def test_a_greeting_path_that_refuses_is_reported_not_claimed(body, monkeypatch)
     result = run(face, lambda: body.request("handshake"))
     assert result["ok"] is False and result["hardware"] == "refused" and calls == [face]
 
+
+
+@pytest.mark.parametrize("reason", ["busy", "cooldown", "rate_limited"])
+def test_a_refused_gesture_is_not_reported_as_on_its_way(body, reason):
+    """Robot 28 Nov (Emma Event): "ยกแขนซ้าย" came back `cooldown` and she said
+    "รอสักครู่นะคะ ดิฉันกำลังดำเนินการตามคำสั่งค่ะ" -- nothing retries a refused
+    gesture, so "wait" must not read as "it is coming". Her phrase is quoted."""
+    face = Face(lambda f: {"accepted": False, "reason": reason, "status": "operator_mapped"})
+    say(face, "ยกแขนซ้าย")
+    out = run(face, lambda: body.request("raise_left_arm"))
+    assert out["ok"] is False and out["reason"] == reason
+    text = out["instruction"]
+    assert "'กำลังดำเนินการ'" in text and "ยังไม่ได้ทำ" in text and "จะไม่ทำเองทีหลัง" in text
+    assert rc.BODY_REASONS[reason] in text and "ห้ามสั่งซ้ำเอง" in text and "รอสักครู่" in text
+
+
+# ==================== what staff asked for, 4-7 Dec (owner 8 Dec: "ท่าทางที่พนักงานลองสั่ง ทำเลย") ====================
+
+#: body_caps of the app from 8 Dec: every head gesture verified (BodyGestures.builtInStatus).
+HEAD_CAPS = dict(CONTRACT_CAPS, head_center="verified", head_down="verified", nod="verified",
+                 head_up="verified", shake_head="verified", head_left="verified", head_right="verified")
+
+
+@pytest.mark.parametrize("phrase, action", [
+    ("ส่ายหน้า", "shake_head"), ("หันซ้าย", "head_left"), ("เงยหน้า", "head_up"),
+    ("ก้มหน้า", "head_down"), ("หัน ขวา", "head_right"), ("พยักหน้า", "nod"),
+])
+def test_the_head_gestures_staff_asked_for_reach_the_robot(body, phrase, action):
+    """Robot 4-7 Dec: each of these came back needs_mapping / direction_unconfirmed from the
+    cache. With the 8 Dec app's caps they go to the robot (its own gates still decide)."""
+    face = Face(accept)
+    caps(face, HEAD_CAPS)
+    say(face, phrase)
+    out = run(face, lambda: body.request(action))
+    assert out["hardware"] == "requested", out
+    assert face.ws.commands() == [action]
+    assert action in out["available"]
+
+
+def test_a_wave_plays_the_greeting_wave_while_the_robot_has_no_wave(body, monkeypatch):
+    """Robot 7 Dec 16:37 "โบกมือ" -> wave -> needs_mapping. No wave pose is recorded; group 3
+    (ยกแขนทักทาย) is verified and its heard guard takes โบก."""
+    from app import turnlog
+
+    logged = []
+    monkeypatch.setattr(turnlog, "record", lambda kind, **f: logged.append((kind, f)))
+    face = Face(accept)
+    caps(face)                                     # wave needs_mapping, greet_arm verified
+    say(face, "โบกมือ")
+    out = run(face, lambda: body.request("wave"))
+    assert out["hardware"] == "requested" and out["action"] == "greet_arm"
+    assert face.ws.commands() == ["greet_arm"]
+    assert ("body_alias", {"action": "greet_arm", "asked": "wave"}) in logged
+    assert "ยกแขนทักทาย" in out["instruction"]
+
+
+def test_a_recorded_wave_plays_itself(body):
+    face = Face(accept)
+    caps(face, dict(CONTRACT_CAPS, wave="operator_mapped"))
+    say(face, "โบกมือ")
+    out = run(face, lambda: body.request("wave"))
+    assert out["hardware"] == "requested" and face.ws.commands() == ["wave"]
+
+
+@pytest.mark.parametrize("gestures", [None, "no_greet"])
+def test_no_greeting_wave_to_fall_back_on_is_still_a_refusal(body, gestures):
+    face = Face(accept)
+    if gestures == "no_greet":
+        caps(face, dict(CONTRACT_CAPS, greet_arm="needs_mapping"))
+    say(face, "โบกมือ")
+    out = run(face, lambda: body.request("wave"))
+    if gestures is None:                           # no caps yet: the robot decides, as before
+        assert face.ws.commands() == ["wave"]
+    else:
+        assert out["reason"] == "needs_mapping" and face.ws.sent == []
+
+
+def test_staff_pressing_wave_is_not_rewritten(body, monkeypatch):
+    """The alias is for a guest's voice: staff's buttons (event/ceremony) press what they mean."""
+    face = Face(accept)
+    caps(face)
+    monkeypatch.setattr(robot_body, "_staff_session", lambda: face)
+    out = run(face, lambda: body.staff_request("wave"))
+    assert out.get("action") == "wave"
+    assert "greet_arm" not in face.ws.commands()
+
+
+def test_a_command_said_in_two_breaths_moves_once(body):
+    """Robot 7 Dec 13:49: "ยก แขน", a pause, " ซ้าย" 3 s later -- two segments; the newest named
+    no gesture and raise_left_arm was refused four times."""
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record("ยก แขน", face, utterance_id="u1", now=t - 3.0)
+    heard.mark_activity(face, now=t - 0.5)
+    heard.record(" ซ้าย", face, utterance_id="u2", now=t)
+    first = run(face, lambda: body.request("raise_left_arm"))
+    again = run(face, lambda: body.request("raise_left_arm"))
+    assert first["hardware"] == "requested"
+    assert again["reason"] == "heard_missing"
+    assert face.ws.commands() == ["raise_left_arm"]
+
+
+@pytest.mark.parametrize("first, gap, second, action", [
+    ("ยก แขน", 8.0, "ซ้าย", "raise_left_arm"),          # too far apart: two sentences
+    ("ราคาเท่าไหร่", 2.0, "ซ้าย", "raise_left_arm"),     # the two together still ask for nothing
+    ("ยก แขน", 2.0, "ไม่ต้อง", "raise_left_arm"),         # the second takes it back
+])
+def test_two_captions_join_only_into_a_command(body, first, gap, second, action):
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record(first, face, utterance_id="u1", now=t - gap)
+    heard.mark_activity(face, now=t - 0.5)
+    heard.record(second, face, utterance_id="u2", now=t)
+    out = run(face, lambda: body.request(action))
+    assert out["reason"] == "heard_missing" and face.ws.sent == []
+
+
+def test_a_spent_caption_is_not_read_again_with_the_next(body):
+    """"ยกแขนซ้าย" moved the arm; "ขวา" after it is not "ยกแขนซ้าย ขวา"."""
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record("ยกแขนซ้าย", face, utterance_id="u1", now=t - 2.0)
+    assert run(face, lambda: body.request("raise_left_arm"))["hardware"] == "requested"
+    heard.mark_activity(face, now=t - 0.5)
+    heard.record("ขวา", face, utterance_id="u2", now=t)
+    out = run(face, lambda: body.request("raise_right_arm"))
+    assert out["reason"] == "heard_missing"
+    assert face.ws.commands() == ["raise_left_arm"]
+
+
+@pytest.mark.parametrize("first, second, action", [
+    ("ยกแขนซ้าย", "ไม่ต้องแล้ว", "raise_left_arm"),
+    ("ส่ายหน้า", "ไม่ต้องค่ะ", "shake_head"),
+    ("หันซ้าย", "เดี๋ยวก่อน อย่าเลย", "head_left"),
+    ("พยักหน้าหน่อย", "หยุดก่อน", "nod"),
+    ("raise your left arm", "no stop", "raise_left_arm"),
+    ("ยกแขนซ้ายได้ไหม", "ไม่เป็นไรค่ะ", "raise_left_arm"),
+    ("ยกแขนซ้ายเป็นไหม", "ซ้าย", "raise_left_arm"),          # the first breath asked a question
+])
+def test_a_second_breath_that_takes_it_back_moves_nothing(body, first, second, action):
+    """Review 8 Dec: every one of these moved with any second breath allowed -- the negator check
+    looks only before the verb, the yes/no check only at the end."""
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record(first, face, utterance_id="u1", now=t - 2.0)
+    heard.mark_activity(face, now=t - 0.5)
+    heard.record(second, face, utterance_id="u2", now=t)
+    out = run(face, lambda: body.request(action))
+    assert out["reason"] == "heard_missing" and face.ws.sent == [], (first, second)
+
+
+@pytest.mark.parametrize("first, second, action", [
+    ("ยก แขน", "ข้างซ้าย", "raise_left_arm"), ("ยกแขน", "ซ้ายค่ะ", "raise_left_arm"),
+    ("ยกมือขึ้น", "มือขวา", "raise_right_arm"), ("raise your arm", "the left one", "raise_left_arm"),
+    ("หัน", "ทางขวา หน่อย", "head_right"),
+])
+def test_a_second_breath_that_names_the_side_completes_it(body, first, second, action):
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record(first, face, utterance_id="u1", now=t - 2.0)
+    heard.mark_activity(face, now=t - 0.5)
+    heard.record(second, face, utterance_id="u2", now=t)
+    out = run(face, lambda: body.request(action))
+    assert out["hardware"] == "requested", (first, second, out.get("reason"))
+
+
+def test_the_first_breath_is_held_to_one_sentences_age(body, monkeypatch):
+    monkeypatch.setattr(settings, "robot_heard_max_age_s", 4.0)
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record("ยก แขน", face, utterance_id="u1", now=t - 5.0)     # 5 s: one sentence would be stale
+    heard.mark_activity(face, now=t - 0.5)
+    heard.record("ซ้าย", face, utterance_id="u2", now=t)
+    assert run(face, lambda: body.request("raise_left_arm"))["reason"] == "heard_missing"
+
+
+@pytest.mark.parametrize("first, second, action", [
+    ("ยกแขนซ้าย", "ขวา", "raise_left_arm"),          # the guest corrected to the right: not the left
+    ("ยกแขนซ้าย", "ขวา", "raise_right_arm"),         # ...nor the right off a sentence that said left
+    ("raise your left arm", "right?", "raise_right_arm"),   # "right?" = "correct?"
+    ("ยก แขน", "ซ้าย ขวา", "raise_left_arm"),
+    ("ส่ายหน้า", "ซ้าย", "shake_head"),               # a side the gesture does not have
+])
+def test_a_second_breath_that_names_another_side_moves_nothing(body, first, second, action):
+    """Second review 8 Dec: a side in the second breath must be the action's own, and not the
+    other side of the first breath."""
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record(first, face, utterance_id="u1", now=t - 2.0)
+    heard.mark_activity(face, now=t - 0.5)
+    heard.record(second, face, utterance_id="u2", now=t)
+    out = run(face, lambda: body.request(action))
+    assert out["reason"] == "heard_missing" and face.ws.sent == [], (first, second, action)
+
+
+@pytest.mark.parametrize("first, second, action", [
+    ("ยก แขน", "ขวานะคะ", "raise_right_arm"), ("ยก แขน", "แขนขวา", "raise_right_arm"),
+    ("ยก แขน", "เอาซ้าย", "raise_left_arm"), ("ยกมือ", "ซ้ายมือนะคะ", "raise_left_arm"),
+])
+def test_more_ways_to_name_the_side_complete_it(body, first, second, action):
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record(first, face, utterance_id="u1", now=t - 2.0)
+    heard.mark_activity(face, now=t - 0.5)
+    heard.record(second, face, utterance_id="u2", now=t)
+    assert run(face, lambda: body.request(action))["hardware"] == "requested", (first, second)

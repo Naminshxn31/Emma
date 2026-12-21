@@ -21,6 +21,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from app import heard
+from app import voice_pace
 from app.config import settings
 from app.providers.base import ProviderError, ProviderEvent, VoiceProvider
 from app.providers.thai_spacing import ThaiSpacing
@@ -125,6 +126,16 @@ def _with_call_id(event: ProviderEvent, call_id: str | None) -> ProviderEvent:
     """
     event.call_id = call_id
     return event
+
+
+def _puts_its_own_picture(name: str, result: dict) -> bool:
+    """A tool result the robot face draws by itself (session._note_screen's list): a unit card, a floor plan, a clear,
+    an embed, a slide. After a story held for her voice in the same reply, it is the answer's last picture -- the
+    story must not come up over it with her first word. A failed one draws nothing."""
+    if result.get("ok") is False or result.get("error"):
+        return False
+    return (name == "show_plan" or result.get("screen") in ("unit", "plan", "clear") or bool(result.get("embed"))
+            or "slide" in result or "now_showing" in result)
 
 
 def _sensitivity(enum_cls, prefix: str, value: str):
@@ -619,6 +630,8 @@ AFTER_TOOL_SETTLE_S = 0.3
 #: only a received message cleared the mark, so the next drop of an idle line
 #: ended the call however long after the first).
 REJOIN_SETTLE_S = 5.0
+#: RECONNECT_RETRY_S: the waits between the rejoins of a drop that failed on the network (the last one repeats).
+REJOIN_BACKOFF_S = (1.0, 2.0, 3.0)
 #: A recorded ceremony line (`play_recorded`) goes out in pieces this long...
 RECORDED_CHUNK_S = 0.1
 #: ...kept at most this far ahead of real time. Gemini streams 4-6x faster
@@ -651,6 +664,9 @@ UNQUOTE_MAX_S = 90.0
 #: this long (event_cues.READ_START_S is 12 s; a reading that never came takes it back
 #: itself) -- never glued to an answer of a later turn.
 PICTURE_PENDING_S = 30.0
+#: A BOUND picture (an Event scene line's story, `queue_picture(bound=...)`) waits at most this long for the
+#: reply to its text: event_cues.READ_START_S, the read cue's own take-back (review 29 Nov).
+BOUND_PICTURE_S = 12.0
 #: A tap while a recorded line is up waits for the line (`_defer_text`) at most
 #: this long, then goes anyway: the hold itself is bounded by the line's length.
 RECORDED_TEXT_WAIT_S = 60.0
@@ -716,6 +732,42 @@ def _model_refused(exc: Exception) -> bool:
     not a model gone. Matching it switched models on every expired resume
     (caught by the 27 Oct test, before it ran anywhere)."""
     return _model_is_unavailable(exc) and "session not found" not in str(exc).lower()
+
+
+#: The signs of `_UNAVAILABLE_SIGNS` that are a quota, not a missing model.
+_QUOTA_SIGNS = ("resource_exhausted", "429", "quota")
+
+
+def _quota_refused(exc: BaseException) -> bool:
+    """A socket closed, or a resume refused, MID-CALL for quota: the one model refusal that is about the model there.
+
+    Robot 29 Nov, twice (00:09 and 17:20, the ceremony app's idle line rotating every two minutes on 3.8 for an hour):
+    the socket closed "1008 Requested entity was not found" -- `_model_refused` read "not found" as the model withdrawn
+    and moved the whole call to GEMINI_MODEL_FALLBACK; the 2.5 session gave no handle before the next idle close two
+    minutes later, and the call ended (`no_handle`) -- while 3.8 dialled fine six seconds later. A model this call was
+    talking to a moment ago has not gone: "not found" there is the SESSION. So mid-call only a quota moves the call at
+    once; anything else gets a fresh session on the same model first, and the fresh dial refused the model's way still
+    falls back (`_connect_resumed_or_fresh`). The first dial (`__aenter__`) keeps `_model_is_unavailable`."""
+    text = str(exc).lower()
+    return any(sign in text for sign in _QUOTA_SIGNS)
+
+
+def _rejoin_network_fault(exc: BaseException) -> bool:
+    """A rejoin that failed on the LINK (no route, DNS, a timeout, TLS, a reset): by type along the cause chain
+    (session._network_fault) -- never by words: "1008 ... session is already connected to an existing client" says
+    "connect" and is Google's answer, not the network's. And a close code of Google's own (1008, 1011, 1007 ...) on
+    the error itself is its answer whatever the chain says: `_reconnect` runs inside the receive loop's `except`, so
+    every dial error carries the DROP's error as its context -- a 1006 there made the refusal read as the link's (this
+    file's own test caught it). Never raises."""
+    code = getattr(exc, "code", None)
+    if isinstance(code, int) and code != 1006:
+        return False
+    try:
+        from app.session import _network_fault
+
+        return bool(_network_fault(exc))
+    except Exception:                                      # noqa: BLE001
+        return False
 
 
 # ---- a bad network: the dial's ceiling, a socket that is gone -------------
@@ -897,9 +949,12 @@ class GeminiProvider(VoiceProvider):
 
         # The floor is the MODE's (settings.call_vad_floor): near modes keep
         # VAD_MIN_RMS, far-listening ones open with VAD_MIN_RMS_FAR.
+        # (the second form is the ceremony's call -- settings.call_vad_silence_ms -- with its own pre-roll and its own
+        # segment valve, CEREMONY_MAX_SEGMENT_S: babble held the host's turn to the 60 s valve, 26 Nov noise test)
         self._vad_gate = (vad_gate.for_session(min_rms=vad_floor) if vad_silence_ms is None
                           else vad_gate.for_session(min_rms=vad_floor, silence_ms=vad_silence_ms,
-                                                    prefix_padding_ms=settings.ceremony_prefix_padding_ms or None))
+                                                    prefix_padding_ms=settings.ceremony_prefix_padding_ms or None,
+                                                    max_segment_s=settings.ceremony_max_segment_s or None))
         #: When the gate last closed a segment, and whether reply audio has
         #: arrived since. Together they say whether the next segment is a new
         #: question or the guest carrying on — see `_note_reopen`.
@@ -1097,7 +1152,9 @@ class GeminiProvider(VoiceProvider):
                 )
                 level = "low"
             config["thinking_config"] = types.ThinkingConfig(thinking_level=level)
-        elif model_name.startswith("gemini-3"):
+        elif model_name.startswith(("gemini-3", "gemini-4")):
+            # (gemini-4-live, 7 Dec 2026: "1007 Thinking budget is not supported for this model. Use thinking level
+            # instead." -- it fell to the 2.5 branch below and every session failed to open)
             config["thinking_config"] = types.ThinkingConfig(
                 thinking_level=settings.gemini_thinking_level
             )
@@ -1273,16 +1330,36 @@ class GeminiProvider(VoiceProvider):
         self._reconnecting = True
         fresh = False
         started = time.monotonic()
+        retry_until = started + self._rejoin_retry_s()
+        tries = 0
         try:
             old = self._cm
-            try:
-                fresh = await self._connect_resumed_or_fresh("reconnect") or fallback_fresh
-                if fallback_fresh:
-                    self._fresh_pending = True
-            except Exception:
-                logger.exception("session resumption failed, and a fresh session too — ending the session")
-                self._reconnect_log(road, "failed", started)
-                return False
+            while True:
+                tries += 1
+                # No handle here = this dial is a fresh session: the fallback's (`_fall_back` drops the handle), or
+                # a retry after a fresh dial that failed on the network (RECONNECT_RETRY_S).
+                had_handle = bool(self._resume_handle)
+                held = time.monotonic() < retry_until
+                try:
+                    opened_fresh = await self._connect_resumed_or_fresh("reconnect", hold=held)
+                    fresh = opened_fresh or not had_handle
+                    if not had_handle:
+                        self._fresh_pending = True
+                        if not fallback_fresh and not opened_fresh:   # (opened_fresh wrote its own row)
+                            self._note_fresh("reconnect", "rejoin retry")
+                    break
+                except Exception as exc:
+                    wait = self._rejoin_wait(exc, tries, retry_until, held)
+                    if wait is None:
+                        logger.exception("session resumption failed, and a fresh session too — ending the session")
+                        self._reconnect_log(road, "failed", started, tries)
+                        return False
+                    logger.warning("rejoin failed on the network (%s) — trying again in %.1fs "
+                                   "(RECONNECT_RETRY_S)", type(exc).__name__, wait)
+                    await asyncio.sleep(wait)
+                    if self._closing:
+                        self._reconnect_log(road, "failed", started, tries)
+                        return False
             if old is not None:
                 try:
                     await old.__aexit__(None, None, None)
@@ -1290,7 +1367,7 @@ class GeminiProvider(VoiceProvider):
                     pass
             if not fresh:
                 logger.info("resumed the Gemini Live session past the duration cap")
-            self._reconnect_log(road, "fresh" if fresh else "resumed", started)
+            self._reconnect_log(road, "fresh" if fresh else "resumed", started, tries)
             return True
         finally:
             self._reconnecting = False
@@ -1301,7 +1378,7 @@ class GeminiProvider(VoiceProvider):
                 # fresh session minutes on, as if it were still the open answer
                 self._answer_open = self._answer_owed = None
 
-    async def _connect_resumed_or_fresh(self, road: str) -> bool:
+    async def _connect_resumed_or_fresh(self, road: str, hold: bool = False) -> bool:
         """Rejoin with the handle; if the server no longer has the session,
         open a new one in its place. True = fresh (no history on the server).
 
@@ -1312,11 +1389,17 @@ class GeminiProvider(VoiceProvider):
         session is a model that forgot the conversation (FRESH_RECAP), which
         beats a dead call and a page that redials from nothing. Any refusal
         gets the one fresh try: a network that is really gone fails it too,
-        and the call ends as before."""
+        and the call ends as before.
+
+        `hold` (RECONNECT_RETRY_S, `_reconnect` while its window is open): a resume that failed on the NETWORK
+        raises at once with the handle kept -- the server still has the session, a fresh dial on the same dead link
+        fails too and would throw the conversation away for nothing; the caller tries the resume again."""
         try:
             await self._connect()     # _build_config carries the handle
             return False
         except Exception as exc:
+            if hold and _rejoin_network_fault(exc):
+                raise
             reason = str(exc)[:160]
             refused = exc
             logger.warning("resume refused (%s) — opening a fresh session in its place", reason)
@@ -1324,7 +1407,9 @@ class GeminiProvider(VoiceProvider):
         # At its quota (27 Oct: "1011 You exceeded your current quota" -- the
         # robot's 20 Oct drops said only "Internal error"), the same model
         # refuses the fresh session too: the fallback model has its own quota.
-        if _model_refused(refused):
+        # Only a quota: "not found" from a RESUME is the session (`_quota_refused`, robot 29 Nov) -- the fresh dial
+        # below finds out whether the model is gone, and falls back then.
+        if _quota_refused(refused):
             self._fall_back(road, reason)
         try:
             await self._connect()
@@ -1333,6 +1418,13 @@ class GeminiProvider(VoiceProvider):
                 raise
             await self._connect()
         self._fresh_pending = True
+        self._note_fresh(road, reason)
+        logger.info("opened a fresh Gemini Live session (%s) — the conversation goes on without "
+                    "the server's history", road)
+        return True
+
+    def _note_fresh(self, road: str, reason: str) -> None:
+        """The `session_fresh` row: a session opened without the server's history."""
         try:
             from app import turnlog
 
@@ -1342,22 +1434,49 @@ class GeminiProvider(VoiceProvider):
                            cut=bool(getattr(self, "_answer_open", None)))
         except Exception:                                  # pragma: no cover - belt
             pass
-        logger.info("opened a fresh Gemini Live session (%s) — the conversation goes on without "
-                    "the server's history", road)
-        return True
+
+    # ---- RECONNECT_RETRY_S: a drop whose rejoin failed on the network ------
+
+    def _rejoin_retry_s(self) -> float:
+        """How long a drop's rejoin keeps trying through a network failure (RECONNECT_RETRY_S; 0 = one try, as before).
+
+        Robot 30 Nov 15:18:25 (Emma Event, the Wi-Fi behind the RE305 extender): the socket dropped (1006) and the one
+        resume failed 150 ms later on "Network is unreachable" -- the call ended `upstream_error`, the page's redial two
+        seconds later failed the same way, the third, eight seconds after the drop, opened a NEW call: greeting again,
+        the conversation gone. The resumption handle lives two hours; the link came back within seconds. Not the
+        ceremony's call: its outage road is app/ceremony_offline.py's Keeper (the offline voice at once, Gemini back at
+        a quiet moment) -- a rejoin retrying under it would only delay that."""
+        window = float(getattr(settings, "reconnect_retry_s", 0) or 0)
+        if window <= 0 or _session_profile() == "ceremony":
+            return 0.0
+        return window
+
+    def _rejoin_wait(self, exc: BaseException, tries: int, retry_until: float, held: bool) -> float | None:
+        """The wait before the next try of a failed rejoin, or None = give up (the call ends as before).
+
+        Only a try made inside the window (`held`) that failed on the network is tried again; the window spent, the
+        next try is the old one exactly -- the resume, then one fresh dial (robot 30 Nov 13:25: a resume that timed
+        out at CONNECT_TIMEOUT_S was followed by a fresh session that opened in 1.9 s) -- and its failure ends the
+        call. Not while the call is closing."""
+        if not held or self._closing or not _rejoin_network_fault(exc):
+            return None
+        left = max(0.0, retry_until - time.monotonic())
+        return min(REJOIN_BACKOFF_S[min(tries, len(REJOIN_BACKOFF_S)) - 1], left)
 
     # ---- a lost socket, in the turn log (categories and numbers only) -----
 
-    def _reconnect_log(self, road: str, outcome: str, started: float | None) -> None:
+    def _reconnect_log(self, road: str, outcome: str, started: float | None, tries: int = 1) -> None:
         """One `reconnect` row per attempt to rejoin: road (go_away / drop /
         ended / stall), outcome (resumed / fresh / failed / no_handle) and how long it
         took. 20 Oct's two lost calls read heard -> session_end in the turn
-        log and nothing else; the cause was in server.log only."""
+        log and nothing else; the cause was in server.log only. `tries`: the dials it took
+        when more than one (RECONNECT_RETRY_S)."""
         ms = None if started is None else round((time.monotonic() - started) * 1000)
+        extra = {"tries": tries} if tries > 1 else {}
         try:
             from app import turnlog
 
-            turnlog.record("reconnect", road=road, outcome=outcome, ms=ms)
+            turnlog.record("reconnect", road=road, outcome=outcome, ms=ms, **extra)
         except Exception:                                  # pragma: no cover - belt
             pass
 
@@ -1397,6 +1516,21 @@ class GeminiProvider(VoiceProvider):
             # A tool still running on it delivers its result to the page, not
             # to a replacement (`_run_tool_calls`).
             self._dead_session = session
+
+    def _drop_turn_text(self) -> None:
+        """Forget the output transcript the filters still hold for a turn that will never get its turn_complete: the
+        socket it came on is gone. Review 28 Nov (TranscriptBudget holds text for her audio): a story's transcript in
+        its first second, then a 1011 -- the next reply's first audio released the OLD story's unspoken tail into her
+        new caption, `_said_this_turn` and the reply gates, and her own first words queued behind it. Never raises."""
+        try:
+            self._out_budget.close()
+            if self._out_budget.dropped:
+                logger.info("a rejoin dropped %d characters of the old turn's transcript", self._out_budget.dropped)
+            self._out_budget.reset()
+            self._out_filter.reset()
+            self._out_spacing.reset()
+        except Exception:                                # noqa: BLE001
+            logger.exception("gemini: dropping the old turn's transcript")
 
     def _recap(self) -> str:
         turns = self._history[-RECAP_TURNS:]
@@ -1590,6 +1724,7 @@ class GeminiProvider(VoiceProvider):
                     # rest of the line must not keep arriving after it.
                     recorded["cut"] = True
                 await self._event_queue.put(ProviderEvent(kind="speech_started"))
+                self._bound_drop("guest")          # a scene line's picture is not his answer's (review 29 Nov)
                 # New speech begins: every caption already recorded belongs
                 # to an earlier utterance and may no longer authorise motion
                 # (design §2d step 4 — a caption landing *after* a tool call
@@ -1610,6 +1745,7 @@ class GeminiProvider(VoiceProvider):
                 # the open activity nothing is being generated.
                 noted = await self._report_segment()
                 await self._send_input(activity_end=types.ActivityEnd())
+                heard.mark_activity_end()          # (its words land about now: the lights' wordless check, heard.py)
                 self._seg_on, self._seg_audio = None, None
                 if noted:
                     self._arm_note_guard()
@@ -1637,14 +1773,39 @@ class GeminiProvider(VoiceProvider):
         session = self._session
         if session is None:
             return False
+        stall = float(getattr(settings, "upstream_send_stall_s", 0) or 0)
         try:
-            await session.send_realtime_input(**kw)
+            if stall > 0:
+                await asyncio.wait_for(session.send_realtime_input(**kw), timeout=stall)
+            else:
+                await session.send_realtime_input(**kw)
             return True
+        except asyncio.TimeoutError:
+            self._stalled_send(session)
+            return False
         except Exception as exc:
             if not _socket_gone(exc):
                 raise
             self._upstream_closed(exc, "mic", session)
             return False
+
+    def _stalled_send(self, session) -> None:
+        """A send that waited UPSTREAM_SEND_STALL_S in the socket's drain (network review 26 Nov, fake sockets: a WAN
+        outage with the Wi-Fi up leaves the Gemini TCP silent and never reset -- websockets' send, its keepalive ping and
+        close() all wait in that drain with no timeout; the mic pump, the only reader of the face's socket, waited with
+        them: body/arm acks, nav status and mic_state went unread, card 3's arm rest timed out, and the Keeper never took
+        over because the stream never ended). Its transport is aborted: the receive loop's read ends like any dropped
+        link and the loop retires it and resumes (or the ceremony's Keeper goes offline) -- its own path, not a second
+        one here (retiring here first would let a message already buffered end the loop's pass on a cleared socket). A
+        send meanwhile finds the socket closed (`_socket_gone`). Never raises."""
+        self._upstream_closed(None, "mic_stall", session)
+        try:
+            ws = getattr(session, "_ws", None)
+            transport = getattr(ws, "transport", None)
+            if transport is not None:
+                transport.abort()
+        except Exception:                                  # noqa: BLE001
+            logger.exception("gemini: aborting a stalled socket")
 
     def _note_reopen(self) -> None:
         """Record a guest who started again before Emma said anything.
@@ -1913,11 +2074,9 @@ class GeminiProvider(VoiceProvider):
         if not _ceremony_named_only():
             return False
         if _cue_only_closed():
-            # a cue-only ceremony: no reply of hers to the room is played, named or not
-            # -- unless the robot moves, when the answer may be the stop she was asked for
-            from app import event_host
-
-            return not event_host.robot_moving()
+            # a cue-only ceremony: no reply of hers to the room is played, named or not -- the robot moving
+            # included since 25 Nov (a voice stop is not honored in the ceremony app's call: app/robot_nav.py)
+            return True
         gate = getattr(self, "_noise_gate", None)
         return not (HER_NAME_ONLY.search(heard) or (gate is not None and gate.named_recently()))
 
@@ -2409,7 +2568,7 @@ class GeminiProvider(VoiceProvider):
         # a stall's ask) -- never judged as a reply to noise (NoiseReplyGate).
         gate = getattr(self, "_noise_gate", None)
         if gate is not None:
-            gate.text_turn()
+            gate.text_turn(read=self._reads_a_line(text))
         # The tap being watched (session._quick_ask arms `watch_text_turn`
         # BEFORE it sends): while it waits out a rejoin, the rejoin must not ask
         # it as well. Audit 27 Oct (B2): a fresh session's `_ask_again_fresh`
@@ -2498,10 +2657,23 @@ class GeminiProvider(VoiceProvider):
 
         results = []
         ran: list[int] = []
+        stories_asked: set[str] = set()
         for index, (cid, name, args) in enumerate(calls):
             if (self._closing or self._session is not session
                     or cid in self._cancelled_tool_ids):
                 continue
+            if name == "present_story":
+                # The same story twice in one batch: the first one answers, the echo gets no lines and no page
+                # (replay of the 4-7 Dec robot log: she began the story a second time). Every call still gets
+                # its response -- Gemini waits for each id.
+                asked = json.dumps(args, sort_keys=True, ensure_ascii=False)
+                if asked in stories_asked:
+                    from app import stories as _stories
+
+                    results.append((cid, name, _stories.repeat_result()))
+                    ran.append(index)
+                    continue
+                stories_asked.add(asked)
             # Check cancellation between actions as well as between batches.
             # An action already executing cannot necessarily be undone.
             results.extend(await tools.dispatch_all([(cid, name, args)]) if self.use_tools else
@@ -2565,6 +2737,17 @@ class GeminiProvider(VoiceProvider):
             delivered.add(index)
             if name == "present_story" and isinstance(result, dict) and result.get("ok"):
                 self._hold_story(result)
+                if not (lost or rotated):
+                    bare = self._story_with_voice(name, result, announced.get(index))
+                    if bare is not None:
+                        # the call's own result now (its tool rows, its call id), the picture with her first word
+                        yield _with_call_id(ProviderEvent(kind="tool_result", text=name, data=bare),
+                                            announced.get(index))
+                        continue
+            elif isinstance(result, dict) and _puts_its_own_picture(name, result):
+                gate = getattr(self, "_noise_gate", None)
+                if gate is not None:
+                    gate.drop_picture("replaced")    # a card she asked for after the story is this answer's last picture
             yield _with_call_id(ProviderEvent(kind="tool_result", text=name, data=result),
                                 announced.get(index))
         for index in announced:
@@ -2585,6 +2768,23 @@ class GeminiProvider(VoiceProvider):
                 gate.hold_picture(ProviderEvent(kind="story_picture", data=data))
         except Exception:                                # noqa: BLE001 -- her words, never the picture
             logger.exception("an off-script story's picture")
+
+    def _story_with_voice(self, name: str, result: dict, call_id) -> dict | None:
+        """present_story's picture goes up with her first word of the reply that tells it (owner 30 Nov, the Event
+        app: "บางทีขึ้นแต่ภาพแต่ไม่มีเสียง"). Robot log 30 Nov: 6 of 22 stories on the face were never voiced -- in 5 a
+        voice opened 0-3 s after the result and Gemini answered it instead, the story standing silent 3-10 s until
+        her next sound took it down; in 1 she said nothing for 8 s. Every voiced one went up 0-2 s before her
+        first audio. The whole result is held in the reply gate (NoiseReplyGate.hold_picture: out right before
+        her first played event; dropped with a reply that is cut, dropped, overtaken by a voice or a server turn,
+        or PICTURE_HOLD_S late -- a `story_unvoiced` row). What goes now is the result without its picture: the
+        session's tool rows and call id, nothing for the face or the hall to draw (face_mirror.view passes a story
+        only with `screen` and `story`). The session then gets the same call's result a second time, whole, and
+        draws it as today. None = shown now, as before (no gate, or not a story the face draws)."""
+        gate = getattr(self, "_noise_gate", None)
+        if gate is None or result.get("screen") != "story" or not isinstance(result.get("story"), dict):
+            return None                                  # (the ceremony's off-script story: `_hold_story` above)
+        gate.hold_picture(_with_call_id(ProviderEvent(kind="tool_result", text=name, data=result), call_id))
+        return {k: v for k, v in result.items() if k not in ("screen", "story")}
 
     def _local_call_id(self) -> str:
         self._local_call_serial = getattr(self, "_local_call_serial", 0) + 1
@@ -2629,6 +2829,20 @@ class GeminiProvider(VoiceProvider):
         if gate is not None:
             gate.reset()
 
+    def _note_held_cut(self) -> None:
+        """A row when her reply is cut before a word of it was played (NoiseReplyGate held it: a ceremony decision
+        pending, a drop being decided). 28 Nov the cut held replies left no trace -- an answered-and-lost question
+        looked exactly like a question Gemini never answered. Numbers only. Never raises."""
+        gate = getattr(self, "_noise_gate", None)
+        try:
+            cut = gate.held_unplayed() if gate is not None else None
+            if cut is not None:
+                from app import turnlog
+
+                turnlog.record("reply_cut_unplayed", **cut)
+        except Exception:                                  # pragma: no cover - belt
+            logger.debug("could not note a cut held reply", exc_info=True)
+
     def _noise_close(self) -> list:
         """turn_complete: what the noise gate still owes (on through the "ค่ะ"
         gate), and a row when a reply to noise was not played."""
@@ -2639,8 +2853,19 @@ class GeminiProvider(VoiceProvider):
         if dropped is not None:
             if dropped.get("why") == "walking":
                 logger.info("a reply during a walk was not played (WALK_QUIET)")
-            elif dropped.get("why") in ("clip", "not_named", "cue_only", "cue_matched"):
-                logger.info("a reply during the ceremony was not played (%s)", dropped.get("why"))
+            elif dropped.get("why") in ("clip", "not_named", "cue_only", "cue_matched", "recited_line", "act_claim"):
+                logger.info("a reply during the ceremony was not played (%s%s)", dropped.get("why"),
+                            " " + dropped["cue"] if dropped.get("cue") else "")
+            elif dropped.get("why") == "refusal":
+                logger.info("an off-topic refusal to talk that was not hers was not played "
+                            "(NOISE_REPLY_DROP_REFUSALS, rms=%s)", dropped.get("rms"))
+            elif dropped.get("why") == "fragment_refusal":
+                logger.info("an off-topic refusal to a fragment nobody asked her was not played "
+                            "(NOISE_REPLY_FRAGMENT_LETTERS, rms=%s, %d letters heard)",
+                            dropped.get("rms"), dropped.get("letters", 0))
+            elif dropped.get("why") == "not_caught":
+                logger.info("her 'didn't catch that' to quiet words was not played "
+                            "(NOISE_REPLY_DROP_NOT_CAUGHT, rms=%s)", dropped.get("rms"))
             else:
                 logger.info("a reply to a sound nobody made out was not played "
                             "(NOISE_REPLY_NEAR_RMS, rms=%s, %d letters heard)",
@@ -2648,8 +2873,10 @@ class GeminiProvider(VoiceProvider):
             try:
                 from app import turnlog
 
+                # (`cue`: the line a recital / an act claim was of -- CEREMONY_DROP_RECITAL / _ACT_CLAIM; an id only)
+                extra = {"cue": dropped["cue"]} if dropped.get("cue") else {}
                 turnlog.record("noise_reply_dropped", rms=dropped.get("rms"),
-                               letters=dropped.get("letters"), why=dropped.get("why"))
+                               letters=dropped.get("letters"), why=dropped.get("why"), **extra)
             except Exception:                              # pragma: no cover - belt
                 pass
         return [out for kept in owed for out in self._ack(kept)]
@@ -2719,6 +2946,123 @@ class GeminiProvider(VoiceProvider):
         if gate is not None:
             gate.mark_named(at)
 
+    def _paced(self, data: bytes) -> bytes:
+        """Her live voice at VOICE_PACE (app/voice_pace.py), stretched here -- before the reply
+        gates, the transcript budget and the session -- so every clock that counts her bytes
+        counts what the room hears. 1.0 (the default) = `data` itself, untouched. One stream per
+        turn: a turn's end flushes it (`_pace_flush`), an interruption drops it (`_pace_reset`),
+        and a new session, a pace changed, or one unfed for STALE_S starts a fresh one (a turn
+        whose end never reached here leaves nothing of itself in front of the next answer).
+        b"" while the stream is still taking in the head of a piece (voice_pace.HELD_BACK).
+        A stream that cannot be made or fed = her voice as it came for the rest of the call,
+        never an exception into the receive loop (that is read as the link dropping)."""
+        at = voice_pace.pace()
+        if at == 1.0 or getattr(self, "_pace_failed", False):
+            self._pace_stream = None
+            return data
+        now = time.monotonic()
+        try:
+            stream = getattr(self, "_pace_stream", None)
+            if stream is None or stream.pace != at or getattr(self, "_pace_session", None) is not self._session:
+                # (a stream of another session: a rejoin cut that turn -- its tail is not hers to play now)
+                stream = self._pace_stream = voice_pace.Stream(at)
+                self._pace_session = self._session
+            out = stream.feed(data)
+        except Exception:                                  # noqa: BLE001 -- her voice as it came, never none
+            logger.exception("VOICE_PACE: her voice could not be paced -- as it came for this call")
+            self._pace_failed = True
+            self._pace_stream = None
+            return data
+        self._pace_fed_at = now
+        self._pace_sent(len(out), now)
+        self._pace_watch_start()
+        return out
+
+    def _pace_sent(self, nbytes: int, now: float) -> None:
+        """When the page will have played all of her paced voice sent, by its bytes (the
+        session's `_play_until` counts the same way)."""
+        if nbytes:
+            self._pace_out_until = (max(getattr(self, "_pace_out_until", 0.0), now)
+                                    + nbytes / 2 / self.output_sample_rate)
+
+    def _pace_flush(self) -> bytes:
+        """The turn ended: the rest of its stretched voice (b"" when nothing was stretched)."""
+        stream = getattr(self, "_pace_stream", None)
+        self._pace_stream = None
+        if stream is None:
+            return b""
+        try:
+            return stream.flush()
+        except Exception:                                  # noqa: BLE001
+            logger.exception("VOICE_PACE: the end of her voice could not be paced")
+            self._pace_failed = True
+            return b""
+
+    def _pace_reset(self) -> None:
+        """The turn was cut (or held under a recorded line): what the stream held is dropped."""
+        self._pace_stream = None
+
+    def _pace_events(self, tail: bytes) -> list:
+        """A stream's tail as her output: through the transcript budget and the reply gates
+        (BareAckGate / NoiseReplyGate decide it with the rest of her turn -- it must reach them
+        BEFORE their close at turn_complete, or it is judged as the next turn's head)."""
+        if not tail:
+            return []
+        self._pace_sent(len(tail), time.monotonic())
+        out: list = []
+        self._out_budget.add_audio(len(tail))
+        released = self._out_budget.release()
+        if released:
+            self._remember("emma", released)
+            out.extend(self._picture_first(self._gated(ProviderEvent(kind="assistant_transcript", text=released))))
+        out.extend(self._picture_first(self._gated(ProviderEvent(kind="audio", audio=tail))))
+        return out
+
+    def _pace_drain(self) -> list:
+        """Her audio paused with no turn end (a tool call, a gap): the tail out now, as events --
+        or dropped when her output is held (a recorded line up, a held turn: never played)."""
+        if getattr(self, "_pace_stream", None) is None:
+            return []
+        if getattr(self, "_model_held_at", None) is not None or self._recording_now() is not None:
+            self._pace_reset()
+            return []
+        return self._pace_events(self._pace_flush())
+
+    def _pace_watch_start(self) -> None:
+        task = getattr(self, "_pace_watcher", None)
+        if task is not None and not task.done():
+            return
+        try:
+            self._pace_watcher = asyncio.get_running_loop().create_task(self._pace_watch())
+        except RuntimeError:                               # no loop (a direct call): no pause to watch
+            self._pace_watcher = None
+
+    async def _pace_watch(self) -> None:
+        """A pause in her live audio with no turn end (2 of 15 tool calls on 3.8 come with no
+        turn_complete before them; the model or the link slow): the stream's held-back tail
+        goes out once nothing new came for voice_pace.GAP_S and the page is DRY_LEAD_S from
+        having played all of her voice sent -- on time, not glued late to the next words, and
+        never mid-voice (a split while her voice is still queued clicks). Put straight on the
+        session's queue: nothing is awaited between the flush and the put, so nothing of the
+        receive loop can come between them."""
+        try:
+            while not self._closing and getattr(self, "_pace_stream", None) is not None:
+                now = time.monotonic()
+                due = max(getattr(self, "_pace_fed_at", 0.0) + voice_pace.GAP_S,
+                          getattr(self, "_pace_out_until", 0.0) - voice_pace.DRY_LEAD_S)
+                if now < due:
+                    await asyncio.sleep(due - now)
+                    continue
+                for event in self._pace_drain():
+                    self._event_queue.put_nowait(event)
+                return
+        except asyncio.QueueFull:
+            logger.warning("VOICE_PACE: the end of a paused voice found the queue full -- dropped")
+        except asyncio.CancelledError:
+            raise
+        except Exception:                                  # noqa: BLE001 -- a watch, not the call
+            logger.exception("VOICE_PACE: the pause watch failed")
+
     def _note_held(self, *, audio_bytes: int = 0, chars: int = 0) -> None:
         held = getattr(self, "_held_out", None) or {"audio_bytes": 0, "chars": 0}
         held["audio_bytes"] += audio_bytes
@@ -2763,6 +3107,21 @@ class GeminiProvider(VoiceProvider):
         all see the line as said; bounded, for a reply that never comes. `on=False`:
         that turn is over (or its text never went out)."""
         self._unquote_until = time.monotonic() + UNQUOTE_MAX_S if on else None
+
+    def _reads_a_line(self, text: str) -> bool:
+        """This text turn has her say a script line herself: a cue read live (event_cues arms `unquote_next_reply`
+        right before it sends) or card 2's nudge to give the cue's line (ceremony_follow.NUDGE_TEXT). The reply gate's
+        recital check leaves the turn after it alone (NoiseReplyGate.text_turn `read`). Never raises."""
+        until = getattr(self, "_unquote_until", None)
+        if until is not None and time.monotonic() <= until:
+            return True
+        try:
+            from app import ceremony_follow
+
+            mark = ceremony_follow.NUDGE_TEXT.split("]", 1)[0]
+            return (text or "").lstrip().startswith(mark)
+        except Exception:                                # noqa: BLE001
+            return False
 
     def _unquoted(self, text: str) -> str:
         until = getattr(self, "_unquote_until", None)
@@ -2850,6 +3209,7 @@ class GeminiProvider(VoiceProvider):
         # a read cue's picture waiting for the model's next words: this line is the
         # next answer now, and the model's output under it is held -- never shown
         self._picture_pending = None
+        self._bound_picture = None
         old = getattr(self, "_recorded", None)
         if old is not None:
             old["cut"] = True                    # one line at a time: the newer one goes
@@ -2872,7 +3232,10 @@ class GeminiProvider(VoiceProvider):
         if not rec.get("pushing"):
             self._recorded = None
 
-    def queue_picture(self, picture: dict) -> bool:
+    #: `queue_picture(bound=...)` is understood (app/scene_pictures.py asks before it puts a scene line's story up).
+    binds_pictures = True
+
+    def queue_picture(self, picture: dict, *, bound: str | None = None) -> bool:
         """The picture of a cue the model reads (app/event_cues.py read mode),
         called right after its text was sent. It goes out RIGHT AHEAD OF HER
         READING's first words (`_picture_first`, in `_receive_events`), as a
@@ -2887,9 +3250,19 @@ class GeminiProvider(VoiceProvider):
         picture), no socket or one a send just found closed (the text went
         nowhere: `send_text` notes it and returns), the call closing.
         `{"clear": True}`: the line's picture comes down -- or, never out yet, it
-        is simply not put up (a clear for it would take down whatever WAS up)."""
+        is simply not put up (a clear for it would take down whatever WAS up).
+
+        `bound` (a token: an Event scene line's story, app/scene_pictures.py -- review 29 Nov): the picture belongs
+        to the reply to THIS text and to nothing else. A read cue's waits up to PICTURE_PENDING_S for "her next
+        output", which under a guest's talk is not this line's: a guest who spoke before her first word got the
+        story ahead of HIS answer, a guest's tool call (3.8 ends the turn before calling) carried it over his
+        present_story, and an empty reply left it for whatever she said next. Bound, it is dropped (`_bound_drop`)
+        on the guest's voice (local VAD start, his transcript), on an `interrupted`, on a tool call, and at the end
+        of a turn that never carried it; it waits BOUND_PICTURE_S at most; and once out, a turn that ends with no
+        voice takes it back down (a clear) -- so does `take_back_picture(token)` (the caller's own READ_START_S)."""
         if isinstance(picture, dict) and picture.get("clear") is True:
             pending, self._picture_pending = getattr(self, "_picture_pending", None), None
+            self._bound_picture = None
             if pending is not None:
                 return True
             try:
@@ -2901,8 +3274,74 @@ class GeminiProvider(VoiceProvider):
         if (self._closing or session is None or getattr(self, "_closed_noted", None) is session
                 or self._recording_now() is not None):
             return False
-        self._picture_pending = {"data": dict(picture), "until": time.monotonic() + PICTURE_PENDING_S}
+        now = time.monotonic()
+        self._picture_pending = {"data": dict(picture), "bound": bound,
+                                 "until": now + (BOUND_PICTURE_S if bound else PICTURE_PENDING_S)}
+        # (a picture queued after it -- bound or not -- is the next reply's: the older one is no longer tracked)
+        self._bound_picture = ({"token": str(bound), "state": "pending", "voiced": False, "done": False}
+                               if bound else None)
         return True
+
+    def _bound_drop(self, why: str) -> None:
+        """A bound picture still waiting for her first output is not hers to carry any more (`queue_picture`)."""
+        pending = getattr(self, "_picture_pending", None)
+        bound = getattr(self, "_bound_picture", None)
+        if why == "interrupted" and bound is not None and bound["state"] == "shown":
+            bound["done"] = True                     # her line was cut: what comes next is another turn's
+        if pending is None or not pending.get("bound"):
+            return
+        self._picture_pending = None
+        self._bound_picture = None
+        from app import turnlog
+
+        turnlog.record("scene_picture_dropped", cue=str(pending["data"].get("cue") or "")[:48], why=why)
+
+    def _bound_voiced(self) -> None:
+        bound = getattr(self, "_bound_picture", None)
+        if bound is not None and bound["state"] == "shown":
+            bound["voiced"] = True
+
+    def _bound_turn_end(self) -> list:
+        """Her turn ended: a bound picture it never carried is dropped; one it carried with no voice comes down
+        (a clear) -- an empty reply must not leave the story standing. Carried with her voice: it stays up, as
+        any answer's picture does, and the next turn's output ends its tracking (`_picture_first`)."""
+        bound = getattr(self, "_bound_picture", None)
+        if bound is None:
+            return []
+        if bound["state"] == "pending":
+            self._bound_drop("no_reply")
+            return []
+        if not bound["voiced"]:
+            self._bound_picture = None
+            from app import turnlog
+
+            turnlog.record("scene_picture_dropped", cue="", why="no_voice")
+            return [ProviderEvent(kind="story_picture", data={"clear": True})]
+        bound["done"] = True
+        return []
+
+    def take_back_picture(self, token: str) -> str | None:
+        """The caller's take-back (app/scene_pictures.py, READ_START_S after the line went out), for ITS picture
+        only: still waiting = dropped; out with no voice yet = a clear goes to the page. What happened, or None."""
+        bound = getattr(self, "_bound_picture", None)
+        if bound is None or bound["token"] != str(token):
+            return None
+        if bound["state"] == "pending":
+            self._bound_drop("no_voice_in_time")
+            return "dropped"
+        if not bound["voiced"]:
+            self._bound_picture = None
+            try:
+                self._event_queue.put_nowait(ProviderEvent(kind="story_picture", data={"clear": True}))
+            except asyncio.QueueFull:
+                return None
+            return "cleared"
+        return None
+
+    def scene_picture_up(self) -> bool:
+        """A bound (scene line's) picture is waiting for, or up with, the answer under way or just ended -- the red
+        stop takes it down with that answer (app/event_cues.py `cut`)."""
+        return getattr(self, "_bound_picture", None) is not None
 
     def _picture_first(self, out: list) -> list:
         """Her output about to go to the session: a read cue's picture waiting for her
@@ -2911,10 +3350,18 @@ class GeminiProvider(VoiceProvider):
         leave it to a later answer."""
         pending = getattr(self, "_picture_pending", None)
         if pending is None or not out:
+            bound = getattr(self, "_bound_picture", None)
+            if out and bound is not None and bound["done"]:
+                self._bound_picture = None           # a later turn's output: the scene line's answer is over
             return out
         self._picture_pending = None
         if time.monotonic() > pending["until"]:
+            if pending.get("bound"):
+                self._bound_picture = None
             return out
+        bound = getattr(self, "_bound_picture", None)
+        if pending.get("bound") and bound is not None:
+            bound["state"] = "shown"
         return [ProviderEvent(kind="story_picture", data=pending["data"]), *out]
 
     def stop_line(self, *, hold_model: bool = False, clear: bool = False) -> dict:
@@ -2939,6 +3386,7 @@ class GeminiProvider(VoiceProvider):
         now = time.monotonic()
         # a read line's picture still waiting for her first word never goes up -- and
         # a clear for it would take down whatever WAS up instead
+        self._bound_picture = None                 # (the stop says what becomes of it, below)
         if getattr(self, "_picture_pending", None) is not None:
             self._picture_pending = None
             clear = False
@@ -3074,7 +3522,7 @@ class GeminiProvider(VoiceProvider):
             self._noise_reset()
             gate = getattr(self, "_noise_gate", None)
             if gate is not None:
-                gate.text_turn()
+                gate.text_turn(recorded=True)        # (the next voice is somebody's own words: NoiseReplyGate.segment)
             self._cue_answered()
             self._replied_since_end = True
             self._talk.emma(text)
@@ -3161,6 +3609,32 @@ class GeminiProvider(VoiceProvider):
             if self._recorded is rec:
                 self._recorded = None
 
+    #: What `line_tail` hands on: a recorded line's own events (`_play_recorded`, `_close_line_now`).
+    _LINE_TAIL_KINDS = ("audio", "assistant_transcript", "interrupted", "turn_complete", "story_picture")
+
+    async def line_tail(self, limit_s: float = 90.0):
+        """After `events()` has returned for good -- the call lost, its rejoins failed: the rest of a
+        recorded line still being pushed (`_play_recorded`), read off the queue nobody reads any more.
+        Her voice to the room needs no network, and without this the line's next put waits
+        RECORDED_PUT_WAIT_S and stops it mid-sentence. Only the CEREMONY_OFFLINE_KEEP keeper asks
+        (app/ceremony_offline.py), before it closes this provider; nothing else changes here.
+        Ends when no line is held or being pushed and nothing is queued, at `limit_s`, or on close.
+        A line asked for but not yet pushing counts (review 26 Nov: a press whose `play_recorded` ran in
+        the gap before this, its task not started, found the provider closed and answered `no_call`)."""
+        deadline = time.monotonic() + max(0.0, float(limit_s))
+        queue = self._event_queue
+        while time.monotonic() < deadline and not self._closing:
+            rec = self._recording_now()                  # (a hold past its bound is over, not waited for)
+            line = rec is not None and (bool(rec.get("pushing")) or not rec.get("cut"))
+            if not line and queue.empty():
+                return
+            try:
+                event = await asyncio.wait_for(queue.get(), 0.25)
+            except asyncio.TimeoutError:
+                continue
+            if event is not None and event.kind in self._LINE_TAIL_KINDS:
+                yield event
+
     def note_guest(self, text: str) -> None:
         """What the guest said, when it did not come through the recogniser
         (scripts/eval_live_qa.py sends its turns as text). Server-side
@@ -3193,6 +3667,9 @@ class GeminiProvider(VoiceProvider):
     def _input_event(self, text: str) -> ProviderEvent:
         self._talk.guest(text)
         self._remember("guest", text)
+        ack = getattr(self, "_ack_gate", None)
+        if ack is not None:
+            ack.guest(text)                          # a bare "Alright." to his own "No, thank you." plays
         gate = getattr(self, "_noise_gate", None)
         if gate is not None:
             gate.heard(text)
@@ -3211,6 +3688,9 @@ class GeminiProvider(VoiceProvider):
                              data={"utterance_id": self._input_turn_id})
 
     async def _stop_event_tasks(self) -> None:
+        watcher, self._pace_watcher = getattr(self, "_pace_watcher", None), None
+        if watcher is not None:
+            watcher.cancel()                         # (VOICE_PACE's pause watch: nobody reads the queue now)
         tasks, self._event_tasks = self._event_tasks, []
         for task in tasks:
             task.cancel()
@@ -3298,12 +3778,18 @@ class GeminiProvider(VoiceProvider):
         def just_reconnected() -> bool:
             return reconnected_at is not None and time.monotonic() - reconnected_at < REJOIN_SETTLE_S
 
+        last_read = None
         while True:
             # The session this pass reads. `_cut_over` (REPLY_STALL_S) may
             # replace it from outside this loop; then the old stream's end,
             # or its error as the socket closes, means "read the new one" --
             # not a drop to reconnect from a second time.
             reading = self._session
+            if last_read is not None and reading is not last_read:
+                # a rejoin (go_away, a drop, a cut-over): the old socket's turn ended without
+                # its turn_complete, so the text the filters still hold is that turn's
+                self._drop_turn_text()
+            last_read = reading
             try:
                 received_anything = False
                 async for message in reading.receive():
@@ -3379,8 +3865,17 @@ class GeminiProvider(VoiceProvider):
                     tool_call = getattr(message, "tool_call", None)
                     if tool_call and getattr(tool_call, "function_calls", None):
                         self._reply_seen("tool_call")
+                        # a guest's call that slipped in under a scene line (3.8 ends the turn before it calls):
+                        # the scene's story must not land on his answer (review 29 Nov)
+                        self._bound_drop("tool_call")
                         self._pending_tool_ids.update(
                             fc.id for fc in tool_call.function_calls if getattr(fc, "id", None))
+                        if getattr(message, "server_content", None) is None:
+                            # VOICE_PACE: her voice before the call is whole (2 of 15 calls on 3.8 come with
+                            # no turn_complete first): its tail goes ahead of the call, not after the tool's
+                            # wait or never. (A call riding with her audio: after that audio, below.)
+                            for event in self._pace_drain():
+                                yield event
                         await self._tool_batches.put(
                             (self._session, list(tool_call.function_calls)))
 
@@ -3434,11 +3929,14 @@ class GeminiProvider(VoiceProvider):
                         self._out_filter.reset()
                         self._out_budget.reset()
                         self._out_spacing.reset()
+                        self._pace_reset()                   # (VOICE_PACE: the cut turn's tail is not played)
                         if not pushing:
                             # (while a recorded line is pushing, these hold the
                             # LINE's turn: reset, its next words would be judged anew)
                             self._ack_reset()           # what it held was cut off anyway
+                            self._note_held_cut()
                             self._noise_reset()
+                        self._bound_drop("interrupted")
                         if not held and not pushing:
                             yield ProviderEvent(kind="interrupted")
                         # else: the model's own turn under (or begun under) the
@@ -3455,6 +3953,7 @@ class GeminiProvider(VoiceProvider):
                             self._input_finished = finished
                         text = content.input_transcription.text
                         if text:
+                            self._bound_drop("guest")
                             text = self._in_spacing.feed(text)
                             if text:
                                 yield self._input_event(text)
@@ -3485,11 +3984,30 @@ class GeminiProvider(VoiceProvider):
                         if held:
                             self._note_held(audio_bytes=len(data))
                             continue
+                        data = self._paced(data)             # VOICE_PACE (app/voice_pace.py); 1.0 = these bytes
+                        if not data:
+                            continue
                         self._out_budget.add_audio(len(data))
+                        # text the budget held (it came well ahead of her voice) goes
+                        # out as her audio makes room for it, before that audio
+                        # (TranscriptBudget, robot 28 Nov: pools_all's caption and beats)
+                        released = self._out_budget.release()
+                        if released:
+                            self._remember("emma", released)
+                            for event in self._picture_first(
+                                    self._gated(ProviderEvent(kind="assistant_transcript", text=released))):
+                                yield event
                         for event in self._picture_first(self._gated(ProviderEvent(kind="audio", audio=data))):
                             if event.kind == "audio" and getattr(self, "_answer_owed", None):
                                 # the guest is hearing this answer now
                                 self._answer_open, self._answer_owed = self._answer_owed, None
+                            if event.kind == "audio" and voiced:
+                                self._bound_voiced()
+                            yield event
+
+                    if (tool_call and getattr(tool_call, "function_calls", None)
+                            and not getattr(content, "turn_complete", False)):
+                        for event in self._pace_drain():     # (VOICE_PACE: a call riding with her audio)
                             yield event
 
                     if getattr(content, "turn_complete", False) and (held or pushing):
@@ -3502,12 +4020,15 @@ class GeminiProvider(VoiceProvider):
                         self._out_filter.reset()
                         self._out_spacing.reset()
                         self._out_budget.reset()
+                        self._pace_reset()                   # (a held turn's voice never plays)
                         if self._input_finished is not False:
                             user_tail = self._in_spacing.flush()
                             if user_tail:
                                 yield self._input_event(user_tail)
                             self._input_turn_id = None
                         self._end_model_turn()
+                        for event in self._bound_turn_end():
+                            yield event
                         if not pushing:
                             # nothing of the line is in the reply gates now: what they
                             # still hold is this cut turn's, never the next one's
@@ -3515,6 +4036,11 @@ class GeminiProvider(VoiceProvider):
                             self._ack_reset()
                             yield ProviderEvent(kind="turn_complete")
                     elif getattr(content, "turn_complete", False):
+                        # VOICE_PACE: the last of her stretched voice (what the stream holds back,
+                        # voice_pace.HELD_BACK) goes out ahead of the turn's end, as her audio does
+                        # (through the gates BEFORE their close below: _pace_events)
+                        for event in self._pace_events(self._pace_flush()):
+                            yield event
                         spoke = self._model_out_at is not None
                         self._model_out_at = None
                         self._answer_open = self._answer_owed = None   # the answer reached its end
@@ -3534,6 +4060,7 @@ class GeminiProvider(VoiceProvider):
                             yield event
                         for event in self._picture_first(self._ack_close()):
                             yield event
+                        self._out_budget.close()           # still held: no audio ever came for it
                         if self._out_budget.dropped:
                             logger.warning("output transcript ran %d chars ahead of its audio "
                                            "(model reasoning in the transcript?) — not shown",
@@ -3550,6 +4077,8 @@ class GeminiProvider(VoiceProvider):
                             if user_tail:
                                 yield self._input_event(user_tail)
                             self._input_turn_id = None
+                        for event in self._bound_turn_end():
+                            yield event
                         yield ProviderEvent(kind="turn_complete")
 
                 if await self._cut_over_elsewhere(reading):
@@ -3604,7 +4133,9 @@ class GeminiProvider(VoiceProvider):
                 # Closed for quota mid-session (review 27 Oct): the same model
                 # resumed is the same model at its quota -- a fresh session on
                 # the fallback (its own quota), the pending question asked again.
-                fell_back = _model_refused(exc) and self._fall_back("drop", str(exc)[:160])
+                # A quota only (`_quota_refused`): "1008 Requested entity was not found" closing a call that ran on
+                # the model a moment ago is the session, not the model (robot 29 Nov, twice) -- the rejoin finds out.
+                fell_back = _quota_refused(exc) and self._fall_back("drop", str(exc)[:160])
                 if fell_back:
                     self._fresh_after_fallback = True
                 # ...even right after a reconnect: `just_reconnected` stops a

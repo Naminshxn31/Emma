@@ -101,7 +101,9 @@ def rows(doc: dict, *, voice_base: Path | None = None, clips: bool = True) -> li
                 # `step` = the scene's title: the staff page shows no step numbers, the cue id is the handle
                 out.append(row(cues[step["cue"]], scene["n"], scene.get("title_th") or "", True))
     for cid, cue in cues.items():
-        if cid not in used and (cue.get("th") or cue.get("en")):
+        # outside the order: approved lines only (30 Nov, chat aa) -- the backup quotation line yes; a line taken out of
+        # the order and back to draft (s07_l07, owner "หุ่นจะไม่มีเป็นอันขาด") is no line the show team subtitles
+        if cid not in used and (cue.get("th") or cue.get("en")) and event_script.approved(cue):
             out.append(row(cue, cue.get("scene"), "", False))
     return out
 
@@ -167,8 +169,9 @@ def render_doc(doc: dict, **kw) -> str:
         "- TIMING-TOTAL",
         "- **SHOW TEAM** rows are not Emma's: the LED, the videos, the lights, the curtain, the globe, the box. Staff "
         "tick them on the page once they have really happened; Emma's \"…เรียบร้อยแล้ว\" line always comes after its tick.",
-        "- Numbers are the approved ones: the beach is **about 600 metres in a straight line**, the indoor facilities "
-        "**around 2,500 square metres (the sales team's estimate)**. The LED must show the same.",
+        "- Numbers are the approved ones: the beach is **about 600 metres in a straight line**, the project has "
+        "**over 900 units** (Thai: 900 กว่ายูนิต), the common facilities are **about 10,000 square metres in total** "
+        "-- the last two changed on 28 Nov 2026 at Khun Miki's request. The LED must show the same.",
         "- A line is said on stage only once the owner has approved it (`scripts/approve_event_script.py`); a draft "
         "is never said.", ""]
     out[out.index("- TIMING-TOTAL")] = (

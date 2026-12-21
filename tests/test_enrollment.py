@@ -195,7 +195,9 @@ def test_every_save_logs_its_pair_table_by_pose_and_never_the_name(caplog):
 
     src = Path(enrollment.__file__).read_text(encoding="utf-8")
     after = src.split("            _log_batch(keys, vecs)\n", 1)
-    assert len(after) == 2 and "refusal = review(vecs, name)" in after[1][:400]
+    # (1500, not 400: the booth's trim sits between them since 28 Nov -- still before any refusal)
+    assert len(after) == 2 and "refusal = review(vecs, name)" in after[1][:1500]
+    assert "return {\"ok\": False" not in after[1][:after[1].index("refusal = review(vecs, name)")]
     assert "def _log_batch(keys: list[str], vecs: list[np.ndarray]) -> None:" in src
 
 
@@ -2016,3 +2018,172 @@ def test_the_call_screen_never_gets_the_station_exception(monkeypatch, tmp_path)
 
     assert result["ok"] is False
     assert list((root / "Tom_2").iterdir()) == []
+
+
+def test_consistent_shots_keeps_the_largest_group_with_a_front_pose():
+    """The scan booth's trim (owner 28 Nov): the largest group linked at LINK_FLOOR; None under three shots or with
+    no front pose. Unit vectors built so the pairs are known."""
+    rng = np.random.default_rng(5)
+    base = rng.normal(size=512).astype(np.float32)
+    base /= np.linalg.norm(base)
+
+    def near(seed):
+        v = base + 0.3 * np.random.default_rng(seed).normal(size=512).astype(np.float32) / 22.6
+        return (v / np.linalg.norm(v)).astype(np.float32)
+
+    def far(seed):
+        v = np.random.default_rng(seed).normal(size=512).astype(np.float32)
+        return (v / np.linalg.norm(v)).astype(np.float32)
+
+    keys = ["front", "side_a", "side_b", "far", "front2"]
+    same = [near(i) for i in range(5)]
+    assert enrollment.consistent_shots(same, keys) == [0, 1, 2, 3, 4]
+    one_off = list(same)
+    one_off[3] = far(99)
+    assert enrollment.consistent_shots(one_off, keys) == [0, 1, 2, 4]
+    # the majority is somebody without a front pose: refused, never filed under the guest's name
+    majority = [near(1), far(10), far(10), far(10), far(11)]               # three alike, none of them a front pose
+    assert enrollment.consistent_shots(majority, keys) is None
+    assert enrollment.consistent_shots([near(1), far(2), far(3), far(4), near(5)], keys) is None   # two alike only
+
+
+def test_session_save_trims_only_when_asked(tmp_path, monkeypatch):
+    monkeypatch.setattr(enrollment, "ENROLLED", tmp_path / "enrolled")
+    rng = np.random.default_rng(3)
+    base = rng.normal(size=512).astype(np.float32)
+    base /= np.linalg.norm(base)
+    shots = []
+    for i, step in enumerate(enrollment.STEPS):
+        v = base + 0.3 * rng.normal(size=512).astype(np.float32) / 22.6
+        shots.append({"vec": (v / np.linalg.norm(v)).astype(np.float32), "crop": np.full((40, 40, 3), i * 30, np.uint8),
+                      "step": step["key"], "width": 300, "side": 0})
+    odd = rng.normal(size=512).astype(np.float32)
+    shots[1]["vec"] = (odd / np.linalg.norm(odd)).astype(np.float32)
+    s = enrollment.Session(pending=[dict(x) for x in shots])
+    assert s.save("ทดสอบ")["ok"] is False                                 # the station: refused, as ever
+    t = enrollment.Session(pending=[dict(x) for x in shots])
+    r = t.save("ทดสอบสอง", trim=True)
+    assert r["ok"] is True and r["dropped"] == ["side_a"] and r["link"] < enrollment.LINK_FLOOR and r["total"] == 4
+
+
+# ---- the scan booth's guest lock (owner 28 Nov: "ทำไมให้มันโฟกัสคนหน้าพอ") ---------------------------------------------
+
+def _unit(seed):
+    v = np.random.default_rng(seed).normal(size=512).astype(np.float32)
+    return (v / np.linalg.norm(v)).astype(np.float32)
+
+
+def _near(v, seed, amount=0.25):
+    w = v + amount * _unit(seed)
+    return (w / np.linalg.norm(w)).astype(np.float32)
+
+
+@pytest.fixture
+def two_faces(monkeypatch):
+    """A frame with the guest (smaller, farther) and somebody nearer the lens (bigger). Detection and description
+    stood in for; the vectors say who is who."""
+    guest = _unit(1)
+    kps = np.zeros((5, 2), np.float32)
+    faces_now = {}
+
+    def locate(image, det_size=None):
+        stranger = faces.Face((100, 100, 520, 520), 0.9, None, kps)       # 420 px: the biggest
+        mine = faces.Face((700, 150, 1000, 450), 0.9, None, kps)          # 300 px: the guest
+        faces_now.update(stranger=stranger, guest=mine)
+        return [stranger, mine]
+
+    def describe(image, face, det_size=640):
+        face.vec = _near(guest, 7) if face is faces_now["guest"] else _unit(99)
+        return face
+
+    monkeypatch.setattr(faces, "locate", locate)
+    monkeypatch.setattr(faces, "describe", describe)
+    monkeypatch.setattr(enrollment, "head_pose", lambda face: (0.3, 0.0))   # turned: the side_a pose
+    return guest, faces_now
+
+
+def _front_taken(guest, lock):
+    shot = {"vec": guest, "crop": np.zeros((4, 4, 3), np.uint8), "step": "front", "width": 300, "side": 0}
+    return enrollment.Session(pending=[shot], guest_lock=lock)
+
+
+def test_after_the_first_shot_the_locked_scan_follows_its_guest_not_the_biggest_face(two_faces):
+    guest, now = two_faces
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    locked = _front_taken(guest, True)
+    seen = locked.judge(frame, 1280)
+    assert tuple(seen["box"]) == now["guest"].bbox and "หน้าในภาพ" not in seen.get("reason", "")
+    shot = locked.capture(frame, 1280)
+    assert shot["ok"] is True and float(np.dot(locked._pending[-1]["vec"], guest)) > 0.8
+    # The station (no lock) as it was: two faces this close in size = "one at a time".
+    plain = _front_taken(guest, False)
+    assert "หน้าในภาพ" in plain.judge(frame, 1280)["reason"]
+    assert plain.capture(frame, 1280)["ok"] is False
+
+
+def test_a_frame_without_the_guest_in_it_is_not_taken_as_them(two_faces, monkeypatch):
+    guest, now = two_faces
+    monkeypatch.setattr(faces, "describe", lambda image, face, det_size=640: setattr(face, "vec", _unit(
+        5 if face is now["guest"] else 6)) or face)                       # neither face is the guest
+    locked = _front_taken(guest, True)
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    assert locked.capture(frame, 1280)["ok"] is False and len(locked._pending) == 1
+
+
+def test_the_first_shot_of_a_locked_scan_takes_the_clearly_nearest_face(monkeypatch):
+    kps = np.zeros((5, 2), np.float32)
+    monkeypatch.setattr(faces, "locate", lambda image, det_size=None: [
+        faces.Face((100, 100, 560, 560), 0.9, None, kps), faces.Face((800, 200, 1070, 470), 0.9, None, kps)])
+    # 460 px against 270 px: 2.9x the area -- over LOCK_DOMINANT, under faces.DOMINANT_RATIO
+    monkeypatch.setattr(enrollment, "head_pose", lambda face: (0.0, 0.0))
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    locked = enrollment.Session(guest_lock=True)
+    assert "หน้าในภาพ" not in locked.judge(frame, 1280).get("reason", "")
+    plain = enrollment.Session()
+    assert "หน้าในภาพ" in plain.judge(frame, 1280)["reason"]
+
+
+def test_a_face_far_ahead_of_the_others_but_unlike_the_guest_is_not_them(two_faces, monkeypatch):
+    """LOCK_FLOOR, not only LOCK_MARGIN: ahead of everybody else by plenty, and still not alike enough."""
+    guest, now = two_faces
+    other = _unit(77)
+    other = other - float(np.dot(other, guest)) * guest
+    other = (other / np.linalg.norm(other)).astype(np.float32)        # orthogonal to the guest
+
+    def mix(sim):
+        v = sim * guest + np.sqrt(1 - sim * sim) * other
+        return (v / np.linalg.norm(v)).astype(np.float32)
+
+    monkeypatch.setattr(faces, "describe", lambda image, face, det_size=640: setattr(face, "vec", mix(
+        enrollment.LOCK_FLOOR - 0.05 if face is now["guest"] else -0.2)) or face)
+    frame = np.zeros((720, 1280, 3), np.uint8)
+    locked = _front_taken(guest, True)
+    assert locked.capture(frame, 1280)["ok"] is False and len(locked._pending) == 1
+    monkeypatch.setattr(faces, "describe", lambda image, face, det_size=640: setattr(face, "vec", mix(
+        enrollment.LOCK_FLOOR + 0.05 if face is now["guest"] else -0.2)) or face)
+    assert locked.capture(frame, 1280)["ok"] is True                  # just over it: theirs
+
+
+def test_a_scan_without_the_step_back_is_four_poses_and_no_come_closer_first(monkeypatch):
+    """The scan booth (owner 30 Nov "พวกเดินถอยหลังเอาออกได้ไหม", BOOTH_STEP_BACK off): no distance pose -- and so no
+    room to leave for it: a 140px first shot, which a five-pose scan sends closer, is taken. The robot's own scan
+    page (Session()) keeps all five."""
+    monkeypatch.setattr(faces, "describe", lambda img, f, det_size=640: f)
+    five = enrollment.Session()
+    assert [s["key"] for s in five.state()["steps"]] == [s["key"] for s in enrollment.STEPS]
+    monkeypatch.setattr(faces, "locate", lambda img, det_size=640: [_FakeFace(0.0, 140, _view(1))])
+    assert five.judge(FRAME, 1280)["reason"].startswith("เข้ามาใกล้อีกนิด (140px ขอ 163px")
+    assert five.capture(FRAME, 1280)["ok"] is False
+    four = enrollment.Session(step_back=False)
+    keys = [s["key"] for s in enrollment.STEPS if s["axis"] != "distance"]
+    assert [s["key"] for s in four.state()["steps"]] == keys == ["front", "side_a", "side_b", "front2"]
+    assert four.judge(FRAME, 1280)["ok"] is True
+    caps = []
+    for found in ([_FakeFace(0.0, 140, _view(1))], [_FakeFace(-0.3, 200, _view(2))],
+                  [_FakeFace(0.3, 200, _view(3))], [_FakeFace(0.0, 200, _view(5))]):
+        monkeypatch.setattr(faces, "locate", lambda img, det_size=640, found=found: list(found))
+        caps.append(four.capture(FRAME, 1280))
+    assert [c["ok"] for c in caps] == [True, True, True, True], [c.get("reason") for c in caps]
+    assert [s["step"] for s in caps[-1]["shots"]] == keys
+    assert caps[-1]["step"] is None and caps[-1]["prompt"] == "ครบแล้ว — กดบันทึกได้"
+    assert not any(s["skipped"] for s in four.state()["steps"])

@@ -13,7 +13,8 @@ word**:
 
 A heard stop ("หยุด", "stop": router.stop_route) cuts her voice and calls the
 stop tool the session offers (stop_moving / move_body(stop)) -- the one tool
-this provider ever calls; it never moves anything.
+this provider ever calls; it never moves anything. Except in the Emma Ceremony
+app's call (owner 25 Nov): there a heard stop is silent -- see `_heard_segment`.
 
 A story goes out exactly as present_story's does online: tool_call, then the
 tool_result with `stories.tool_result(topic)` (the face draws it, story_shown
@@ -76,6 +77,17 @@ def _cue_only_closed() -> bool:
         return False
 
 
+def _ceremony_refuses_voice_stop() -> bool:
+    """The Emma Ceremony app's call: a heard stop is not honored (owner 25 Nov; robot_nav's
+    probe, the one stop_moving asks). Never raises: a probe that fails is False -- the stop goes."""
+    try:
+        from app import robot_nav
+
+        return robot_nav.ceremony_refuses_voice_stop()
+    except Exception:                                    # noqa: BLE001
+        return False
+
+
 def _own_gate(vad_floor: float | None):
     """The session's VAD gate, built like GeminiProvider's (vad_gate.for_session:
     the same floor, grace, speaker focus and per-session detector). Offline
@@ -103,7 +115,8 @@ class OfflineProvider(VoiceProvider):
     auto_resumes = False
 
     def __init__(self, voice: str, instructions: str, greeting: str | None = None,
-                 use_tools: bool = True, vad_floor: float | None = None) -> None:
+                 use_tools: bool = True, vad_floor: float | None = None, *,
+                 listens: bool = True) -> None:
         super().__init__(voice, instructions)
         from app.offline import router
         from app.talk_lang import TalkLanguage
@@ -114,11 +127,16 @@ class OfflineProvider(VoiceProvider):
         #: opening greeting: offline that is the approved offline greeting.
         self.greeting = greeting
         self.use_tools = use_tools
-        self._vad_gate = _own_gate(vad_floor)
+        #: False = the ceremony's keeper (app/ceremony_offline.py, CEREMONY_OFFLINE_KEEP): only the
+        #: recorded lines staff press go out -- no gate, no recognizer loaded (0.9 GB and a core on the
+        #: robot), no route, no greeting, every server text dropped. "No live answers" by construction:
+        #: nothing heard can reach a line. Default True = the backup exactly as it was.
+        self.listens = bool(listens)
+        self._vad_gate = _own_gate(vad_floor) if self.listens else None
         if self._vad_gate is not None:
             # The segment's audio is what the recognizer decodes.
             self._vad_gate.keep_audio = True
-        else:
+        elif self.listens:
             logger.warning("offline provider: no local VAD (data/wake/silero_vad.onnx) -- "
                            "it cannot hear; taps and greetings still work")
         #: When the gate last closed a segment, and whether a reply (or a
@@ -147,6 +165,12 @@ class OfflineProvider(VoiceProvider):
     async def __aenter__(self) -> OfflineProvider:
         from app.offline import asr, lines, router
 
+        if not self.listens:
+            # the ceremony's keeper: no lines of its own, no recognizer, no catalog -- nothing to load
+            from app import turnlog
+
+            turnlog.record("offline_session", ears=False)
+            return self
         # Nothing here can fail for want of a network: an offline session
         # always opens. What it cannot do is said once, in the log.
         status = lines.status()
@@ -230,6 +254,16 @@ class OfflineProvider(VoiceProvider):
         """An instruction meant for a model -- see the module doc."""
         from app.offline import router
 
+        if not self.listens:
+            # the ceremony's keeper: a scene's "say it yourself", a follow-up, a greeting -- each a line
+            # of a model's; none is a press, so none is said. Its turn ends here and now: the server
+            # cleared `turn_idle` for the answer it sent this for (events.announce), and a turn that
+            # never ends held every press after it up to VOICE_WAIT_S (15 s) -- one empty turn_complete,
+            # what Gemini sends for a turn with nothing in it.
+            logger.debug("offline (ceremony): server text dropped (%d chars)", len(text or ""))
+            if not self._closing:
+                await self._events.put(ProviderEvent(kind="turn_complete"))
+            return
         injected = router.classify_injected(text)
         if injected.kind == "ignore":
             logger.debug("offline: server text with no offline meaning -- dropped (%d chars)",
@@ -243,7 +277,9 @@ class OfflineProvider(VoiceProvider):
     # ---- out ----
 
     async def events(self):
-        if self._worker is None:
+        if self._worker is None and self.listens:
+            # (the ceremony's keeper has no worker: nothing is ever heard, decoded or routed --
+            # its lines are pushed by `play_recorded` straight onto this queue)
             self._worker = asyncio.create_task(self._run(), name="offline-provider")
         while True:
             event = await self._events.get()
@@ -356,7 +392,14 @@ class OfflineProvider(VoiceProvider):
         else:
             route = router.route(text, lang, self._route_state, now=now, expecting=expecting,
                                  stories_on=self._stories_on())
-        if route.action != "stop" and _cue_only_closed():
+        if route.action == "stop" and _ceremony_refuses_voice_stop():
+            # The Emma Ceremony app's call (owner 25 Nov, "ไม่ฟังภาษาไทยกับคำว่าหยุด"): a heard stop
+            # neither cuts her line nor reaches the stop tool -- the online road's stop_moving /
+            # move_body(stop) refuse it too (app/robot_nav.py `voice_stop_refused`); staff's red stop
+            # and the E-stop are the ceremony's stops. Silent, before the cue-only rule below,
+            # which lets a stop through.
+            route = router.Route("silent", why="voice_stop_ignored")
+        elif route.action != "stop" and _cue_only_closed():
             # a cue-only ceremony (the audio still went up: the robot moves, and a spoken
             # stop must be heard): nothing but a stop is hers to answer -- NoiseReplyGate's
             # "cue_only" on the online road

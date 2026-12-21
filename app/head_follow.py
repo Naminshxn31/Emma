@@ -667,6 +667,24 @@ def _pageant() -> bool:
         return False
 
 
+#: Card 1's hold re-sends the trimmed centre only while the app's own centring of the last accepted look is this far off
+#: at least: the app centres a head told nothing for HeadLook.IDLE_CENTRE_MS (10 s) -- once it has, the head stands at the
+#: app's untrimmed centre, and the trimmed one sent then would BE a move.
+TOUR_HOLD_WITHIN_S = 8.0
+
+
+def _arm_moved_since(wall: float) -> bool:
+    """The app reported a body row (a handshake's group 6, a rest's group 99, the pageant, any gesture -- each moves the
+    head itself) after `wall` (time.time()). Unreadable = moved: no re-send on a guess. Never raises."""
+    try:
+        from app import robot_body
+
+        at = robot_body.STATE.get("at")
+        return at is not None and float(at) >= float(wall)
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _tour() -> bool:
     """Card 1's tour holds the head still from its press to its end (owner 23 Nov: "ไม่ต้องให้หุ่นขยับหัวนะ";
     app/event_tour.py). Never raises."""
@@ -936,6 +954,10 @@ class HeadFollow:
         self.pan = 0                       # where the head was last told (believed)
         self.tilt = 0
         self.confirmed = (0, 0)            # ...and the last look the app accepted
+        # ...when that look was sent (monotonic, and the wall clock robot_body's rows are stamped by): card 1's hold
+        # (`_tour_hold`) re-sends it only well inside the app's own 10 s centring of it, with no arm move since
+        self.confirmed_at = -math.inf
+        self.confirmed_wall = 0.0
         self.seq = 0
         self.pending: dict | None = None   # the look whose answer has not come
         self.answers: dict[int, tuple[bool, str | None, int | None]] = {}
@@ -996,6 +1018,7 @@ class HeadFollow:
         self.pending = None
         if accepted:
             self.confirmed = (pending["pan"], pending["tilt"])
+            self.confirmed_at, self.confirmed_wall = pending["at"], float(pending.get("wall") or 0.0)
             if ms is not None and pending["why"] != "hold":
                 self.settle_at = pending["at"] + ms / 1000.0 + CAMERA_LAG_S
                 _HEAD["settle_at"] = self.settle_at
@@ -1061,6 +1084,7 @@ class HeadFollow:
             _HEAD["known"] = False
             self._unlock(now, "tour")
             self.voice_aim_until = -math.inf
+            await self._tour_hold(now)
             return
         if _ceremony_still(self.session):
             # CEREMONY_HEAD_STILL (owner 24 Nov): in the ceremony the head is the ONE thing that does not move -- the
@@ -1193,6 +1217,24 @@ class HeadFollow:
         """Re-send a pose held off centre before the app's 10 s centring."""
         if (self.pan, self.tilt) != (0, 0) and now - self.sent_at >= HOLD_RESEND_S:
             await self._send(self.pan, self.tilt, now, "hold", force=True)
+
+    async def _tour_hold(self, now: float) -> None:
+        """Card 1's tour: no look -- but the head is not left to the APP either (walking review 29 Nov). With a pan trim
+        (HEAD_PAN_TRIM_PCT) the still head stands at the TRIMMED centre, and the app takes a head told nothing for 10 s
+        to its own untrimmed one (HeadLook.IDLE_CENTRE_MS): a move of its own ~10 s into card 1, the walk out under way.
+        So the same trimmed centre is re-sent every TRIM_RESEND_S ("hold": the same pose, no move) while ALL of: a trim;
+        the last look told AND accepted was that centre, its answer in, sent under TOUR_HOLD_WITHIN_S ago (the app has
+        not centred it itself yet); no body row since that look (a handshake's group 6, a rest's group 99, the pageant
+        move the head themselves -- a centre after them would move it: left where they put it, as before). Nothing else."""
+        if not getattr(settings, "head_pan_trim_pct", 0):
+            return
+        if (self.pan, self.tilt) != (0, 0) or self.confirmed != (0, 0) or self.pending is not None:
+            return
+        if now - self.sent_at < TRIM_RESEND_S or now - self.confirmed_at >= TOUR_HOLD_WITHIN_S:
+            return
+        if _arm_moved_since(self.confirmed_wall):
+            return
+        await self._send(0, 0, now, "hold", force=True)
 
     def _first_person(self, cue: dict, now: float) -> dict:
         """HEAD_FOLLOW_FIRST: the cue the head follows -- the first person it
@@ -1547,7 +1589,7 @@ class HeadFollow:
             self.last_step = {"track": track, "bearing": float(bearing),
                               "turn_deg": (pan - self.pan) / 100.0 * pan_full}
         self.pending = {"seq": self.seq, "pan": pan, "tilt": tilt, "at": now, "why": why,
-                        "prev_settle": self.settle_at, "blocked": blocked}
+                        "prev_settle": self.settle_at, "blocked": blocked, "wall": time.time()}
         moved = (pan, tilt) != (self.pan, self.tilt) or why != "hold"
         self.pan, self.tilt, self.sent_at = pan, tilt, now
         if moved:

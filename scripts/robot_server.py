@@ -112,6 +112,9 @@ EXTRA_GLOBS = [
     # the next start tried again. Same space on both sides (local MiniLM; the
     # robot's ONNX measured equal), so the PC's file loads as is.
     "data/projects/*/sales/faq_embeddings.npz",
+    # ...and in another local model's space (retrieval.model_cache_path: one file per model,
+    # MiniLM's keeps the name above -- bge-m3 int8 on the robot since 9 Dec)
+    "data/projects/*/sales/faq_embeddings.*.npz",
     # slide text/index only: no robot tool shows slide images (slides is not
     # in the robot's TOOL_GROUPS), and the 183 JPEGs are 78 MB over adb
     "data/projects/*/presentations/**/*.json", "data/projects/*/presentations/**/*.npz",
@@ -170,7 +173,9 @@ FETCH_ON_ROBOT = {
 #: never asks for.
 ENV_DROP = {"OPENAI_API_KEY", "PRINTER_NAME", "PDF_PRINT_EXE", "ROBOT_ARM_ADB", "ROBOT_ARM_ADB_SERIAL",
             "ELEVENLABS_API_KEY", "BOOTH_PIN", "BOOTH_CONSENT_UNTIL", "BOOTH_CONTROLLER", "BOOTH_CONTACT",
-            "BOOTH_STATION", "BOOTH_RETURN_URL", "GUEST_SYNC_URL", "GUEST_SYNC_CERT"}
+            "BOOTH_STATION", "BOOTH_RETURN_URL", "GUEST_SYNC_URL", "GUEST_SYNC_CERT",
+            # the project computer's copy of the booth's guests (29 Nov): the booth's and that computer's, never the robot's
+            "GUEST_ARCHIVE_URL", "GUEST_ARCHIVE_CERT", "GUEST_ARCHIVE_DIR"}
 #: .env keys whose robot value is robot.env's alone: this PC's line is never
 #: carried over. OFFLINE_FALLBACK (review 26 Oct, reproduced): the owner
 #: trying the backup on this PC (docs/emma-offline-mode.md step 3) and then
@@ -178,7 +183,16 @@ ENV_DROP = {"OPENAI_API_KEY", "PRINTER_NAME", "PDF_PRINT_EXE", "ROBOT_ARM_ADB", 
 #: -- 0.9 GB of recognizers fetched, beside a lines file of drafts -- while
 #: the lock test, which reads robot.env, stayed green. Now robot.env is the
 #: only switch for the robot and the lock reads the file that decides.
-ROBOT_ENV_ONLY = {"OFFLINE_FALLBACK"}
+#: CEREMONY_OFFLINE_KEEP (26 Nov, app/ceremony_offline.py) for the same reason: trying it on this PC
+#: must not turn the ceremony's outage mode on for the robot.
+ROBOT_ENV_ONLY = {"OFFLINE_FALLBACK", "CEREMONY_OFFLINE_KEEP"}
+#: .env keys that stay on this PC once their replacement is fully set. INVENTORY_SUPABASE_KEY
+#: (28 Nov): the sales inventory's service-role key bypasses RLS and could write any row; with the
+#: program account's three settings set (app/inventory_auth.py, role "customer", reads only) the
+#: server reads as that account and never uses the key -- so the robot does not get it. Any of the
+#: three blank = the key still goes: then it is the robot's only way to the inventory.
+DROP_WHEN_SET = {"INVENTORY_SUPABASE_KEY": ("INVENTORY_SUPABASE_EMAIL", "INVENTORY_SUPABASE_PASSWORD",
+                                            "INVENTORY_SUPABASE_PUBLISHABLE_KEY")}
 SECRET_FILES = {"certs/lan-key.pem": "certs/lan-key.pem"}
 #: Pushed by `secrets` when this PC has them. data/room-screens.json holds each
 #: room PC's agent key (app/room_screens.py; robot.env points ROOM_SCREENS_FILE
@@ -208,6 +222,20 @@ def parse_env(text: str) -> list[tuple[str, str]]:
     return out
 
 
+def _env_value_set(raw: str | None) -> bool:
+    """A .env value as python-dotenv (the server's reader) gets it is not
+    blank: quotes dropped, an unquoted value's ` # comment` cut -- a value
+    that STARTS with "#" is a value to dotenv, so it counts here too. Same
+    answer as the server's "is the account configured" (DROP_WHEN_SET: the
+    key stays home exactly when the server would not use it)."""
+    v = (raw or "").strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        v = v[1:-1]
+    else:
+        v = re.split(r"\s#", v, maxsplit=1)[0]
+    return bool(v.strip())
+
+
 def compose_env(pc_env: str, overrides: str) -> str:
     """The robot's .env: this PC's, minus ENV_DROP, with robot.env on top
     (robot.env holds no secrets; it is tracked). Key order is the PC's.
@@ -221,6 +249,11 @@ def compose_env(pc_env: str, overrides: str) -> str:
     for k, v in parse_env(pc_env):
         if k not in ENV_DROP and k not in ROBOT_ENV_ONLY:
             pc[k] = v                     # dict: first position, last value
+    merged = {**pc, **over}
+    for key, needs in DROP_WHEN_SET.items():
+        if all(_env_value_set(merged.get(n)) for n in needs):
+            pc.pop(key, None)
+            over.pop(key, None)
     out = ["%s=%s" % (k, over.pop(k) if k in over else v) for k, v in pc.items()]
     for k, v in over.items():
         out.append("%s=%s" % (k, v))
@@ -312,6 +345,10 @@ def event_clip_files(root: Path = ROOT) -> set[str]:
     # missing on the robot: the tease said nothing and the walk went on without it
     named += [spot["show"][k].get("file") for spot in (doc.get("spots") or {}).values() if isinstance(spot, dict)
               and isinstance(spot.get("show"), dict) for k in ("first", "arrive") if isinstance(spot["show"].get(k), dict)]
+    # ... and card 2's opener (app/event_order.py `_card_two_opener`, 25 Nov: top-level `card2_open`) -- the deploy's
+    # dry run before the evening rehearsal listed 11 files and not its take: on the robot it would answer "missing"
+    if isinstance(doc.get("card2_open"), dict):
+        named.append(doc["card2_open"].get("file"))
     for name in named:
         if isinstance(name, str) and name.startswith("data/events/clips/") and ".." not in name and (root / name).is_file():
             out.add(name)
@@ -390,8 +427,10 @@ def story_asset_files(root: Path = ROOT) -> set[str]:
     return out
 
 
-#: The ceremony film's opening clip (app/ceremony_slides.py IDLE_CLIP).
+#: The ceremony film's opening clip (app/ceremony_slides.py IDLE_CLIP) and its last frame as a still (IDLE_STILL: the
+#: held logo while the clip has not drawn that frame -- shipped whether or not a slide names it).
 CEREMONY_IDLE_CLIP = "c_logo_reveal"
+CEREMONY_IDLE_STILL = "c_logo_end"
 #: The debut on card 1 (app/ceremony_reveal.py): its settings name its sound and its video
 #: (app/ceremony_slides.py reveal_sound_id / reveal_video_id; these ids when they do not).
 CEREMONY_REVEAL = ("data", "ceremony", "reveal.json")
@@ -432,7 +471,7 @@ def ceremony_film_files(root: Path = ROOT) -> set[str]:
     except (OSError, ValueError):
         return set()
     rows = rows.get("assets") if isinstance(rows, dict) else rows
-    used: set[str] = {CEREMONY_IDLE_CLIP} | _reveal_ids(root)
+    used: set[str] = {CEREMONY_IDLE_CLIP, CEREMONY_IDLE_STILL} | _reveal_ids(root)
     for path in [root / "data" / "ceremony" / "floor1_ceremony.slides.json"] + sorted((root / "data" / "ceremony" / "slides").glob("*.json")):
         try:
             _asset_ids(json.loads(path.read_text(encoding="utf-8")), used)
@@ -841,6 +880,96 @@ def remote_manifest(robot: Robot) -> dict[str, str]:
         return {}
 
 
+def robot_env_value(key: str, root: Path = ROOT) -> str:
+    """A setting as the robot's .env will have it: this PC's .env with robot.env
+    on top (compose_env), quotes dropped; "" when neither names it."""
+    pc = root / ".env"
+    over = root / "data" / "robot-server" / "robot.env"
+    text = compose_env(pc.read_text(encoding="utf-8") if pc.is_file() else "",
+                       over.read_text(encoding="utf-8") if over.is_file() else "")
+    value = ""
+    for k, v in parse_env(text):
+        if k == key:
+            v = v.strip()
+            quoted = re.match(r"""^(["'])(.*?)\1""", v)     # "x"  # comment -> x (python-dotenv)
+            value = quoted.group(2) if quoted else re.split(r"\s#", v, maxsplit=1)[0].strip()
+    return value
+
+
+def robot_embed_model() -> str:
+    """The EMBED_LOCAL_MODEL the robot will run (its .env as `secrets` composes it)."""
+    return robot_env_value("EMBED_LOCAL_MODEL") or embed_onnx.MODEL
+
+
+def embed_files_the_robot_skips() -> set[str]:
+    """Embedding model files the robot's model does not load: a MiniLM robot never
+    downloads bge-m3's 568 MB (review 9 Dec: one more copy in STAGE, one shell
+    call without resume on event Wi-Fi). A bge-m3 robot keeps MiniLM's files
+    (already there) -- the way back is one robot.env line."""
+    bge = embed_onnx.BGE_M3_INT8
+    if robot_embed_model() == bge.model:
+        return set()
+    return {"%s/%s" % (bge.rel_dir, name) for name in bge.files}
+
+
+def robot_model_problem(root: Path = ROOT) -> str:
+    """Why the robot may NOT be switched to its configured model, or "". A robot
+    whose .env names bge-m3 without its files and caches searches by words only
+    -- worse than MiniLM -- with nothing but log lines saying so."""
+    model = robot_embed_model()
+    if model == embed_onnx.MODEL:
+        return ""
+    spec = embed_onnx.spec_for(model)
+    if spec is None:
+        return "robot.env names EMBED_LOCAL_MODEL=%s, which no pinned ONNX export is" % model
+    if not embed_onnx.files_present(spec=spec):
+        return ("robot.env names %s but this PC lacks its files -- run: python scripts/fetch_embed_model.py "
+                "--model %s" % (model, model))
+    return ""
+
+
+def robot_model_missing(robot: "Robot") -> list[str]:
+    """Files the robot needs before its .env may name a model other than MiniLM:
+    the model's pinned files and this PC's caches of that model, by sha256 as
+    they are ON the robot. [] for MiniLM."""
+    model = robot_embed_model()
+    if model == embed_onnx.MODEL:
+        return []
+    from app.tools.retrieval import cache_slug
+
+    spec = embed_onnx.spec_for(model)
+    if spec is None:
+        return ["(no pinned ONNX export is %s)" % model]
+    want = {"%s/%s" % (spec.rel_dir, n): digest for n, (_p, digest, _s) in spec.files.items()}
+    tag = "." + cache_slug(model) + ".npz"
+    for pattern in ("data/projects/*/sales/faq_embeddings.*.npz", "data/projects/*/presentations/**/embeddings.*.npz"):
+        for p in ROOT.glob(pattern):
+            if p.name.endswith(tag):
+                want[p.relative_to(ROOT).as_posix()] = sha256(p.read_bytes())
+    if not any(f.endswith(tag) for f in want):
+        return ["(this PC has no %s caches -- python scripts/build_embed_caches.py with that model)" % model]
+    have = robot.hashes(CODE, list(want))
+    return sorted(f for f, h in want.items() if have.get(f) != h)
+
+
+def _build_caches_for(model: str) -> str:
+    """The FAQ and slide-text index caches in `model`'s space, built by a
+    process of their own (EMBED_LOCAL_MODEL is read at import): this one runs
+    the PC's model. "" when built; a warning line otherwise."""
+    env = dict(os.environ, EMBED_LOCAL_MODEL=model, EMBED_PROVIDER="local", EMBED_BUILD="true")
+    try:
+        r = subprocess.run([sys.executable, str(ROOT / "scripts" / "build_embed_caches.py")], cwd=str(ROOT),
+                           env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=3600)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "WARNING: the robot's embedding caches (%s) were not built: %s" % (model, exc)
+    if r.returncode == 0 and "caches ok" in r.stdout:
+        return ""
+    tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
+    return ("WARNING: the robot's embedding caches (%s) were not built -- the robot matches by words "
+            "until they are: %s" % (model, " | ".join(tail)))
+
+
 def refresh_faq_cache() -> str:
     """Make the report FAQ's embeddings current on this PC before they ship.
 
@@ -848,10 +977,18 @@ def refresh_faq_cache() -> str:
     -- building it there hard-reset the robot, 15 Oct), so a stale cache
     shipped from here = FAQ matched by words only on the robot. This builds
     it here when the FAQ changed (a deny_terms edit is enough) and says so;
-    "" when there is nothing to do. Only in the robot's space (local MiniLM).
+    "" when there is nothing to do. Only in the robot's space: when robot.env
+    names another EMBED_LOCAL_MODEL than this PC runs (bge-m3 int8, 9 Dec),
+    the FAQ and slide-text caches are built in a process of that model
+    (scripts/build_embed_caches.py), beside the PC's own -- never over them.
     """
     from app import project_report as pr
+    from app.tools import retrieval
     from app.tools.retrieval import choose_provider
+
+    want = robot_env_value("EMBED_LOCAL_MODEL") or embed_onnx.MODEL
+    if want != retrieval.LOCAL_MODEL:
+        return _build_caches_for(want)
 
     m = pr.load_manifest()
     if not m or not pr.approved(m):
@@ -866,8 +1003,14 @@ def refresh_faq_cache() -> str:
 
 
 def cmd_deploy(robot: Robot, dry: bool = False, force: bool = False, without_font: bool = False) -> None:
+    problem = robot_model_problem()
+    if problem:
+        raise Fail(problem + " -- nothing deployed")
     note = refresh_faq_cache()
     if note:
+        if robot_embed_model() != embed_onnx.MODEL:
+            # its caches are the only index the robot will have (EMBED_BUILD=false)
+            raise Fail(note + " -- nothing deployed")
         print(note)
     warning = offline_lines_warning()
     if warning:
@@ -931,7 +1074,8 @@ def cmd_deploy(robot: Robot, dry: bool = False, force: bool = False, without_fon
                        % (len(bad), len(push), ", ".join(bad[:3])))
     for f in gone:
         robot.root("rm -f %s/%s" % (CODE, sh_quote(f)), check=False)
-    fetch = {f: u for f, u in FETCH_ON_ROBOT.items() if (ROOT / f).is_file()}
+    skip = embed_files_the_robot_skips()
+    fetch = {f: u for f, u in FETCH_ON_ROBOT.items() if (ROOT / f).is_file() and f not in skip}
     pins = {f: {"url": u, "sha256": sha256((ROOT / f).read_bytes())} for f, u in fetch.items()}
     have = robot.hashes(CODE, list(pins))
     need = {f: p for f, p in pins.items() if have.get(f) != p["sha256"]}
@@ -1063,9 +1207,19 @@ def _secrets_preview(robot: Robot, env: str) -> None:
 
 def cmd_secrets(robot: Robot, dry_run: bool = False) -> None:
     env = compose_env((ROOT / ".env").read_text(encoding="utf-8"), OVERRIDES.read_text(encoding="utf-8"))
+    # A .env naming bge-m3 on a robot without its files and caches = search by
+    # words only, worse than MiniLM, said only by log lines (review 9 Dec): the
+    # deploy that ships them comes first.
+    missing = robot_model_missing(robot)
     if dry_run:
         _secrets_preview(robot, env)
+        if missing:
+            print("would REFUSE: the robot lacks %s for EMBED_LOCAL_MODEL=%s -- deploy first"
+                  % (", ".join(missing), robot_embed_model()))
         return
+    if missing:
+        raise Fail("the robot lacks %s for EMBED_LOCAL_MODEL=%s -- deploy first; .env not written"
+                   % (", ".join(missing), robot_embed_model()))
     robot.write_secret(".env", env.encode("utf-8"))
     sent = []
     for src, dst in SECRET_FILES.items():

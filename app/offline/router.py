@@ -540,10 +540,11 @@ _TOOL_TAP = re.compile(r"\b(show_room_type|show_plan|find_units|compare_unit_typ
 _MORE_TAP = re.compile(r"^\[(?:ลูกค้าแตะภาพ|The guest tapped the picture)")
 #: A pick on the language menu (quick_asks.text_for): Thai in Thai, any other
 #: language in English since 29 Oct (Russian joined the menu that day).
+#: Spanish and German joined 29 Nov (offline they get the English lines: no Spanish/German voice is recorded).
 _LANG_TAP = re.compile(r"^\[(?:ลูกค้าแตะปุ่มเลือกภาษาบนจอ ไม่ได้พูด\] ลูกค้าเลือกภาษา(ไทย|อังกฤษ|จีน|รัสเซีย)"
-                       r"|The guest chose (Thai|English|Chinese|Russian) on the screen's language menu)")
+                       r"|The guest chose (Thai|English|Chinese|Russian|Spanish|German) on the screen's language menu)")
 _LANG_TAP_CODE = {"ไทย": "th", "อังกฤษ": "en", "จีน": "zh", "รัสเซีย": "ru",
-                  "Thai": "th", "English": "en", "Chinese": "zh", "Russian": "ru"}
+                  "Thai": "th", "English": "en", "Chinese": "zh", "Russian": "ru", "Spanish": "es", "German": "de"}
 _GREETING_MARKS = ("เพิ่งเดินเข้ามาหน้าหุ่น", "มีคนเดินเข้ามายืนหน้าหุ่น")
 _TAP_PREFIX = re.compile(r"^\[(?:ลูกค้าแตะปุ่ม|The guest tapped)[^\]]*\]\s*")
 

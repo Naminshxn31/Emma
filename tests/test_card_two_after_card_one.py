@@ -185,6 +185,32 @@ def test_nothing_follows_the_opener_after_a_stop_with_card_2_off_or_the_line_tak
     assert after["played"] == []
 
 
+def test_the_line_after_the_opener_waits_for_her_to_stand_still(after, monkeypatch):
+    """30 Nov ~08:50 on the robot: s02_l05 was pressed 3 s after the opener while she was "moving" (a walk's rest, her
+    talking arms settling) and refused -- the order's press refuses a line while a walk or a gesture is under way. It
+    waits for her to stand still too (the same deadline), then presses."""
+    moving = {"left": 4}
+    asked = []
+
+    def robot_moving():
+        asked.append(moving["left"])
+        moving["left"] -= 1
+        return moving["left"] >= 0
+
+    monkeypatch.setattr(event_order, "_robot_moving", robot_moving)
+    asyncio.run(event_order._after_opener("s02_l05", "s02_l03", (0,), 5.0))
+    assert after["played"] == [(2, 1, "s02_l05", "card2_open", [(2, 0)])]
+    assert len(asked) >= 5 and moving["left"] < 0           # asked until she stood still, then pressed
+
+
+def test_moving_past_the_deadline_still_presses_and_its_own_gate_answers(after, monkeypatch):
+    """Never a wait past the opener's deadline (its clip + OPENER_THEN_SLACK_S): then the press as before."""
+    monkeypatch.setattr(event_order, "OPENER_THEN_SLACK_S", 0.3)
+    monkeypatch.setattr(event_order, "_robot_moving", lambda: True)
+    asyncio.run(event_order._after_opener("s02_l05", "s02_l03", (0,), 0.2))
+    assert after["played"] == [(2, 1, "s02_l05", "card2_open", [(2, 0)])]
+
+
 def test_the_line_it_stands_for_already_said_is_not_skipped(after):
     event_order.STATE["marks"][event_order._key(2, 0)] = {"state": "done"}
     asyncio.run(event_order._after_opener("s02_l05", "s02_l03", (0,), 1.0))

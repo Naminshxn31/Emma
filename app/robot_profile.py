@@ -159,7 +159,10 @@ EMMA = RobotProfile(
     ),
     camera=Camera(hfov_deg=19.0, mirrored=True),   # 4 Nov: base spot turns against odometry
     motion=Motion(
-        max_speed_mps=0.5,       # the fastest our route files ask; the board's own limit unknown.
+        max_speed_mps=0.6,       # the fastest our route files ask; the board's own limit unknown.
+                                 # 0.5 -> 0.6 on 26 Nov (owner "เพิ่มความไวด้วยมันช้าไปหน่อย"): card 1's round and card 3
+                                 # glide at 0.6 (board_walk GLIDE_SPEED_MAX, raising base.max_moving_speed for the glide)
+                                 # -- never driven on the robot at it yet
                                  # 0.35 -> 0.45 on 20 Nov (owner "ให้หุ่นเดินไวกว่านี้"): rehearsal_back_home's MoveTo
                                  # legs at 0.45 ran on the robot 7 times that evening, the same 0-4 cm at the stops.
                                  # 0.45 -> 0.5 on 25 Nov: the event file's own glides (card 1's round, card 3's walk to

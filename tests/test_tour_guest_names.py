@@ -105,7 +105,9 @@ def test_a_named_guest_is_greeted_by_the_live_model_with_the_music_down_and_the_
     assert "Somchai" not in repr(rows)
 
 
-def test_nobody_named_in_time_is_the_handshake_in_silence(monkeypatch):
+def test_nobody_named_in_time_is_greeted_without_the_name(monkeypatch):
+    """Owner 27 Nov after the rehearsal: "จับมือแขกต่อให้ยังไม่เห็นชื่อก็ต้องพูดทักทายด้วยไหม" -- both guests were shaken in
+    silence (`not_seen`). Now NO_NAME_HELLO, the named hello's way; the row still says the name was not seen."""
     music, sent = _ready(monkeypatch)
     rows = []
     monkeypatch.setattr(event_tour.turnlog, "record", lambda event, **kw: rows.append((event, kw)))
@@ -113,6 +115,19 @@ def test_nobody_named_in_time_is_the_handshake_in_silence(monkeypatch):
     t0 = time.monotonic()
     facewatch._note_named(t0 + 0.01, "Somchai", True)            # one frame only
     said = asyncio.run(event_tour._name_line(7, 3, {"spot": "guest_2"}, t0))
+    assert said is True and music == ["duck"]
+    (text, kw), = sent
+    assert text == event_script.READ_RULE_EN % event_tour.NO_NAME_HELLO and "Somchai" not in text
+    assert rows == [("event_tour", {"phase": "name", "spot": "guest_2", "said": True, "why": "not_seen"})]
+
+
+def test_no_hello_set_is_the_handshake_in_silence(monkeypatch):
+    music, sent = _ready(monkeypatch)
+    rows = []
+    monkeypatch.setattr(event_tour.turnlog, "record", lambda event, **kw: rows.append((event, kw)))
+    monkeypatch.setattr(event_tour, "NAME_LOOK_S", 0.3)
+    monkeypatch.setattr(event_tour, "NO_NAME_HELLO", None)
+    said = asyncio.run(event_tour._name_line(7, 3, {"spot": "guest_2"}, time.monotonic()))
     assert said is False and sent == [] and music == []
     assert rows == [("event_tour", {"phase": "name", "spot": "guest_2", "said": False, "why": "not_seen"})]
 

@@ -1,11 +1,14 @@
 /* The music of card 1's walk (app/catwalk_music.py, app/face_mirror.py `catwalk`; owner 24 Nov) -- on a room screen that plays
    sound aloud, in the ceremony's show mode, nowhere else (voice-preview.html loads it at the first message).
    The server says what: walk (a loop: `track` walk | guests), duck / unduck (her voice is on), hit (the loop ends on a short
-   hit), off. Everything here runs on this page's own audio clock: a Wi-Fi blink is not heard. Loaded and decoded when the
-   screen connects, so a `walk` starts at once.
+   hit), off -- and globe / globe_off (owner 26 Nov: the LED globe's clip has no sound; its sound is this file, played ONCE,
+   started with the clip, from its `from_s`; her voice silences it like the rest; `off` ends it too, the red stop too -- since
+   28 Nov NOT the call over / the show mode left / the show at rest: card 4 plays it from Emma Event as well, owner "เวลากด
+   การ์ด 4 ... อยากให้มีเสียง"). Everything here runs on this page's own audio clock: a Wi-Fi blink is not heard. Loaded and
+   decoded when the screen connects, so a `walk` starts at once.
      CatwalkMusic.files({walk: address, guests: .., hit: ..})   preload
-     CatwalkMusic.message({op, track, duck, back})              the server's word
-     CatwalkMusic.stop(seconds) / .lost() / .found() / .state() */
+     CatwalkMusic.message({op, track, duck, back, from_s})      the server's word
+     CatwalkMusic.stop(seconds, globeToo) / .lost() / .found() / .state() */
 (function () {
   'use strict';
   // under the debut's own loudness (its mix is -13.5 LUFS at 1): the loops are -14
@@ -16,6 +19,11 @@
   var RMS = 0.171;
   // nothing from the robot this long = it is gone: the hall is not left with a loop for ever
   var LOST_MS = 45000, LONGEST_MS = 12 * 60000, HIT_WAIT_MS = 3000;
+  // a file that would not load is asked again later, longer each time, and not for ever (review 27 Nov: every 4 s for the
+  // page's whole life -- a file that does not decode fails the same way each time, over the robot's Wi-Fi)
+  var RETRY_MS = 4000, RETRY_MAX_MS = 60000, RETRY_TRIES = 6;
+  var fails = {};
+  var globe = null, globeWant = 0;
   var sting = null, lastSting = 0, ac = null, master = null, duck = null, buf = {}, urls = {}, loading = {}, cur = null, want = null,
       lostT = null, capT = null, waitT = null;
 
@@ -55,17 +63,26 @@
       return r.arrayBuffer();
     }).then(function (a) { return ac.decodeAudioData(a); }).then(function (b) {
       if (urls[name] !== url) return;
-      buf[name] = { url: url, b: b, g: name === 'hit' ? 1 : evenness(b), beat: name === 'hit' ? null : analyse(b) };
+      buf[name] = { url: url, b: b, g: name === 'hit' ? 1 : evenness(b),
+                    beat: name === 'hit' || name === 'globe' ? null : analyse(b) };
       loading[name] = null;
+      delete fails[name];
       if (want && want.track === name) begin();
+      if (name === 'globe' && globeWant && Date.now() - globeWant < GLOBE_LATE_MS) {
+        globeStart(globeFrom + (Date.now() - globeWant) / 1000);   // (asked before it was here: where the picture is now)
+      }
     })['catch'](function () {
       loading[name] = null;
-      setTimeout(function () { if (urls[name] === url) load(name); }, 4000);          // (a Wi-Fi hole: again)
+      // (a Wi-Fi hole: again, later each time -- RETRY_TRIES loads of this address at most; a new address starts over)
+      var f = fails[name] && fails[name].url === url ? fails[name] : (fails[name] = { url: url, n: 0 });
+      f.n += 1;
+      if (f.n >= RETRY_TRIES) return;
+      setTimeout(function () { if (urls[name] === url) load(name); }, Math.min(RETRY_MAX_MS, RETRY_MS * Math.pow(2, f.n - 1)));
     });
   }
   function files(map) {
     Object.keys(map || {}).forEach(function (n) { if (typeof map[n] === 'string') urls[n] = map[n]; });
-    ['walk', 'hit', 'guests'].forEach(load);
+    ['walk', 'hit', 'guests', 'globe'].forEach(load);
   }
   function kill(seconds) {
     if (!cur) return;
@@ -79,7 +96,7 @@
       c.n.stop(t + seconds * 2 + 0.05);
     } catch (e) { /* over */ }
   }
-  function voice(name, loop, rise) {
+  function voice(name, loop, rise, from) {
     var n = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime, to = buf[name].g;
     n.buffer = buf[name].b;
     n.loop = !!loop;
@@ -87,7 +104,7 @@
     else { g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(to, t + rise); }
     n.connect(g);
     g.connect(duck || master);                             // (the hit's sting too: her line right after the handshake silences it)
-    n.start(t);
+    n.start(t, from > 0 ? from : 0);                       // (the globe's: from where the globe's picture starts -- globeStart)
     return { n: n, g: g, name: name, t0: t };
   }
   function stingUp() { return !!(ac && lastSting && ac.currentTime < lastSting); }
@@ -130,8 +147,44 @@
     lastSting = 0;
     try { s.g.gain.cancelScheduledValues(t); s.g.gain.setTargetAtTime(0, t, 0.03); s.n.stop(t + 0.2); } catch (e) { /* over */ }
   }
+  // the globe's sound: once, from where the globe's picture starts (`from_s`: owner 28 Nov "ให้เริ่มตรงนี้เลย" -- the
+  // laptop's clip starts at 0:08 since its agent v9, and says so; an older agent says nothing = 0); a walk's loop or a sting
+  // still on goes (the globe's moment has the hall). Asked before its file was decoded: started as soon as it is, that much
+  // later into the file (the picture has been playing meanwhile).
+  var GLOBE_LATE_MS = 4000, globeFrom = 0;
+  function globeStart(from) {
+    globeWant = 0;
+    if (!context() || !buf.globe) return;
+    wake();
+    globeStop(0.05);
+    stop(0.2);
+    stingStop();
+    var at = from > 0 && from < buf.globe.b.duration - 0.5 ? from : 0;
+    globe = voice('globe', false, START_S, at);
+    globe.n.onended = function () { if (globe && globe.n === this) globe = null; };
+  }
+  function globeStop(seconds) {
+    globeWant = 0;
+    if (!globe || !ac) return;
+    var c = globe, t = ac.currentTime;
+    globe = null;
+    try {
+      var now = c.g.gain.value;
+      c.g.gain.cancelScheduledValues(t);
+      c.g.gain.setValueAtTime(now, t);
+      c.g.gain.setTargetAtTime(0, t, Math.max(0.01, seconds / 3));
+      c.n.stop(t + seconds * 2 + 0.05);
+    } catch (e) { /* over */ }
+  }
   function message(m) {
     if (!m || typeof m !== 'object') return;
+    if (m.op === 'globe') {
+      var from = typeof m.from_s === 'number' && m.from_s > 0 && m.from_s < 600 ? m.from_s : 0;
+      if (buf.globe) globeStart(from);
+      else { globeWant = Date.now(); globeFrom = from; load('globe'); }   // (not decoded yet: as soon as it is, within GLOBE_LATE_MS)
+      return;
+    }
+    if (m.op === 'globe_off') { globeStop(0.6); return; }
     if (m.op === 'walk') {
       // (back from a blink: what plays here plays on, at the level it should have)
       want = { track: TRACKS[m.track] ? m.track : 'walk', duck: !!m.duck, at: Date.now() };
@@ -142,13 +195,16 @@
       // (no walk on: the hit's sting may still be ringing under her line)
       var on = m.op === 'duck';
       if (want) want.duck = on;
-      if (ac && (want || !on || cur || stingUp())) low(on);
+      if (ac && (want || !on || cur || stingUp() || globe)) low(on);
     } else if (m.op === 'hit') {
       var was = !!(want || cur);
       stop(0.04);
       if (was && ac && buf.hit) { wake(); sting = voice('hit', false, 0.002); lastSting = ac.currentTime + buf.hit.b.duration; }
     } else if (m.op === 'off') {
       stop(0.4);
+      // (`keep_globe`: the server's word to a screen that (re)joins while the globe's sound should be on -- face_mirror
+      // _catwalk_join; a Wi-Fi blink of the hall's screen must not take the globe's moment)
+      if (m.keep_globe !== true) globeStop(0.4);
     }
   }
   // ---- the light show while she walks (owner 25 Nov: "ทำไมจอไม่ขึ้นตอนเดิน จอแกลรอลี่" -> "โมชั่นก็ให้เข้ากับเพลงและมีความ
@@ -965,7 +1021,10 @@
       else if (m.op === 'hit') galleryLinger();
       else if (m.op === 'off') { if (m.linger === true) galleryLinger(); else galleryOff(); }
     },
-    stop: function (seconds) { stop(seconds); stingStop(); galleryOff(); },
+    // `globeToo`: the globe's sound goes only with the red stop (owner 28 Nov: card 4 plays it from Emma Event too, out of
+    // the ceremony's show mode -- a call over / the show mode left / the show at rest took it mid-clip; the clip on the
+    // globe plays on whatever the calls do, and its sound with it, once, to its end)
+    stop: function (seconds, globeToo) { stop(seconds); stingStop(); if (globeToo === true) globeStop(0.2); galleryOff(); },
     tempo: function (b) { var r = analyse(b); return { bpm: r.bpm, off: r.off, sure: r.sure }; },
     nextLine: nextLine, barsFor: barsFor,
     _grid: function (f) { fakeGrid = f; },
@@ -974,13 +1033,14 @@
     pictures_down: function (now) { galleryOff(now === true); },
     // (from the FIRST close: each failed reconnect closes again, 2-30 s apart -- restarting the clock kept the hall's loop
     // playing to its 12-minute cap while the robot's server was away; review 25 Nov)
+    // (not the globe's: played once, it ends by itself -- 84 s -- and its picture plays on without the robot)
     lost: function () { if (lostT) return; lostT = setTimeout(function () { lostT = null; stop(3); stingStop(); galleryOff(); }, LOST_MS); },
     found: function () { clearTimeout(lostT); lostT = null; },
     state: function () {
       return { playing: cur ? cur.name : null, want: want ? want.track : null, duck: !!(want && want.duck),
                ready: Object.keys(buf).sort(), context: ac ? ac.state : 'none',
                duck_gain: duck ? Math.round(duck.gain.value * 100) / 100 : null, sting: !!(sting && stingUp()),
-               gain: cur ? Math.round(cur.g.gain.value * 100) / 100 : null };
+               gain: cur ? Math.round(cur.g.gain.value * 100) / 100 : null, globe: !!globe };
     }
   };
 })();

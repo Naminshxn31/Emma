@@ -274,7 +274,8 @@ def test_the_203_case_review_fixes_are_in_the_condo_prompt():
     assert '"อยากให้ดิฉันแนะนำส่วนไหนของโครงการเป็นพิเศษไหมคะ"' in text
     assert "อยู่เองหรือไว้ลงทุนคะ" not in text
     assert 'ห้ามพูดว่าโครงการนี้ได้รางวัล' in text
-    assert "กฎหมาย สิทธิ์ถือครอง หรือโควตาต่างชาติ ไม่มีในข้อมูล ให้ทีมขายยืนยัน" in text
+    # (7 Dec: no "ไม่มีในข้อมูล" in it -- a rule's own "not in our data" is a sentence she says; see the price line)
+    assert "กฎหมาย สิทธิ์ถือครอง หรือโควตาต่างชาติ ให้ทีมขายยืนยัน ห้ามตอบเอง" in text
     assert 'ห้ามพูดว่า "เรียนเชิญพนักงานขายมาดูแล"' in text
     assert "find_units ได้ห้องมา ให้บอกแบบห้องและเลขห้องจากผล ไม่ต้องพูดราคา ห้ามเลี่ยงไปทีมขาย" in text
     assert "ลูกค้าแก้ตึกหรือเลขห้อง ให้เรียก show_unit ห้องที่แก้แล้ว" in text
@@ -476,7 +477,9 @@ def test_sales_host_compares_room_use_before_numbers(sales_context):
     # Owner 12 Oct ("ตอบให้ครบถ้วนพอ"): live, "มีแบบห้องอะไรบ้าง" got "each type has a different
     # size" with the sizes sitting in the approved facts -- name them.
     assert 'ถามแบบห้องหรือความต่าง ให้บอกแบบพร้อมขนาดตาม "แบบห้องและขนาด" ในข้อมูลโครงการ' in text
-    assert "โซน/ชั้นของห้องให้ค้นแล้วตอบตามผลจริง" in text
+    assert "โซน/ชั้นของห้องให้ค้นแล้วตอบตามผลจริง; ทุกคำถามเรื่องห้องมุม (corner) ต้องค้นก่อนแล้วตอบตามผลเท่านั้น ห้ามส่งต่อทีมขายก่อนค้น ห้ามตอบจากความรู้ทั่วไปว่าห้องมุมรับแสงมากกว่าหรือเป็นส่วนตัวกว่า จำนวนห้องมุมในผลค้นคือจำนวนทั้งหมด ไม่ใช่ห้องที่ยังว่าง" in text
+    # robot 7 Dec 17:25 "ห้อง มุม" -> "ทีมขายของเราสามารถตรวจสอบตำแหน่ง..." with no search, replayed 2/2
+    # the same; the report answers it (19.8: 217 corner units, by building and type, side windows)
     # live: "0.6 กม." came out as "สองจุดหก กิโลเมตร" -- say metres
     assert "ระยะที่ไม่ถึงหนึ่งกิโลเมตรให้พูดเป็นเมตร ห้ามอ่านทศนิยม" in text
 
@@ -938,7 +941,11 @@ def test_approved_starting_prices_may_be_said_unit_prices_still_go_to_sales():
     # Re-test: asked the garden/pool-view price, answered with the type
     # starting prices as if they were the view prices.
     # (owner 12 Oct: never "ไม่มีข้อมูล" -- hand it to the sales team instead)
-    assert "ราคาตามวิวหรือชั้นไม่มีในข้อมูล ห้ามเดา ให้ทีมขายยืนยันอย่างเป็นธรรมชาติ" in line
+    # 7 Dec: the line used to SAY it -- "ราคาตามวิวหรือชั้นไม่มีในข้อมูล" -- and she said it back: robot 5 Dec "ทางเราไม่มี
+    # ข้อมูลระบุเรื่องความแตกต่างของราคาตามชั้น", live 7 of 9 floor questions (4 verbatim). What to do, nothing to repeat.
+    assert ("ถามราคาตามชั้นหรือวิว ห้ามเดาว่าต่างหรือไม่ต่าง ห้ามเอาราคาเริ่มต้นของแบบห้องมาตอบเป็นราคาตามชั้นหรือวิว "
+            "ให้บอกว่าทีมขายจะแจ้งราคาของห้องที่สนใจให้") in line
+    assert "ชั้นไม่มีในข้อมูล" not in SALES_HOST_BLOCK and "โควตาต่างชาติ ไม่มีในข้อมูล" not in SALES_HOST_BLOCK
     # The first wording said "starting price questions" only, and the live
     # re-test (2026-10-08) still refused "ราคาเท่าไหร่" / "สองห้องนอนราคา
     # เท่าไหร่" / "How much is a one-bedroom?" — read as the unit example.
@@ -961,3 +968,16 @@ def test_a_starting_price_always_says_whose_name_it_is_for():
 
     assert "บอกทุกครั้งว่าเป็นราคาชื่อคนไทยหรือชื่อต่างชาติ" in prompts.SALES_HOST_BLOCK
     assert "One-bedroom units start at ... million baht" in prompts.SALES_HOST_BLOCK
+
+
+def test_the_robot_face_speaks_dialects_and_lets_a_guest_have_the_floor():
+    """Robot 1 Dec (24 calls): "อธิบายโครงการภาษาอีสาน" was refused as another subject in one call and done in the
+    next; asked to be quiet she refused and offered a topic."""
+    from app import prompts
+
+    block = prompts.CONDO_FACE_CONTENT_BLOCK
+    assert "ภาษาถิ่น (อีสาน ใต้ เหนือ) ไม่ใช่นอกเรื่อง" in block
+    assert "รวมตอนพูดตามผลเครื่องมือ จนกว่าเขาจะขอเปลี่ยน" in block
+    wait = next(line for line in block.splitlines() if line.startswith("- ขอให้รอ ให้เงียบ หรือขอพูดก่อน"))
+    # a bare "ค่ะ" is what the server drops; told to be silent the model spoke its stage direction
+    assert 'ตอบแค่ "ค่ะ"' in wait and "แล้วหยุด" not in wait and "ข้อยกเว้นของการชวนคุยหนึ่งคำถาม" in wait

@@ -92,8 +92,29 @@ SOFT_PRESENCE = 0.42
 #: never a name — naming still needs FACE_THRESHOLD, the margin, one face
 #: and consent — so the floor sits low, on the colleagues' side.
 PROBABLE_LOW = 0.33
+#: FACE_STEP_BACK (owner 14 Dec: "ถ้าเจอแล้วหน้าไม่สามารถอ่านได้ก็บอกให้เขาถอย"): a stranger decided at this score or above
+#: who `_probable_evidence` says is probably somebody it may name is `Sighting.unclear` -- the greeter asks them to
+#: step back and face her. Robot log 1-14 Dec, stranger decisions: 46 in 0.425-0.50 (the owner at 0.468 and 0.502 on
+#: 14 Dec among them), 69 in 0.35-0.425 -- the band's floor (0.33) would ask a fifth of every stranger to step back.
+UNCLEAR_LOW = 0.42
+#: A stranger asked to step back (entry "asked_back") who is still a stranger this long after the ask -- her line said,
+#: they had time to step back -- is greeted once more, as its second half (`Sighting.after_step_back`): otherwise
+#: "hello, please step back" was all they ever heard (review 14 Dec). A name read before then wins.
+ASKED_BACK_SETTLE_S = 6.0
+#: ... counted from when her voice of the ask ended (`Watcher.ask_heard`, the greeter's voice clock), not from when its
+#: text was accepted: her first word comes 1-2 s after the text and the line is 4-5 s, so 6 s from the text was the
+#: moment her line ended -- the anonymous second half went out before they had stepped back, and the name read a few
+#: seconds later was "the person just greeted" (review 14 Dec, round three). No voice reported: this long after the text.
+ASKED_BACK_HEARD_GUESS_S = 8.0
+#: An ask older than this is spent: the person who walked off and came back is no longer "the one who just stepped
+#: back" -- the entry reads greeted (she did say hello), as any anonymous greeting (review 14 Dec, round three: at 420 s
+#: they got "thanks for stepping back" and no hello).
+ASKED_BACK_MAX_S = 60.0
 #: A probable arrival with no face in frame for this long has walked away.
 PROBABLE_GAP_S = 2.0
+#: What `see()` itself costs is read on this clock (`Watcher._last_cost`). A name of
+#: its own so a test can play a robot's ~0.9 s frame without sleeping through one.
+_cost_clock = time.monotonic
 #: A crop answer (FACE_ZOOM) counts for the frame's face only if the face it
 #: holds, mapped back into the frame, overlaps the frame's box this much.
 CROP_IOU = 0.3
@@ -120,10 +141,51 @@ class Sighting:
     #: With FACE_PROBABLE_WAIT_S on: how long a "probably known" hold ran
     #: before this decision (None = there was none).
     probable_s: float | None = None
+    #: A greeting the camera owes (`Watcher.owe`): this person was decided while she was talking to somebody
+    #: else, never greeted, and is asked about again now they are still here (EVENT_GUEST_NAMES, 29 Nov).
+    owed: bool = False
+    #: A stranger's remembered face (`Watcher.stranger_greeting`): what became of their greeting is told back by it.
+    stranger_ref: int | None = None
+    #: A stranger who is probably somebody it may name, seen badly ("band": under FACE_THRESHOLD by less than
+    #: UNCLEAR_LOW; "margin": a close second) -- `_probable_evidence` at the decision. None = a stranger as far as the
+    #: camera can tell. FACE_STEP_BACK asks them to step back (the greeter).
+    unclear: str | None = None
+    #: FACE_STEP_BACK: this decision is the person she just asked to step back (their "asked_back" face matched it):
+    #: the greeting is that ask's second half, not a new hello.
+    after_step_back: bool = False
 
     @property
     def group(self) -> str:
         return self.meta.get("group", "")
+
+
+def _greeted_stranger(entry: dict) -> bool:
+    """A remembered stranger whose greeting went out, or may have: everything but "unsent" (FACE_GREET_OWED, 14 Dec --
+    off, nothing marks an entry and every one reads greeted, as before) and "asked_back" (FACE_STEP_BACK: asked to step
+    back so the face could be read -- a name read after it is the point of asking, not a second greeting to swallow).
+    "pending" is asked separately in `see`: a stranger whose greeting still waits for a quiet moment is not yet a
+    greeting (review 14 Dec: the name was paid by it, the wait ended unsent, nobody was greeted) -- the name decides,
+    the greeter owes it behind the waiting one, and `stranger_greeting(..., "sent")` pays it if that greeting goes out.
+    Neither is the blur of a name still owed (that entry is this person, and would pay their own debt); the blur of a
+    name already greeted swallows as it always did."""
+    return entry.get("greeting") not in ("unsent", "asked_back")
+
+
+def _ask_settled(entry: dict, now: float) -> bool:
+    """The step-back ask to this stranger has had ASKED_BACK_SETTLE_S since her voice of it ended (or, none reported,
+    since ASKED_BACK_HEARD_GUESS_S after its text)."""
+    heard = entry.get("heard_at")
+    if heard is None:
+        heard = entry.get("asked_at", now) + ASKED_BACK_HEARD_GUESS_S
+    return now - heard >= ASKED_BACK_SETTLE_S
+
+
+def _forget(entries: list, entry) -> None:
+    """Take `entry` out of `entries` by identity. Not `list.remove`: that compares with == on the way, and two
+    remembered strangers are dicts holding numpy vectors -- robot 29 Nov ~14:20 (Emma Event), a colleague named
+    after the SECOND of two strangers raised "truth value of an array ... is ambiguous" out of `see()` and the
+    camera greeting loop stopped for the rest of the server's life."""
+    entries[:] = [e for e in entries if e is not entry]
 
 
 def _overlap(a, b) -> float:
@@ -137,6 +199,18 @@ def _overlap(a, b) -> float:
         return 0.0
     union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
     return inter / union if union > 0 else 0.0
+
+
+def _same_place(new, old) -> bool:
+    """`new` stands where `old` stood: their boxes overlap SAME_SPOT_IOU-much, or `new`'s centre is inside `old` -- a
+    person who stepped back as asked has a smaller face in about the same place (0.6 -> 1.0 m is a third of the area,
+    IoU ~0.36 at best). Either box missing = no."""
+    if not new or not old:
+        return False
+    if _overlap(new, old) >= Watcher.SAME_SPOT_IOU:
+        return True
+    cx, cy = (new[0] + new[2]) / 2.0, (new[1] + new[3]) / 2.0
+    return old[0] <= cx <= old[2] and old[1] <= cy <= old[3]
 
 
 def _head_now() -> tuple[float, float]:
@@ -326,11 +400,28 @@ class Watcher:
         self._streak_key: str | None = None
         self._streak = 0
         self._last_greeted: dict[str, float] = {}
+        #: Named people decided but NOT greeted (`owe`): "name:X" -> when first owed. `_last_greeted` is set at the
+        #: decision, so somebody decided while she was talking to somebody else (the greeting dropped not to cut
+        #: in) read "ทักไปแล้ว" on the lens and, standing on, was never greeted -- every sighting refreshes that
+        #: clock (owner 29 Nov: "บอกไปว่าทักไปแล้ว ทั้งที่บางที่ยังไม่ได้ทัก"; robot log 27-29 Nov, 7 of 8).
+        self._owed: dict[str, float] = {}
+        #: When each owed person was last handed back to the greeter (OWED_RETRY_S apart).
+        self._owed_try: dict[str, float] = {}
+        #: Owed past OWED_MAX_S and given up on while they stay: still never greeted, so not "ทักไปแล้ว" either.
+        self._owed_out: set[str] = set()
+        #: When each person's greeting last went out (`paid`): an `owe` right after it is the race of a retry frame
+        #: decided while the greeting was being sent (review 30 Nov #8), not a new debt.
+        self._paid_at: dict[str, float] = {}
+        #: An owed person's last confirmed frame (OWED_AWAY_S: away and back = owed afresh).
+        self._owed_seen: dict[str, float] = {}
         #: The nearest face in reach, greetable or not, and where (with the head's pose and the
         #: frame's shape for `_in_head_frame`): for a greeting that waited for a sentence to end
         #: (greeter._greet_when_quiet), "is the person it was decided for still there". Not
         #: `someone_at`: that stops for whoever was just decided, their cooldown starts at once.
         self.present_at: float | None = None
+        #: The last frame whose face was read (an embedding made): FACE_STEP_BACK's "somebody stands close and no
+        #: face could be read" (the greeter) asks how long ago this was.
+        self.read_at: float | None = None
         self.present_box: tuple | None = None
         self.present_head: tuple | None = None
         self.present_shape: tuple | None = None
@@ -354,6 +445,8 @@ class Watcher:
         #: vector is already in hand at that point; remembering it is what
         #: lets a *different* face through while the same face stays quiet.
         self._strangers: list[dict] = []
+        #: Each remembered stranger's number ("n"), handed out on their Sighting (`stranger_ref`).
+        self._stranger_n = 0
         #: Where and when the last *named* greeting fired. The mirror of
         #: the same-arrival rule below: a colleague greeted by name whose
         #: following frames blur (score 0.223 against the gallery,
@@ -376,6 +469,92 @@ class Watcher:
 
     def _note(self, verdict: str, **extra) -> None:
         self.status = {"verdict": verdict, **extra}
+
+    #: An owed greeting is asked about again this often while the person stays (each ask that finds her still
+    #: talking is one more `face_seen` row: about one a conversation's minute in five).
+    OWED_RETRY_S = 12.0
+    #: ...and for this long at most: past it, somebody who stood through her talk is part of it.
+    OWED_MAX_S = 300.0
+
+    #: A person back after this long away is a new stay: their owed clock (OWED_MAX_S) starts again (review 30 Nov #6).
+    OWED_AWAY_S = 60.0
+    #: An `owe` this soon after `paid` is ignored (#8).
+    PAID_HOLD_S = 30.0
+
+    def owe(self, name: str | None, now: float | None = None) -> bool:
+        """The greeter decided `name` but did not greet them (she was talking to somebody else, or the
+        greeting did not go out): keep the greeting owed, so the lens does not say "ทักไปแล้ว" and the next
+        sighting after OWED_RETRY_S asks again. Named people only -- a name is what the greeting carries.
+        False = not owed (no name, or just greeted)."""
+        if not name:
+            return False
+        now = time.monotonic() if now is None else now
+        key = f"name:{name}"
+        paid_at = self._paid_at.get(key)
+        if paid_at is not None and now - paid_at < self.PAID_HOLD_S:
+            return False
+        self._owed.setdefault(key, now)
+        self._owed_try[key] = now
+        self._owed_seen[key] = now
+        return True
+
+    def paid(self, name: str | None, now: float | None = None) -> None:
+        """The greeting for `name` went out (or is no longer owed)."""
+        if not name:
+            return
+        key = f"name:{name}"
+        self._owed.pop(key, None)
+        self._owed_try.pop(key, None)
+        self._owed_out.discard(key)
+        self._owed_seen.pop(key, None)
+        self._paid_at[key] = time.monotonic() if now is None else now
+
+    def stranger_greeting(self, ref: int | None, state: str, only_if_pending: bool = False,
+                          now: float | None = None) -> bool:
+        """What became of the greeting of the stranger remembered as `ref` (their Sighting's `stranger_ref`):
+        "pending" (waiting for a quiet moment / being sent), "sent", or "unsent" (decided while she talked, never
+        greeted). Unsent is said on the screen as it is -- not "ทักแล้ว" (owner 14 Dec) -- and does not count as an
+        anonymous greeting of a colleague named later (`see`'s stranger-to-name rules). `only_if_pending`: the answer
+        to a "pending" set earlier, which must land even when the call that owes greetings has since gone (review 14
+        Dec: a ceremony call taking over left the entry "pending" for good) -- an entry never marked stays unmarked.
+        False = no such face (it expired, was forgotten, or was not pending)."""
+        if ref is None or state not in ("pending", "sent", "unsent", "asked_back"):
+            return False
+        now = time.monotonic() if now is None else now
+        for entry in list(self._strangers):        # (a copy: `see` runs on the camera's worker thread)
+            if entry.get("n") == ref:
+                if only_if_pending and entry.get("greeting") != "pending":
+                    return False
+                entry["greeting"] = state
+                if state == "sent":
+                    # the same-spot rule counts from the greeting, not the decision (a wait for a quiet moment is up
+                    # to 12 s) -- and a name read while it waited was this greeting's person: paid (review 14 Dec: the
+                    # owed name's retry 24 s on was "ยืนอยู่มาสักพัก ยังไม่ได้ทัก" to somebody she had just greeted)
+                    entry["greeted_at"] = now
+                    named = entry.pop("named", None)
+                    if named:
+                        self.paid(named, now)
+                elif state == "asked_back":
+                    entry["asked_at"], entry["heard_at"] = now, None
+                return True
+        return False
+
+    def ask_heard(self, ref: int | None, at: float | None = None) -> bool:
+        """Her voice of the step-back ask to the stranger `ref` ended at `at`: its settle counts from here
+        (ASKED_BACK_SETTLE_S). False = no such face still waiting on its ask."""
+        at = time.monotonic() if at is None else at
+        for entry in list(self._strangers):
+            if entry.get("n") == ref and ref is not None and entry.get("greeting") == "asked_back":
+                entry["heard_at"] = at
+                return True
+        return False
+
+    def owes(self, name: str | None) -> bool:
+        return bool(name) and f"name:{name}" in self._owed
+
+    def owed_since(self, name: str | None) -> float | None:
+        """When `name` was first owed (monotonic), or None."""
+        return self._owed.get(f"name:{name}") if name else None
 
     # -- loading ---------------------------------------------------------
 
@@ -441,6 +620,7 @@ class Watcher:
         frame's own pixels whatever the crop says.
         """
         now = time.monotonic() if now is None else now
+        started = _cost_clock()
         self._located = None
         self._confirmed = _UNSET
         self.look_closer = None
@@ -458,6 +638,9 @@ class Watcher:
                 # Every usable face's own track, for walking up to a scanned
                 # guest (app/face_approach.py). Off = not even imported.
                 self._approach_look(frame, now)
+            # Read by the NEXT frame's `_follow` (TRACK_GAP_S): the time this frame spent being
+            # looked at was not a gap in anybody's arrival.
+            self._last_cost = max(0.0, _cost_clock() - started)
 
     def _approach_look(self, frame, now: float) -> None:
         try:
@@ -478,6 +661,7 @@ class Watcher:
         if not found:
             self._streak_key, self._streak = None, 0
             self._track = None
+            _note_front(now, None, False)
             self._note("ไม่เห็นหน้า", faces=0)
             return None
 
@@ -500,6 +684,7 @@ class Watcher:
             # where they are smallest is the frame we trust least.
             self._streak_key, self._streak = None, 0
             self._track = None
+            _note_front(now, None, False)
             self._note("เห็นหน้าแต่ไกลเกิน (%dpx < %dpx)" % (x2 - x1, self.min_face_px),
                        faces=len(found), px=int(x2 - x1))
             return None
@@ -511,6 +696,7 @@ class Watcher:
             self._note("เห็นหน้าแต่อ่านไม่ได้ (เบลอ/มืดเกิน)",
                        faces=len(found), px=int(x2 - x1))
             return None
+        self.read_at = now
 
         name, score, meta = None, -1.0, {}
         best = None
@@ -537,6 +723,9 @@ class Watcher:
                     name, meta = None, {"unnamed": unnamed, "would_be": best}
         if name is not None:
             _note_named(now, name, meta.get("source") == "booth")
+        # who the nearest face is NOW, named or not (app/guest_name.py: a stranger, a second face or nobody in front
+        # ends "this is A" at once, not when A's named frames age out -- review 30 Nov)
+        _note_front(now, name, bool(name) and meta.get("source") == "booth")
 
         if name is None and (self._probable_on() or settings.face_zoom_enabled):
             # Under the bar (or a close second) but in the band: probably
@@ -554,6 +743,9 @@ class Watcher:
         # the next time they appear, so their memory expires with it.
         self._strangers = [e for e in self._strangers
                            if (now - e["at"]) < self.cooldown_s]
+        for entry in self._strangers:
+            if entry.get("greeting") == "asked_back" and now - entry.get("asked_at", now) > ASKED_BACK_MAX_S:
+                entry["greeting"] = "sent"         # (ASKED_BACK_MAX_S: she did say hello)
 
         # An unknown face is compared against the strangers already greeted
         # - the same bar that names a colleague decides "this is the person
@@ -567,6 +759,16 @@ class Watcher:
                     stranger_seen = entry
                     entry["at"] = now
                     entry["bbox"] = tuple(face.bbox)
+                    break
+        if name is None and stranger_seen is None:
+            # FACE_STEP_BACK: the person just asked to step back, whose face (seen badly, the very reason for asking)
+            # matched nobody, in about the place they stood -- that ask's person, not a new stranger to greet (and ask)
+            # again (review 14 Dec, round three: a second "hello, please step back" to the same person)
+            for entry in self._strangers:
+                if (entry.get("greeting") == "asked_back" and _same_place(face.bbox, _in_head_frame(
+                        entry.get("bbox"), entry.get("head"), frame))):
+                    stranger_seen = entry
+                    entry["at"] = now
                     break
 
         key = (f"name:{name}" if name
@@ -677,7 +879,17 @@ class Watcher:
         # dialled Gemini for a colleague in cooldown whose score dipped
         # under the bar for two frames (2026-09-01 15:xx) — a session
         # nobody greeted and nobody spoke to, held open for two minutes.
-        if greetable and self._streak >= max(2, needed - 1):
+        ring_from = max(2, needed - 1)
+        if name and settings.face_ring_named_first:
+            # FACE_RING_NAMED_FIRST (default off): with FACE_CONFIRM_FRAMES=2 (the robot) the floor
+            # of two above put a colleague's ring ON the deciding frame -- no head start at all, and
+            # a camera greeting on a line that was down waited out the whole dial (~2 s, 16 of 35
+            # known greetings 9 Oct-28 Nov). Here a name already past the bar, the margin, consent
+            # and company, not in cooldown, rings on its first frame. It dials; it names nobody --
+            # naming still takes the full streak. The price, why it is not the default: one frame is
+            # a bad witness, and a ring nobody is greeted on is a call held open for nobody.
+            ring_from = max(1, needed - 1)
+        if greetable and self._streak >= ring_from:
             self.someone_at = now
         if self._streak < needed:
             self.deciding = greetable and name is not None
@@ -696,7 +908,42 @@ class Watcher:
             # someone who was *away* for cooldown_s.
             last = self._last_greeted.get(key)
             self._last_greeted[key] = now
-            if last is not None and (now - last) < self.cooldown_s:
+            owed_again = False
+            if key in self._owed or key in self._owed_out:
+                # `last` cannot tell an absence (the presence refresh above has just moved it to now): the owed
+                # person's own last confirmed frame can
+                seen = self._owed_seen.get(key)
+                self._owed_seen[key] = now
+                if seen is not None and now - seen > self.OWED_AWAY_S:
+                    # away a while and back, still never greeted: a new stay, owed afresh (not the old 300 s's leftover)
+                    self._owed[key] = now
+                    self._owed_try[key] = 0.0
+                    self._owed_out.discard(key)
+            owed_at = self._owed.get(key)
+            if owed_at is not None and now - owed_at > self.OWED_MAX_S:
+                self.paid(name)                    # stood through her talk that long: part of it
+                owed_at = None
+                self._owed_out.add(key)
+            if owed_at is None and key in self._owed_out and last is not None and (now - last) < self.cooldown_s:
+                # (never "ทักไปแล้ว" for somebody she never greeted)
+                self.suppressed_at = now
+                self._note("เห็น %s — อยู่ในวงคุยกับ Emma แล้ว ไม่ทักแทรก" % name, name=name,
+                           score=round(float(score), 3))
+                return None
+            self._owed_out.discard(key)
+            if last is not None and (now - last) < self.cooldown_s and owed_at is not None:
+                # Decided before, NOT greeted (`owe`): not "ทักไปแล้ว". Asked about again every OWED_RETRY_S
+                # while they stay -- the greeter greets them once she is free, or owes it again.
+                if now - self._owed_try.get(key, 0.0) < self.OWED_RETRY_S:
+                    # (suppressed_at as before the debt: the walk up to a guest, app/face_approach.py, still reads
+                    # "this face is decided" and does not greet them on its own -- the greeter owes it)
+                    self.suppressed_at = now
+                    self._note("เห็น %s — ยังไม่ได้ทัก (Emma คุยอยู่) จะทักตอนว่าง" % name, name=name,
+                               score=round(float(score), 3))
+                    return None
+                self._owed_try[key] = now
+                owed_again = True
+            elif last is not None and (now - last) < self.cooldown_s:
                 self.suppressed_at = now
                 self._note("%s ทักไปแล้ว — ทักใหม่ได้ถ้าหายไปเกิน %d วิ" % (
                     name, int(self.cooldown_s)), name=name,
@@ -710,10 +957,26 @@ class Watcher:
             # first, and following it seconds later with a named one is
             # the robot interrupting its own conversation to add a name.
             # The remembered stranger face answers "was that already you".
+            # Only a stranger actually greeted (`_greeted_stranger`): one decided while she talked and never
+            # greeted is this person not yet greeted -- forgotten, and their name decides as any (14 Dec).
+            # One still waiting to be greeted is kept and told the name (`stranger_greeting` pays it if that
+            # greeting goes out); the blur of a name still owed is skipped; one asked to step back
+            # (FACE_STEP_BACK) is forgotten and makes this greeting its second half (`_greeted_stranger`).
+            after_back = False
             for entry in list(self._strangers):
+                if entry.get("blur") and self.owes(entry.get("name")):
+                    continue
                 if float(np.dot(face.vec, entry["vec"])) >= self.threshold:
-                    self._strangers.remove(entry)
+                    if entry.get("greeting") == "pending":
+                        entry["named"] = name          # this person, named while their greeting waits: see `stranger_greeting`
+                        continue
+                    _forget(self._strangers, entry)
+                    if entry.get("greeting") == "asked_back":
+                        after_back = True              # FACE_STEP_BACK: asked to step back, and now the name is read
+                    if not _greeted_stranger(entry):
+                        continue
                     self.suppressed_at = now
+                    self.paid(name, now)           # greeted, if without the name: nothing owed (review 30 Nov #5a)
                     self._note("%s คือคนที่เพิ่งทักแบบไม่มีชื่อ — ไม่ทักซ้ำ" % name,
                                name=name)
                     return None
@@ -727,32 +990,74 @@ class Watcher:
             # anonymous greeting, in the same spot, is that arrival;
             # somebody walking in behind them lands in a different box.
             for entry in list(self._strangers):
-                recent = (now - entry.get("greeted_at", entry["at"])) < self.STRANGER_TO_NAME_S
-                if recent and _overlap(face.bbox, _in_head_frame(entry.get("bbox"), entry.get("head"),
-                                                                 frame)) >= self.SAME_SPOT_IOU:
+                if entry.get("blur") and self.owes(entry.get("name")):
+                    continue                       # (as above)
+                if entry.get("greeting") == "asked_back":
+                    # (the ask's own window: stepping back and being read can take longer than 20 s from the decision)
+                    recent = now - entry.get("asked_at", entry["at"]) <= ASKED_BACK_MAX_S
+                else:
+                    recent = (now - entry.get("greeted_at", entry["at"])) < self.STRANGER_TO_NAME_S
+                then = _in_head_frame(entry.get("bbox"), entry.get("head"), frame)
+                same = recent and (_same_place(face.bbox, then) if entry.get("greeting") == "asked_back"
+                                   else _overlap(face.bbox, then) >= self.SAME_SPOT_IOU)
+                if same and entry.get("greeting") == "pending":
+                    entry["named"] = name
+                    continue
+                if same and entry.get("greeting") == "asked_back":
+                    _forget(self._strangers, entry)
+                    after_back = True
+                    continue
+                if not _greeted_stranger(entry):
+                    continue                       # (as above)
+                if same:
                     # A booth guest's name stays out of server.log (review 23 Nov: this
                     # line was the one that still wrote it).
                     logger.info("face: %s confirmed %.0fs after an anonymous greeting in "
                                 "the same spot — same arrival, not greeting twice",
                                 "guest" if meta.get("source") == "booth" else name,
                                 now - entry.get("greeted_at", entry["at"]))
-                    self._strangers.remove(entry)
+                    _forget(self._strangers, entry)
                     self.suppressed_at = now
+                    self.paid(name, now)           # (as above)
                     self._note("%s ยืนจุดที่เพิ่งทักแบบไม่มีชื่อ — ไม่ทักซ้ำ" % name,
                                name=name)
                     return None
-            self._named = {"at": now, "bbox": tuple(face.bbox), "head": _head_now()}
+            self._named = {"at": now, "bbox": tuple(face.bbox), "head": _head_now(), "name": name}
             self._note("ทัก %s (%.2f)" % (name, score), name=name,
                        score=round(float(score), 3), greeting=True)
             return Sighting(kind="known", name=name, score=float(score),
                             meta=dict(meta), faces_in_frame=self._usable(found),
                             probable_s=self._probable_end(now, "named", x2 - x1, score),
-                            **self._track_stats(now))
+                            owed=owed_again, after_step_back=after_back, **self._track_stats(now))
 
         if stranger_seen is not None:
             self.suppressed_at = now
-            self._note("คนแปลกหน้าคนเดิม (ทักแล้ว) ยังอยู่ — ไม่ทักซ้ำ")
-            return None                    # greeted already; clock refreshed
+            state = stranger_seen.get("greeting")
+            if state == "asked_back" and _ask_settled(stranger_seen, now):
+                # FACE_STEP_BACK: asked to step back, still nobody it knows -- the ask's second half, once. Read
+                # greeted from here (she did say hello and ask): the greeter marks it pending while it waits, and a
+                # second half dropped on any road (a conversation, the ceremony, strangers off) leaves no stranger
+                # "waiting" on the screen nor unsent to be greeted again (review 14 Dec, round three)
+                stranger_seen["greeting"], stranger_seen["greeted_at"] = "sent", now
+                self._note("คนแปลกหน้าที่ขอให้ถอยแล้ว ยังจำไม่ได้ — ทักต่อ", greeting=True)
+                return Sighting(kind="stranger", name=None, score=float(score),
+                                meta=dict(meta), faces_in_frame=self._usable(found),
+                                stranger_ref=stranger_seen.get("n"), after_step_back=True,
+                                **self._track_stats(now))
+            if stranger_seen.get("blur") and self.owes(stranger_seen.get("name")):
+                # the blur of a name still owed: not "ทักแล้ว" (the owner's 14 Dec complaint, through the back door)
+                self._note("ภาพเบลอของ %s (ยังไม่ได้ทัก) — จะทักตอนว่าง" % stranger_seen.get("name"))
+            elif state == "asked_back":
+                self._note("คนแปลกหน้าคนเดิม — ขอให้ถอยมาให้เห็นหน้าแล้ว รอดูหน้า")
+            elif state == "unsent":
+                # (FACE_GREET_OWED, 14 Dec: never "ทักแล้ว" for somebody she never greeted -- and not asked about
+                # again either, see greeter `_owe`)
+                self._note("คนแปลกหน้าคนเดิม — ไม่ได้ทัก (เห็นตอน Emma คุยอยู่) ไม่ทักแทรก")
+            elif state == "pending":
+                self._note("คนแปลกหน้าคนเดิม — รอจังหวะทักอยู่")
+            else:
+                self._note("คนแปลกหน้าคนเดิม (ทักแล้ว) ยังอยู่ — ไม่ทักซ้ำ")
+            return None                    # decided already; clock refreshed
 
         # A stranger has to be closer than a colleague before the robot
         # speaks. Measured on the doorway setup (31 Aug): standing at the
@@ -783,23 +1088,35 @@ class Watcher:
                         "the same spot — their own blur, not greeting twice",
                         now - self._named["at"])
             self._strangers.append({"vec": np.array(face.vec, copy=True), "at": now,
-                                    "greeted_at": now, "bbox": tuple(face.bbox), "head": _head_now()})
+                                    "greeted_at": now, "bbox": tuple(face.bbox), "head": _head_now(),
+                                    "blur": True, "name": self._named.get("name")})
             del self._strangers[:-16]
             self.suppressed_at = now
-            self._note("ภาพเบลอของคนที่เพิ่งทักชื่อ — ไม่ทักซ้ำ")
+            if self.owes(self._named.get("name")):
+                self._note("ภาพเบลอของ %s (ยังไม่ได้ทัก) — ไม่ทักแยก" % self._named["name"])
+            else:
+                self._note("ภาพเบลอของคนที่เพิ่งทักชื่อ — ไม่ทักซ้ำ")
             return None
 
+        self._stranger_n += 1
         self._strangers.append({"vec": np.array(face.vec, copy=True), "at": now,
-                                "greeted_at": now, "bbox": tuple(face.bbox), "head": _head_now()})
+                                "greeted_at": now, "bbox": tuple(face.bbox), "head": _head_now(),
+                                "n": self._stranger_n})
         # A remembered face costs 2KB; forgetting the oldest is cheaper
         # than comparing against a whole Saturday.
         del self._strangers[:-16]
+        unclear = None
+        if settings.face_step_back and score >= UNCLEAR_LOW:
+            # (the reasons the closer look is worth it: a name it may say, a close second -- never consent/company)
+            unclear = self._probable_evidence(best, score, unnamed)
+            if unclear not in ("band", "margin"):
+                unclear = None
         self._note("ทักคนแปลกหน้า" + (" (%.2f)" % score if score >= 0 else ""),
                    greeting=True)
         return Sighting(kind="stranger", name=None, score=float(score),
                         meta=dict(meta), faces_in_frame=self._usable(found),
                         probable_s=self._probable_end(now, "stranger", x2 - x1, score),
-                        **self._track_stats(now))
+                        stranger_ref=self._stranger_n, unclear=unclear, **self._track_stats(now))
 
     # -- the arrival wait (FACE_TRACK_WAIT_S) -----------------------------
 
@@ -811,7 +1128,15 @@ class Watcher:
         right: the wait belongs to somebody who has just walked up.
         """
         t = self._track
-        if (t is None or (now - t["at"]) > self.TRACK_GAP_S
+        # The gap is measured from the last frame's START (`now` is taken on entry to `see`), so
+        # its own processing is part of it. On the PC that is 34 ms; on the robot a frame with a
+        # face is 0.8-1.0 s (face_perf, 6-28 Nov), a stranger's frame also sleeps FACE_FPS's 0.17 s,
+        # and back to back they were 1.0-1.2 s apart: past TRACK_GAP_S, so every frame began a new
+        # arrival -- track_s 0.0 on 202 of 270 robot face_seen rows (9 Oct-28 Nov), and the
+        # arrival wait (FACE_TRACK_WAIT_S) could never run out on the robot. Not looking is the gap;
+        # looking is not. Capped: a frame that hung (a model loading) is no witness of continuity.
+        last_cost = min(float(getattr(self, "_last_cost", 0.0) or 0.0), self.TRACK_COST_MAX_S)
+        if (t is None or (now - t["at"]) > self.TRACK_GAP_S + last_cost
                 or _overlap(face.bbox, t["bbox"]) < self.TRACK_IOU):
             self._track = {"start": now, "at": now, "bbox": tuple(face.bbox),
                            "held": 0, "held_by": {}}
@@ -1101,6 +1426,8 @@ class Watcher:
     #: At 6 fps a person walking up moves a fraction of their face width.
     TRACK_IOU = 0.2
     TRACK_GAP_S = 1.0
+    #: Most of a frame's own processing `_follow` forgives on top of TRACK_GAP_S.
+    TRACK_COST_MAX_S = 2.0
 
     @staticmethod
     def _under_guest_bar(meta: dict, score: float) -> str | None:
@@ -1182,6 +1509,11 @@ class Watcher:
         """
         self._streak_key, self._streak = None, 0
         self._last_greeted.clear()
+        self._owed.clear()
+        self._owed_try.clear()
+        self._owed_out.clear()
+        self._paid_at.clear()
+        self._owed_seen.clear()
         self._strangers.clear()
         self._named = None
         self._track = None
@@ -1333,6 +1665,28 @@ def named_since(since: float, *, booth_only: bool = True, frames: int = NAMED_FR
 def forget_named() -> None:
     with _named_lock:
         _named.clear()
+        _front[:] = [None]
+
+
+#: The last decided frame's nearest face: (t, name or None, booth guest?) -- None for a stranger, a face not to be named
+#: (a second face, the margin, consent...), a face too far, or no face. Frames that decide nothing (the base turning, a
+#: face that cannot be read) leave it. For app/guest_name.py (EVENT_GUEST_NAMES, 30 Nov).
+_front: list = [None]
+
+
+def _note_front(now: float, name: str | None, booth: bool) -> None:
+    with _named_lock:
+        _front[0] = (float(now), name, bool(booth))
+
+
+def front(within_s: float, now: float | None = None) -> tuple[str, bool] | None:
+    """(name, booth guest?) when the last decided frame, no older than `within_s`, named its nearest face; else None."""
+    now = time.monotonic() if now is None else now
+    with _named_lock:
+        row = _front[0]
+    if row is None or row[1] is None or now - row[0] > within_s:
+        return None
+    return row[1], row[2]
 
 
 #: The last published frame's faces: [(track, bbox, kps, t)].

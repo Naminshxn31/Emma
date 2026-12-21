@@ -157,12 +157,15 @@ def _between(text: str, a: str, b: str) -> str:
 
 def test_the_page_plays_it_only_where_it_plays_sound_and_in_the_show_mode():
     page = PAGE.read_text(encoding="utf-8")
-    fn = _between(page, "    function mirrorCatwalk(m) {", "    function mirrorCatwalkStop() {")
+    fn = _between(page, "    function mirrorCatwalk(m) {", "    function mirrorCatwalkStop(red) {")
     assert fn.index("if (!mirrorSound) return;") < fn.index("createElement('script')")
     assert "if (m.op === 'walk' && !document.documentElement.classList.contains('mirror-show')) return;" in fn
     sock = _between(page, "      sock.onmessage = function (m) {", "      sock.onclose = function () {")
     assert "if (t === 'catwalk' || t === 'catwalk_files') { mirrorCatwalk(said); return; }" in sock
-    assert "if ((t === 'mirror_subtitle_end' && said.cut && !said.id) || t === 'mirror_end' || (t === 'mirror_hello' && !said.in_call)) mirrorCatwalkStop();" in sock
+    assert ("if ((t === 'mirror_subtitle_end' && said.cut && !said.id) || t === 'mirror_end' || (t === 'mirror_hello' && "
+            "!said.in_call)) mirrorCatwalkStop(t === 'mirror_subtitle_end');") in sock
+    # (the globe's sound goes with the red stop only -- owner 28 Nov, card 4 from Emma Event)
+    assert "window.CatwalkMusic.stop(0.4, red === true);" in _between(page, "    function mirrorCatwalkStop(red) {", "    }\n")
     assert "mirrorCatwalk" not in _between(page, "    function mirrorSubInterrupted() {", "    }\n")
     assert ("if ((t === 'mirror_subtitle' || t === 'mirror_motion' || t === 'ceremony_reveal') && window.CatwalkMusic) "
             "window.CatwalkMusic.pictures_down();") in sock
@@ -175,7 +178,7 @@ def test_the_page_plays_it_only_where_it_plays_sound_and_in_the_show_mode():
     assert "atwalk" not in handler
 
 
-TAG = ("20261125-l", "27e87db81277d92a")
+TAG = ("20261128-g", "d3a8bbfa9f9ba13a")
 
 
 def test_the_engines_cache_tag_moves_with_the_engine():
@@ -243,9 +246,10 @@ def page(browser, request):
                 assert n == 1
             return route.fulfill(body=js, content_type="text/javascript")
         name = path.split("/")[-1]
-        if name in ("walk", "guests", "hit"):
-            return route.fulfill(body=_tone({"walk": 0.8, "guests": 0.9, "hit": 0.2}[name], 220, {"walk": 0.05}.get(name, 0.3)),
-                                 content_type="audio/wav")
+        if name in ("walk", "guests", "hit", "globe"):
+            # (+ the globe's sound, 26 Nov: tests/test_globe_sound.py)
+            return route.fulfill(body=_tone({"walk": 0.8, "guests": 0.9, "hit": 0.2, "globe": 1.2}[name], 220,
+                                            {"walk": 0.05}.get(name, 0.3)), content_type="audio/wav")
         if path.startswith("ceremony-asset/"):
             pictures.append(path)
             return route.fulfill(body=PNG, content_type="image/png")

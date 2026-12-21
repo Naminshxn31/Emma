@@ -34,6 +34,15 @@ CONF = ROOT / "data" / "robot-server"
 SCRIPT = ROOT / "scripts" / "emma_server.sh"
 
 
+@pytest.fixture(autouse=True)
+def _robot_on_minilm(monkeypatch):
+    """deploy/secrets check the robot's embedding model against robot.env (bge-m3
+    since 9 Dec) and this PC's model files: these tests are about the rest of
+    deploy, so they run the MiniLM robot. tests/test_embed_models.py tests that gate."""
+    from app import embed_onnx
+    monkeypatch.setattr(rs, "robot_embed_model", lambda: embed_onnx.MODEL)
+
+
 # ---- the robot's .env --------------------------------------------------------------
 
 PC_ENV = (
@@ -71,6 +80,37 @@ def test_compose_env_reads_a_repeated_key_the_way_the_server_does():
     out = rs.compose_env(pc, "")
     assert dotenv_values(stream=io.StringIO(out)) == dotenv_values(stream=io.StringIO(pc))
     assert [k for k, _ in rs.parse_env(out)] == ["HOST", "VAD_MODE", "PORT"]
+
+
+def test_the_inventory_service_key_stays_home_once_the_program_account_is_set():
+    """28 Nov: the inventory's service-role key bypasses RLS and could write any
+    row. With the program account's three settings set (app/inventory_auth.py)
+    the robot reads as that account; the key stays on this PC. Any of the three
+    blank (or quoted empty) = the key still goes: then it is the only way in."""
+    base = ("INVENTORY_SUPABASE_URL=https://inv.test\n"
+            "INVENTORY_SUPABASE_KEY=sb_secret_service_role\n")
+    account = ("INVENTORY_SUPABASE_EMAIL=program@example.test\n"
+               "INVENTORY_SUPABASE_PASSWORD='p w#1'\n"
+               "INVENTORY_SUPABASE_PUBLISHABLE_KEY=sb_publishable_x\n")
+    out = rs.compose_env(base + account, "HOST=127.0.0.1\n")
+    values = dotenv_values(stream=io.StringIO(out))
+    assert "INVENTORY_SUPABASE_KEY" not in values and "sb_secret_service_role" not in out
+    assert values["INVENTORY_SUPABASE_URL"] == "https://inv.test"
+    assert values["INVENTORY_SUPABASE_EMAIL"] == "program@example.test"
+    assert values["INVENTORY_SUPABASE_PASSWORD"] == "p w#1", "carried exactly as dotenv reads it"
+    assert values["INVENTORY_SUPABASE_PUBLISHABLE_KEY"] == "sb_publishable_x"
+    for half in (account.replace("INVENTORY_SUPABASE_PASSWORD='p w#1'", "INVENTORY_SUPABASE_PASSWORD=''"),
+                 account.replace("sb_publishable_x", ""),
+                 account.replace("INVENTORY_SUPABASE_EMAIL=program@example.test\n", "")):
+        kept = dotenv_values(stream=io.StringIO(rs.compose_env(base + half, "")))
+        assert kept["INVENTORY_SUPABASE_KEY"] == "sb_secret_service_role", half
+    # "set" means what the server's reader (python-dotenv) gets is not blank
+    for raw in ("", "''", '""', "' '", "  # later", "#x", "x", "'p w#1'", "abc # note"):
+        read = dotenv_values(stream=io.StringIO("K=" + raw + "\n")).get("K") or ""
+        assert rs._env_value_set(raw) == bool(read.strip()), raw
+    # robot.env (tracked) never carries the account: secrets come from this PC's .env only.
+    tracked = dict(rs.parse_env(rs.OVERRIDES.read_text(encoding="utf-8")))
+    assert not any(n in tracked for n in ("INVENTORY_SUPABASE_KEY", *rs.DROP_WHEN_SET["INVENTORY_SUPABASE_KEY"]))
 
 
 def test_robot_env_holds_no_secret_and_keeps_the_server_off_the_lan():
@@ -182,10 +222,12 @@ def test_answer_pictures_ship_only_the_pinned_set_and_only_when_switched_on(tmp_
         "data/projects/p/presentations/slides/intro_002.jpg"}   # 003 missing here: left out
 
 
-def test_the_robot_env_turns_answer_pictures_on():
-    """The tracked robot.env is where the robot's switch lives (no secret)."""
+def test_the_robot_env_keeps_answer_pictures_off():
+    """The tracked robot.env is where the robot's switch lives (no secret). On 11 Oct the owner turned answer
+    pictures on; on 25 Nov he turned them off ("ปิดภาพสไลด์เก่าไปเลย"): with no story for a question the face showed
+    a whole 7 Oct deck slide with its "PRELIMINARY CONCEPT" stamp. Stories keep their own pictures."""
     values = dotenv_values(ROOT / "data" / "robot-server" / "robot.env")
-    assert values.get("ANSWER_IMAGES") == "true"
+    assert values.get("ANSWER_IMAGES") == "false"
 
 
 def test_a_lowered_walk_up_quality_gate_only_ever_rides_with_a_dry_run():
@@ -812,9 +854,109 @@ def test_adb_over_wifi_comes_back_when_nothing_listens_on_its_port(tmp_path):
     assert _adb_tcp(d, sh, port="8555", tcp=listen4) == ["setprop service.adb.tcp.port 8555", "stop adbd", "start adbd"]
 
 
+def _mic_collar(tmp: Path, sh: str) -> str:
+    """Run emma_server.sh's mic_collar alone over a fake /sys/bus/usb/devices in tmp. Returns its stdout."""
+    fn = _script()
+    fn = fn[fn.index("mic_collar() {"):fn.index("\ncase \"$1\" in")]
+    harness = "\n".join([
+        # (HUBIF: the hub's interface directory is "3-1:1.0" on the robot -- Windows cannot name a folder with ":")
+        f'B="{tmp.as_posix()}"; C="$B/code"; USBDEV="$B/usb"; HUBIF="_1.0"; MICSTATE="$B/run/mic.array_port"; '
+        'MICLOG="$B/run/mic.log"',
+        fn, "mic_collar", ""])
+    r = subprocess.run([sh, "-c", harness], capture_output=True, encoding="utf-8", errors="replace")
+    assert r.returncode == 0, (r.returncode, r.stdout, r.stderr)
+    return r.stdout
+
+
+def _usb(tmp: Path, *, collar=True, array="3-1.3", switch="true"):
+    (tmp / "code").mkdir(parents=True, exist_ok=True)
+    (tmp / "code" / ".env").write_text("A=1\nMIC_PREFER_COLLAR=%s\n" % switch, encoding="utf-8")
+    port = tmp / "usb" / "3-1" / "3-1_1.0" / "3-1-port3"
+    port.mkdir(parents=True, exist_ok=True)
+    if not (port / "disable").exists():
+        (port / "disable").write_text("0\n", encoding="utf-8")
+    for name, product in (("3-1.1", "USB RGB Camera"), ("3-1.2", "CP2102 USB to UART Bridge Controller"),
+                          (array, "Bothlent UAC Dongle"), ("6-1.3", "GCK" if collar else None)):
+        d = tmp / "usb" / name
+        if product is None:
+            shutil.rmtree(d, ignore_errors=True)
+            continue
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "product").write_text(product + "\n", encoding="utf-8")
+    return port / "disable"
+
+
+def test_the_collar_mic_is_heard_instead_of_the_array_while_it_is_plugged_in(tmp_path):
+    """28 Nov: after every reboot Android takes the Bothlent array as its USB input and the GCK collar receiver goes
+    unread (Khun Miki's afternoon test: speech 3-6x quieter, captions lost). With MIC_PREFER_COLLAR=true and a "GCK"
+    device plugged in, the array's hub port is powered off (Android moves to the GCK); pulled out or switched off =
+    powered back on. The camera and the arm's serial on the same hub are never touched."""
+    sh = _working_sh()
+    if sh is None:
+        pytest.skip("no working sh: emma_server.sh's mic_collar was NOT checked")
+    disable = _usb(tmp_path)
+    assert _mic_collar(tmp_path, sh) == ""                                  # nothing on the app's line
+    assert disable.read_text(encoding="utf-8").strip() == "1"
+    assert (tmp_path / "run" / "mic.array_port").read_text(encoding="utf-8").strip() == disable.as_posix()
+    assert "array 3-1.3 powered off" in (tmp_path / "run" / "mic.log").read_text(encoding="utf-8")
+    shutil.rmtree(tmp_path / "usb" / "3-1.3")                               # (the kernel drops the powered-off array)
+    assert _mic_collar(tmp_path, sh) == "" and disable.read_text(encoding="utf-8").strip() == "1"
+    _usb(tmp_path, collar=False)                                            # the receiver pulled out
+    shutil.rmtree(tmp_path / "usb" / "3-1.3")
+    _mic_collar(tmp_path, sh)
+    assert disable.read_text(encoding="utf-8").strip() == "0"               # the array back: a mic at all
+    assert not (tmp_path / "run" / "mic.array_port").exists()
+    assert "array port back on" in (tmp_path / "run" / "mic.log").read_text(encoding="utf-8")
+    for other in ("3-1.1", "3-1.2"):
+        assert (tmp_path / "usb" / other / "product").exists()             # camera, arm serial: untouched
+
+
+def test_the_collar_mic_switch_off_or_no_receiver_leaves_the_array(tmp_path):
+    sh = _working_sh()
+    if sh is None:
+        pytest.skip("no working sh: emma_server.sh's mic_collar was NOT checked")
+    for case, kw in {"switch off": {"switch": "false"}, "no receiver": {"collar": False}}.items():
+        d = tmp_path / case.replace(" ", "_")
+        disable = _usb(d, **kw)
+        assert _mic_collar(d, sh) == ""
+        assert disable.read_text(encoding="utf-8").strip() == "0", case
+        assert not (d / "run" / "mic.array_port").exists(), case
+    # switched off later: the port it powered off comes back on
+    d = tmp_path / "later"
+    disable = _usb(d)
+    _mic_collar(d, sh)
+    assert disable.read_text(encoding="utf-8").strip() == "1"
+    _usb(d, switch="false")
+    _mic_collar(d, sh)
+    assert disable.read_text(encoding="utf-8").strip() == "0"
+
+
+def test_the_collar_mic_never_writes_a_path_it_did_not_find_itself(tmp_path):
+    sh = _working_sh()
+    if sh is None:
+        pytest.skip("no working sh: emma_server.sh's mic_collar was NOT checked")
+    # an array on a root port (no hub: no "N-M.P" name) is not guessed at
+    d = tmp_path / "root_port"
+    disable = _usb(d, array="3-2")
+    _mic_collar(d, sh)
+    assert disable.read_text(encoding="utf-8").strip() == "0"
+    # a state file naming anything but a hub port's disable switch is not written to
+    d = tmp_path / "state"
+    _usb(d, collar=False)
+    victim = d / "victim"
+    victim.write_text("keep\n", encoding="utf-8")
+    (d / "run").mkdir(parents=True, exist_ok=True)
+    for bad in (victim.as_posix(), (d / "usb" / "3-1" / ".." / ".." / "victim").as_posix()):
+        (d / "run" / "mic.array_port").write_text(bad + "\n", encoding="utf-8")
+        _mic_collar(d, sh)
+        assert victim.read_text(encoding="utf-8") == "keep\n", bad
+        assert not (d / "run" / "mic.array_port").exists()
+
+
 def test_start_looks_after_adb_before_it_answers_running():
     start = _case(_script(), "start")
     assert start.index("adb_tcp") < start.index("if p=$(ours)")        # every tick, the server up or not
+    assert start.index("mic_collar") < start.index("if p=$(ours)")     # (28 Nov: the collar mic after a reboot, too)
     fn = _script()
     fn = fn[fn.index("adb_tcp() {"):fn.index("\ncase \"$1\" in")]
     for line in fn.splitlines():                                       # the app reads start's stdout

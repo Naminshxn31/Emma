@@ -60,6 +60,33 @@ def test_audio_with_no_transcript_is_released_at_turn_complete():
     assert gate.close() == ([audio], False), "unknown content is never thrown away"
 
 
+@pytest.mark.parametrize("ack", ["Yes.", "OKAY!", "Alright.", "All right.", "Mm-hmm.", "Uh-huh.", "Хорошо.", "Да.",
+                                 "好的。", "嗯，"])
+def test_a_bare_ack_in_the_talks_language_is_dropped_too(ack):
+    """7 Dec: 8 of the 9 bare non-Thai acks in the robot logs 18 Nov-7 Dec answered staff
+    talking among themselves ("Alex, picture, please." -> "Yes.")."""
+    gate = BareAckGate(True)
+    assert gate.push(_t(ack)) == [] and gate.push(_a()) == []
+    assert gate.close() == ([], True), ack
+
+
+def test_an_english_answer_opening_with_yes_is_kept_in_order():
+    gate = BareAckGate(True)
+    a, b, c = _t("Yes, "), _a(), _t("the gym is on the ground floor.")
+    assert gate.push(a) == [] and gate.push(b) == []
+    assert gate.push(c) == [a, b, c]
+    assert gate.close() == ([], False)
+
+
+@pytest.mark.parametrize("said", ["Sure.", "Yes, I can.", "Our gym", "Okay, here it is."])
+def test_agreeing_or_answering_in_one_piece_is_not_a_bare_ack(said):
+    gate = BareAckGate(True)
+    ev = _t(said)
+    out = gate.push(ev)
+    held, dropped = gate.close()
+    assert not dropped and (out + held) == [ev], said
+
+
 def test_off_is_a_pass_through():
     gate = BareAckGate(False)
     ev = _t("ค่ะ")
@@ -136,3 +163,38 @@ def test_off_by_default_the_bare_ka_plays(monkeypatch, on):
     kinds, rows = _run(monkeypatch, [_message(text="ค่ะ", audio=b"\x01\x00" * 6000),
                                      _message(turn_complete=True)], on=on)
     assert "audio" in kinds and "bare_ack_dropped" not in rows
+
+
+@pytest.mark.parametrize("guest,ack", [("No, thank you.", "Alright."), ("Thank you, Emma.", "Okay."),
+                                       ("ไม่เป็นไรค่ะ ขอบคุณ", "ค่ะ"), ("Спасибо", "Хорошо."), ("bye bye", "OK.")])
+def test_a_bare_ack_to_the_guests_own_thanks_or_goodbye_plays(guest, ack):
+    """Replay of the 4-7 Dec log: "No, thank you." -> "Alright." was dropped and she said nothing to a guest leaving.
+    His thanks or goodbye is said to her; the acknowledgement answers it."""
+    gate = BareAckGate(True)
+    gate.guest(guest)
+    ev = _t(ack)
+    assert gate.push(ev) == []
+    assert gate.close() == ([ev], False)
+
+
+def test_talk_among_staff_still_gets_silence_and_the_thanks_is_forgotten_after_one_reply():
+    gate = BareAckGate(True)
+    gate.guest("Alex, picture, please.")
+    gate.push(_t("Yes."))
+    assert gate.close() == ([], True)
+    gate.guest("Thank you.")
+    gate.push(_t("You're welcome."))
+    gate.close()
+    gate.push(_t("Okay."))                      # the next reply, to words that were no thanks
+    assert gate.close() == ([], True)
+
+
+def test_the_providers_heard_words_reach_the_gate(monkeypatch):
+    from app.providers.gemini import GeminiProvider
+
+    monkeypatch.setattr(settings, "silence_bare_ack", True)
+    provider = GeminiProvider("Kore", "x")
+    provider._input_event("No, thank you.")
+    ev = _t("Alright.")
+    provider._ack_gate.push(ev)
+    assert provider._ack_gate.close() == ([ev], False)

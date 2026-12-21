@@ -238,7 +238,7 @@
       "customer_facing": "conditional",
       "uses": ["unit availability", "room details", "server-side budget filtering"],
       "not_for": ["cross-project results", "showing exact price when UNITS_SHOW_PRICE is false"],
-      "configured_by": ["INVENTORY_SUPABASE_URL", "INVENTORY_SUPABASE_KEY", "INVENTORY_PROJECT", "UNITS_SHOW_PRICE"],
+      "configured_by": ["INVENTORY_SUPABASE_URL", "INVENTORY_SUPABASE_KEY", "INVENTORY_SUPABASE_EMAIL", "INVENTORY_SUPABASE_PASSWORD", "INVENTORY_SUPABASE_PUBLISHABLE_KEY", "INVENTORY_PROJECT", "UNITS_SHOW_PRICE"],
       "secret_values_must_not_be_stored_here": true
     },
     {

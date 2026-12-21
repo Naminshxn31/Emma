@@ -56,18 +56,22 @@ START_WAIT_S = 8.0
 #: cover, review 10 Nov); the 0.6 s slack is the app starting its frames after `since` (review 10 Nov: 13.0 cut the
 #: right side's last stroke). Not more: the third side's turn starts at two sides' end.
 #: tests/test_pageant_timing.py ties it to the app's own frames (PageantTiming.twoSidesMs + STANDING_SLACK_S).
-MIN_STANDING_S = 18.6
+#: 18.9 since 28 Nov (owner: every arm gesture "เร็วขึ้น ยกเว้นเอามือลงหลังจับมือ"): the raise 1.2 + 1.0 + 0.8 +
+#: 0.8 = 3.8 s, the first side 4.5 s + 5 x 0.8 s strokes, the second 2 + 5 x 0.8 s = 18.3 s -- the wave's stroke is
+#: 0.8 s and five a side, so the head turns no more often than before (a side 6.0 s, was 5.6).
+MIN_STANDING_S = 18.9
 #: Since 24 Nov MIN_STANDING_S and settings.event_pageant_lead_s are THIS SERVER'S v2 constants (the
 #: APK built with 23 Nov's frames): what is used comes from the app's own body_caps (`_app_timing`) --
 #: review 24 Nov found no version handshake: tonight's 2.4 / 16.8 with the APK of 10-23 Nov (its
 #: raise 3.0 + 1.5 + 1.2 + 1.2 = 6.9 s, two sides 18.1 s) would start her line inside its 3 s first
 #: raise frame and bring the hand down mid-stroke of its second side (16.8 < 18.1: the end 10 Nov's
-#: review took out; 2.7 / 18.6 since, the same lead fault). An app that says no `pageant_v` is that APK: its
-#: own known-good values, the ones this module ran with until 23 Nov.
+#: review took out; 2.7 / 18.6 since, the same lead fault; 2.2 / 18.9 since 28 Nov). An app that says no
+#: `pageant_v` is that APK: its own known-good values, the ones this module ran with until 23 Nov. The APK of
+#: 23-28 Nov (v2, 2700 / 18000 in its caps) is timed by its own numbers, as the 28 Nov one is.
 V1_LEAD_S = 4.5
 V1_MIN_STANDING_S = 18.7
 #: Over the app's reported `pageant_two_sides_ms`: the app starts its frames after `since` (review 10 Nov:
-#: 13.0 cut the right side's last stroke). MIN_STANDING_S is the current frames' 18.0 s + this.
+#: 13.0 cut the right side's last stroke). MIN_STANDING_S is the current frames' 18.3 s + this.
 STANDING_SLACK_S = 0.6
 #: A reported timing outside these is not believed (the old APK's values instead): a lead longer than
 #: any raise ever played (6.9 s), two sides longer than the app's own cap (Pageant.MAX_MS 45 s).
@@ -82,7 +86,7 @@ LINE_WAIT_S = 40.0
 RETRY_S = 6.0
 RETRY_EVERY_S = 0.5
 #: `end(wait=True)`: the lowering (3 s), the beat after it (1 s) and group 99 to its #AGF (the app
-#: gives that 15 s).
+#: gives that 15 s). With ARM_SETTLED_AFTER_S on it lets go at that (`settled_down`) -- the costume's "done" came 19 s late.
 END_WAIT_S = 22.0
 END_ASK_EVERY_S = 0.5
 #: From just before the debut's line to the pageant's start (her voice may take VOICE_WAIT_S, the
@@ -93,14 +97,16 @@ WANT_S = 40.0
 #: เสียงที่พูด"): the start went with her first word and the raise was 6.9 s (Pageant.java then: 3.0,
 #: then 1.5 + 1.2 + 1.2), so the hand reached the top as her 7.4 s line ended. The start is asked
 #: BEFORE the line now (event_host._say_line) and the line goes `lead_s()` after the app's "started" for
-#: it (its frames going: the raise's first two stages, as the app reports them -- 2.7 s of the 4.3 s raise
-#: since 23 Nov, 4.5 s of the old APK's 6.9) -- counted from the accept when no "started" came within this.
+#: it (its frames going: the raise's first two stages, as the app reports them -- 2.2 s of the 3.8 s raise
+#: since 28 Nov, 2.7 s of the 4.3 s one from 23 Nov, 4.5 s of the old APK's 6.9) -- counted from the accept
+#: when no "started" came within this.
 STARTED_WAIT_S = 5.0
 #: A re-press of the scene while its standing hand is up keeps it up (owner 11 Nov 09:36: pressed
 #: again 9 s after, the hand came down for the new scene, the app answered the new start `busy`
 #: while lowering for 6 s, and the hand rose after her line was over and waved 19 s alone). Only
 #: this early in the app's run: the app ends the run itself after its last whole side (Pageant.MAX_MS,
-#: ~44.2 s of frames since 23 Nov, 40.5 before), and another line (7.4 s) with its tail must fit before that.
+#: ~42.3 s of frames since 28 Nov, 40.4 from 23 Nov's review), and another line (7.4 s) with its tail must fit
+#: before that.
 KEEP_WITHIN_S = 25.0
 
 #: The camera's greetings wait while the pageant is up: the debut's own line greets the room, and a
@@ -229,6 +235,12 @@ def active(seq: int | None = None) -> bool:
     if time.time() - float(STATE["since"]) > APP_MAX_S + END_SLACK_S:
         _over()
         return False
+    if settled_down():
+        # asked down that long ago and accepted: down (owner 25 Nov ~23:00, the costume on -- the app's "done" came
+        # 19 s after the end it took, ~6 s before the shirt; ARM_SETTLED_AFTER_S)
+        turnlog.record("event_pageant", phase="assumed_down", after_s=round(time.time() - float(STATE["end_asked_at"]), 1))
+        _over()
+        return False
     return seq is None or STATE["seq"] == seq
 
 
@@ -237,6 +249,16 @@ def ending() -> bool:
     not a hand to keep for another line, nor one her line waits for (review 11 Nov: a re-press
     MIN_STANDING_S-25 s in "kept" a hand the last line's end was bringing down)."""
     return float(STATE["end_asked_at"]) >= float(STATE["since"]) > 0
+
+
+def settled_down() -> bool:
+    """The run asked for last was sent down -- an end of it taken (`ending`) -- ARM_SETTLED_AFTER_S ago or more: down,
+    though the app has not said so (owner 25 Nov ~23:00, the costume on: its "done" came 19 s after the end it took).
+    It counts from the FIRST end taken (`end` stamps that one only). One rule for all who read it (26 Nov): `active`
+    (assumed_down), `end(wait=True)` letting go, event_walk's arm waits (`_arm_settled`, the rest before the tour's
+    counter leg) and the tour's wait for the wave's hand (event_tour._debut_over). Off (0) = never."""
+    settled = float(settings.arm_settled_after_s or 0.0)
+    return settled > 0 and ending() and time.time() - float(STATE["end_asked_at"]) >= settled
 
 
 def want() -> None:
@@ -418,7 +440,8 @@ async def end(why: str, *, wait: bool = False) -> bool:
     """Bring the hand down (the app: one slow frame, then group 99). Nothing when no pageant was
     accepted lately. `wait` (a walk about to rest the arm, which the app refuses `busy` meanwhile):
     a start still in flight is waited for, then the app is asked again until it says nothing is up
-    (its ack's est_ms null), END_WAIT_S at most. True = the app said so, or nothing was up."""
+    (its ack's est_ms null), END_WAIT_S at most -- or, ARM_SETTLED_AFTER_S on, until the run was sent down that long
+    ago (`settled_down`: `active` says it is over, assumed_down). True = the app said so, or nothing was up, or settled."""
     if wait:
         deadline = time.monotonic() + RETRY_S + float(settings.robot_body_ack_timeout_s) + 1.0
         while STATE["asking"] and time.monotonic() < deadline:
@@ -439,9 +462,19 @@ async def end(why: str, *, wait: bool = False) -> bool:
             STATE["accepted_at"] = 0.0
             _over()
             return True                                  # the app has no pageant up
-        if ack.get("accepted") is True:
-            STATE["end_asked_at"] = time.time()          # coming down (`ending`)
+        if ack.get("accepted") is True and not ending():
+            # coming down (`ending`) -- stamped at the FIRST end the app took for this run: that is when the arm was sent
+            # down (a re-ask of a run already lowering moves nothing on the app). 26 Nov: every re-ask below stamped it
+            # again, so ARM_SETTLED_AFTER_S counted from the last ask and never came while a walk's wait kept asking --
+            # with the costume the walk sat until the app's late "done" (22:49:28 -> 22:49:47) and then rested again.
+            STATE["end_asked_at"] = time.time()
         if not wait or time.monotonic() + END_ASK_EVERY_S > deadline:
+            return not active()
+        if settled_down():
+            # sent down ARM_SETTLED_AFTER_S ago (`active` says over: assumed_down): the walk goes on now, not when the
+            # app's late "done" at last makes est_ms null (19 s at 22:49, END_WAIT_S 22 at most). Only this way out:
+            # the app's own done row is followed by est_ms null at the next ask anyway (0.5 s), and reading `ended_at`
+            # here would let an OLDER run's late done end the wait for one just started (`start`'s `older`).
             return not active()
         if ack.get("accepted") is not True and ack.get("reason") != "request_pending":
             # nobody to ask -- or a timeout, after which the link already sent a body STOP (the arm

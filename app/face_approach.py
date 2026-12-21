@@ -31,6 +31,16 @@ hurt a person, so this is built as a list of reasons not to:
 * Afterwards it stays where it stopped. A walk back would be one more autonomous
   walk through a crowd, with nobody to walk to; staff's next scene moves it, and
   a scene wins at once (start_scene's event_walk.stop("replaced")).
+  **Except with FACE_APPROACH_RETURN** (owner 3 Dec 2026, the robot stationed at the
+  floor-1 lobby's front for daily use: "เดินกลับจุดประจำหน้าประตู"): switching on takes her
+  post -- where she stands then (`arm`) -- and once nobody has talked with her for
+  FACE_APPROACH_RETURN_AFTER_S after a walk up she walks back to it (`_go_back`): the same
+  gates, the same straight clear corridor inside the marked area, the same stops. No new
+  walk up starts while she is away from it.
+* **FACE_APPROACH_UNATTENDED** (owner 3 Dec, "ทำเลย" to using it daily with nobody holding the
+  phone page): the page going quiet neither turns it off nor stops its walks, the robot face
+  gone pauses it, and the switch survives a restart (`_restore_armed`). The person's stops
+  above still turn it off.
 
 **Anybody she sees (FACE_APPROACH_ANYONE, owner 5 Nov: "เวลาเห็นคนก็ให้หุ่นเดินไปทัก ...
 ถ้ามีในข้อมูลเราก็ทัก"; docs/emma-face-approach.md section 9).** The same road and every gate
@@ -271,6 +281,9 @@ REASONS_TH = {
     "no_frames": "หันไปแล้วแต่ไม่ได้ภาพมาดู", "on_the_map": "ตรงนั้นเป็นของที่มีในแผนที่ (ผนัง/เฟอร์นิเจอร์)",
     "scanning": "กำลังสแกนหน้าใครอยู่", "head_unknown": "ไม่รู้ว่าหัวหันไปทางไหน (สายเพิ่งจบ)", "box_too_far": "กล่องคนในภาพเล็กเกินระยะที่ไลดาร์เจอ (คนไกลข้างหลัง)",
     "looked_recently": "เพิ่งหันหัวไปดู", "head_busy": "หัวกำลังตามคนอื่นอยู่",
+    "post_outside": "จุดที่หุ่นยืนอยู่ไม่อยู่ในพื้นที่ที่มาร์ค (ต้องห่างขอบ 55 ซม.) — ย้ายหุ่นไปจุดประจำก่อนแล้วกดเปิด",
+    "post_too_far": "หุ่นอยู่ไกลจุดประจำเกินจะเดินกลับเอง — ขับกลับแล้วกดเปิดใหม่",
+    "no_pose": "อ่านตำแหน่งหุ่นไม่ได้", "post_taken": "มีคนหรือของอยู่ตรงจุดประจำ",
 }
 for _key, _text in REASONS_TH.items():
     event_walk.REASONS_TH.setdefault("approach_" + _key, "หยุดเข้าหาแขก: " + _text)
@@ -283,6 +296,9 @@ STATE: dict = {
     "kind": None, "spots": [], "door_at": None, "map": None, "map_at": -math.inf,
     "not_people": [], "looked_at": -math.inf, "turned_at": -math.inf, "scan_at": -math.inf, "head_at": -math.inf,
     "face_lost_at": None,
+    # FACE_APPROACH_RETURN: her post (x, y, heading deg) taken when staff switched on, whether a walk up took her
+    # from it, when to look at going back next, and when somebody last talked with her (the quiet it waits for)
+    "post": None, "away": False, "return_at": -math.inf, "busy_at": -math.inf,
 }
 _eyes: dict = {"at": -math.inf, "tracks": None, "candidate": None, "face_at": None, "suppressed_at": None,
                "far": None, "far_tracks": None, "far_tried": -math.inf,
@@ -299,7 +315,7 @@ def reset() -> None:
                  last=None, logged={}, armed_at=-math.inf, stop_seen=None, retry_at=-math.inf,
                  kind=None, spots=[], door_at=None, map=None, map_at=-math.inf,
                  not_people=[], looked_at=-math.inf, turned_at=-math.inf, scan_at=-math.inf, head_at=-math.inf,
-                 face_lost_at=None)
+                 face_lost_at=None, post=None, away=False, return_at=-math.inf, busy_at=-math.inf)
     _eyes.update(at=-math.inf, tracks=None, candidate=None, face_at=None, suppressed_at=None,
                  far=None, far_tracks=None, far_tried=-math.inf,
                  body=None, body_run=[], body_at=-math.inf, body_tried=-math.inf, body_seen=-math.inf, seen_n=0,
@@ -652,7 +668,7 @@ def observe(watcher, frame, found: list, now: float) -> None:
     """
     # Keeps looking through "planning": "they are still in the picture" right
     # before the wheels turn is this very candidate, refreshed.
-    if not armed() or STATE["phase"] in ("walking", "greeting"):
+    if not armed() or STATE["phase"] in ("walking", "greeting", "walking_back"):
         return
     if STATE["phase"] == "checking":
         # At the stop on the anybody road: the door camera is deciding. This only notes
@@ -995,12 +1011,15 @@ def page_alive() -> bool:
 
 
 def armed() -> bool:
-    return bool(settings.face_approach and STATE["staff_on"] and page_alive())
+    """Staff switched it on, and -- unless FACE_APPROACH_UNATTENDED -- the page is still watching."""
+    return bool(settings.face_approach and STATE["staff_on"]
+                and (settings.face_approach_unattended or page_alive()))
 
 
 def set_enabled(on: bool) -> dict:
     if not on:
         STATE["staff_on"] = False
+        _forget_armed()
         turnlog.record("face_approach", phase="staff", on=False)
         return {"ok": True, "on": False}
     from app import event_host
@@ -1013,8 +1032,139 @@ def set_enabled(on: bool) -> dict:
             return {"ok": False, "error": why, "error_th": REASONS_TH[why]}
     STATE["staff_on"] = True
     STATE["armed_at"] = time.monotonic()
+    # A post belongs to the press that took it (`arm`, `_restore_armed` set it after this): a scene's switch-on
+    # must not walk her back to where an earlier press stood her.
+    STATE.update(post=None, away=False)
+    _save_armed()
     turnlog.record("face_approach", phase="staff", on=True)
     return {"ok": True, "on": True}
+
+
+async def arm(on: bool) -> dict:
+    """The staff page's switch. With FACE_APPROACH_RETURN, on also takes her post: where she stands now, which
+    must be a place she may walk back to (off the dock, sure of her pose, inside the marked area). A post that
+    cannot be taken refuses the switch -- she would otherwise come back to wherever her first walk began."""
+    if not on or not settings.face_approach_return:
+        return set_enabled(on)
+    if STATE["phase"] != "idle" or event_walk.walking():
+        # a press mid-walk would take a post from a moving pose (review 3 Dec)
+        return {"ok": False, "error": "walking", "error_th": REASONS_TH["walking"]}
+    post = await _read_post()
+    if isinstance(post, str):
+        return {"ok": False, "error": post, "error_th": REASONS_TH.get(post, post)}
+    result = set_enabled(True)
+    if result.get("ok"):
+        STATE.update(post=post, away=False, return_at=-math.inf)
+        _save_armed()
+        turnlog.record("face_approach", phase="post", x=round(post[0], 2), y=round(post[1], 2),
+                       heading_deg=round(post[2], 1))
+    return result
+
+
+async def _read_post() -> tuple[float, float, float] | str:
+    """(x, y, heading deg) of where she stands, or why it cannot be her post."""
+    from app import robot_chassis
+
+    try:
+        docking = (await asyncio.wait_for(robot_chassis.power(), 5.0)).get("dockingStatus")
+        pose = await asyncio.wait_for(robot_chassis.pose(), 5.0)
+        quality = await asyncio.wait_for(robot_chassis.localization_quality(), 5.0)
+        x, y = float(pose["x"]), float(pose["y"])
+        heading = math.degrees(float(pose.get("yaw") or 0.0))
+    except Exception:  # noqa: BLE001
+        return "no_pose"
+    if docking == "on_dock":
+        return "docked"
+    if quality is None or quality < settings.face_approach_min_quality:
+        return "low_quality"
+    poly = area()
+    if len(poly) < 3:
+        return "no_area"
+    if not _room_to_turn(poly, x, y):
+        # she turns on it at the end of every walk back (TURN_EDGE_M, not the line's AREA_MARGIN_M: review 3 Dec)
+        return "post_outside"
+    return (x, y, heading)
+
+
+def _armed_file() -> Path | None:
+    """FACE_APPROACH_UNATTENDED only: a page that must stay open needs nobody to remember it was on."""
+    name = settings.face_approach_armed_file if settings.face_approach_unattended else ""
+    return Path(name) if name else None
+
+
+def _save_armed() -> None:
+    import json
+
+    file = _armed_file()
+    if file is None or not STATE["staff_on"]:
+        return
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = file.with_suffix(".tmp")
+        post = STATE["post"]
+        tmp.write_text(json.dumps({"on": True, "post": None if post is None else [round(v, 4) for v in post],
+                                   "at": time.strftime("%Y-%m-%dT%H:%M:%S")}), encoding="utf-8")
+        tmp.replace(file)
+    except OSError:
+        logger.exception("approach: could not keep the switch")
+
+
+def _forget_armed() -> None:
+    file = _armed_file()
+    if file is None:
+        return
+    try:
+        file.unlink()
+    except FileNotFoundError:
+        pass                             # nothing was kept: every stop comes here
+    except OSError:
+        logger.exception("approach: could not forget the switch")
+
+
+def _load_armed() -> dict | None:
+    import json
+
+    file = _armed_file()
+    if file is None:
+        return None
+    try:
+        doc = json.loads(file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        logger.exception("approach: the kept switch does not read")
+        return None
+    return doc if isinstance(doc, dict) and doc.get("on") is True else None
+
+
+def _restore_armed(stops_at_boot: int | None = None) -> None:
+    """A restart (Android power-cycled itself 9 times on 5 Nov) with the switch on: on again, through every check
+    `set_enabled` asks. Any refusal, or a person's stop since the server started (`stops_at_boot`), forgets the file:
+    off until somebody presses on (review 3 Dec: a refusal kept it, and a restart days later re-armed the old post).
+    Never a dry run's: the bench stage is a watched one. Her post comes back with it; whether she is AWAY from it does
+    not (the pose a restart wakes with is the board's to vouch for, and a walk back on a stale one drives blind)."""
+    doc = _load_armed()
+    if doc is None or STATE["staff_on"]:
+        return
+    why = None
+    if settings.face_approach_dry_run:
+        why = "dry_run"
+    elif stops_at_boot is not None and event_walk.stops() != stops_at_boot:
+        why = "stopped"
+    result = {"ok": False, "error": why} if why else set_enabled(True)
+    if not result.get("ok"):
+        _forget_armed()
+        turnlog.record("face_approach", phase="restored", on=False, why=result.get("error"))
+        logger.warning("approach: kept switch not restored: %s", result.get("error"))
+        return
+    post = doc.get("post")
+    if settings.face_approach_return and isinstance(post, list) and len(post) == 3:
+        try:
+            STATE["post"] = (float(post[0]), float(post[1]), float(post[2]))
+        except (TypeError, ValueError):
+            STATE["post"] = None
+    _save_armed()
+    turnlog.record("face_approach", phase="restored", on=True, post=STATE["post"] is not None)
 
 
 def _app_latched() -> bool:
@@ -1047,7 +1197,21 @@ def _walk_is_off() -> bool:
     return not settings.event_walk_enabled and not settings.face_approach_dry_run
 
 
+def _human_stop(reason) -> bool:
+    """A stop that turns the walk-up off. Unattended (owner 3 Dec), the robot face gone (or the page) is a pause,
+    mid-walk as at rest: the walk itself still stopped (event_walk), the switch stays."""
+    if settings.face_approach_unattended and reason in ("face_gone", "control_lost"):
+        return False
+    return reason in HUMAN_STOPS
+
+
 def _turn_off(why: str) -> None:
+    # Forgotten whether or not it was on (review 3 Dec): a red stop in the restore's wait after a restart, with the
+    # switch not yet back, was a no-op -- and 15 s later the kept file switched it on again. The server going down is
+    # no person: main's shutdown hook comes through here too, and every ordinary restart forgot the switch the file is
+    # there to keep (robot 4 Dec 11:35, the first restart with it).
+    if why != "shutdown":
+        _forget_armed()
     if STATE["staff_on"]:
         STATE["staff_on"] = False
         logger.warning("walking up to guests turned off: %s", why)
@@ -1062,6 +1226,8 @@ def snapshot() -> dict:
     return {"available": bool(settings.face_approach), "on": armed(), "phase": STATE["phase"],
             "dry_run": bool(settings.face_approach_dry_run), "anyone": bool(settings.face_approach_anyone),
             "corners": len(area()), "guests": guests.count(),
+            "unattended": bool(settings.face_approach_unattended),
+            "post": STATE["post"] is not None, "away": bool(STATE["away"]),
             "last": None if last is None else {
                 "what": last["what"], "why_th": REASONS_TH.get(last.get("why") or "", last.get("why")),
                 "travel_m": last.get("travel_m"),
@@ -1072,7 +1238,7 @@ def _note(what: str, why: str | None = None, **fields) -> None:
     STATE["last"] = {"what": what, "why": why, "at": time.monotonic(), "travel_m": fields.get("travel_m")}
     key = (what, why)
     now = time.monotonic()
-    if what == "refused" and now - STATE["logged"].get(key, -math.inf) < LOG_EVERY_S:
+    if what in ("refused", "return_refused") and now - STATE["logged"].get(key, -math.inf) < LOG_EVERY_S:
         return
     STATE["logged"][key] = now
     turnlog.record("face_approach", phase=what, why=why, **fields)
@@ -1104,7 +1270,9 @@ def _still_allowed(c: dict) -> str | None:
     if len(area()) < 3:
         return "no_area"
     now = time.monotonic()
-    if c.get("kind") == "person" and c.get("world") is not None:
+    if c.get("kind") == "return":
+        pass                             # her own post: no name, no lens, no cooldown of a person
+    elif c.get("kind") == "person" and c.get("world") is not None:
         # No name yet: consent is the door camera's question at the stop, if one comes. The
         # lidar says where they are, so the lens's calibration is not asked for either.
         if _greeted_here(c["world"], now):
@@ -1122,7 +1290,7 @@ def _still_allowed(c: dict) -> str | None:
             return "consent"
         if now - STATE["by_name"].get(c["name"], -math.inf) < settings.face_approach_person_cooldown_s:
             return "person_cooldown"
-    if now - STATE["last_any"] < settings.face_approach_gap_s:
+    if c.get("kind") != "return" and now - STATE["last_any"] < settings.face_approach_gap_s:
         return "gap"
     since = event_host.STATE.get("since")
     if since is not None and time.time() - since < settings.face_approach_after_scene_s:
@@ -1389,6 +1557,7 @@ async def _approach(c: dict) -> None:
         _note("failed")
     finally:
         STATE.update(phase="idle", kind=None)
+        STATE["busy_at"] = time.monotonic()      # the walk back waits for quiet from here (FACE_APPROACH_RETURN)
         greeter.release("face-approach")
         _eyes["candidate"] = None
         _eyes["tracks"] = None
@@ -1678,10 +1847,12 @@ async def _walk(c: dict, p: dict, seq) -> object | None:
     STATE["phase"] = "walking"
     # The door camera's greetings (and its frames' cost) are not for now.
     greeter.hold("face-approach", p["travel_m"] / max(p.get("speed") or settings.face_approach_speed, 0.05) + 30.0)
-    result = await event_walk.start(SPOT, "เข้าหาแขก", steps_for(p), dock=None, autonomous=True)
+    result = await event_walk.start(SPOT, "เข้าหาแขก", steps_for(p), dock=None, autonomous=True,
+                                    unattended=settings.face_approach_unattended)
     if not result.get("ok"):
         _note("refused", "walk_refused", error=result.get("error"))
         return None
+    STATE["away"] = True                 # the wheels may turn from here: her post is behind her (FACE_APPROACH_RETURN)
     run = event_walk.current()
     _note("start", None, travel_m=p["travel_m"], range_m=p["range_m"], speed=p.get("speed"), **_who(c))
     why = await _watch(run, p, seq)
@@ -1701,7 +1872,7 @@ async def _walk(c: dict, p: dict, seq) -> object | None:
     if run.state != "arrived":
         reason = run.reason or run.state
         _note("aborted", reason)
-        if run.stop_requested in HUMAN_STOPS:
+        if _human_stop(run.stop_requested):
             _turn_off(str(run.stop_requested))
         return None
     return run
@@ -1875,6 +2046,7 @@ async def _greet(c: dict, p: dict, walked, seq) -> None:
         _note("aborted", "not_said")
         return
     greeter.mark_greeted(session_module._active)
+    greeter.paid_name(c["name"])           # a greeting the door camera owed them is paid (EVENT_GUEST_NAMES)
     shook = await _shake(seq)
     _note("greeted", None, handshake=shook, walked=walked is not None)
 
@@ -2066,11 +2238,270 @@ async def _shake(seq) -> bool:
     return bool(session is not None and await robot_arm.greet(session=session))
 
 
+# ---- back to her post (FACE_APPROACH_RETURN, owner 3 Dec 2026) -----------------------------
+
+#: Within this of her post (and facing as she did, BACK_DEG) she is home.
+BACK_NEAR_M = 0.25
+BACK_DEG = 15.0
+#: A refused or broken-off walk back is tried again this often (somebody standing in the way moves on).
+RETURN_RETRY_S = 10.0
+#: After a restart, the kept switch waits this long: the vision model's thread (`start`) loads first.
+RESTORE_AFTER_S = 15.0
+
+
+def _returning_wanted() -> bool:
+    return bool(settings.face_approach_return and STATE["post"] is not None and STATE["away"]
+                and not settings.face_approach_dry_run)
+
+
+def _note_busy(now: float) -> None:
+    """Somebody is talking with her (or she is still speaking): the quiet before a walk back starts again."""
+    from app import greeter
+    from app import session as session_module
+
+    session = session_module._active
+    if session is None:
+        return
+    if greeter._conversation_state(session, now) is not None:
+        STATE["busy_at"] = now
+        return
+    voice = greeter._her_voice_until(session, now)
+    if voice:
+        STATE["busy_at"] = max(STATE["busy_at"], min(voice, now))
+
+
+def plan_back(points, pose: dict, post, corners) -> dict:
+    """The walk back to `post` (x, y, heading deg) from `pose` (radians), or why not: `plan`'s rules for a straight
+    walk -- its corridor clear on the lidar now, the line inside the marked area off its edge, room to turn, the
+    floor hazards and the keep-out -- with her post as the goal. {"home": True} = already there."""
+    import numpy as np
+
+    from app import event_host, robot_lanes as rl
+
+    speed = min(MAX_SPEED, float(settings.face_approach_speed))
+    x, y, yaw = float(pose["x"]), float(pose["y"]), float(pose.get("yaw") or 0.0)
+    px, py, pdeg = float(post[0]), float(post[1]), float(post[2])
+    dist = math.hypot(px - x, py - y)
+    off_deg = abs(_wrap(pdeg - math.degrees(yaw)))       # from how she faces now: the turn-only case
+    poly = list(corners)
+    out = {"why": None, "travel_m": round(dist, 2), "start": (x, y), "post": (px, py)}
+    if dist < BACK_NEAR_M:
+        if off_deg < BACK_DEG:
+            return {**out, "home": True}
+        if not _room_to_turn(poly, x, y):
+            return {**out, "why": "outside_area"}
+        return {**out, "steps": [{"do": "turn", "face": round(pdeg, 1), "label": "หันกลับทางเดิม"}]}
+    if dist > MAX_TRAVEL_M:
+        return {**out, "why": "too_far"}
+    if len(points) < 50:
+        return {"why": "no_scan"}
+    heading = math.atan2(py - y, px - x)
+    phi = heading - yaw
+    bearing = _wrap(math.degrees(phi))
+    u = points[:, 0] * math.cos(phi) + points[:, 1] * math.sin(phi)
+    v = -points[:, 0] * math.sin(phi) + points[:, 1] * math.cos(phi)
+    rng = np.hypot(points[:, 0], points[:, 1])
+    in_way = (rng > 0.25) & (u > 0.0) & (u < dist + HALF_LENGTH_M + 0.15) & (np.abs(v) < CORRIDOR_HALF_M)
+    if in_way.any():
+        return {**out, "why": "path_blocked", "blocked_at_m": round(float(u[in_way].min()), 2)}
+    gu, gv = dist * math.cos(phi), dist * math.sin(phi)
+    if float(np.hypot(points[:, 0] - gu, points[:, 1] - gv).min()) < GOAL_CLEAR_M:
+        return {**out, "why": "post_taken"}
+    if len(poly) < 3:
+        return {**out, "why": "no_area"}
+    steps_n = max(2, int(dist / 0.1))
+    line = [(x + (px - x) * i / steps_n, y + (py - y) * i / steps_n) for i in range(steps_n + 1)]
+    if not all(inside(poly, qx, qy) and edge_distance(poly, qx, qy) >= AREA_MARGIN_M for qx, qy in line):
+        return {**out, "why": "outside_area"}
+    turns_here = abs(bearing) >= TURN_FIRST_DEG
+    if turns_here and not _room_to_turn(poly, x, y):
+        return {**out, "why": "outside_area"}
+    if abs(bearing) >= 3.0:
+        sweep = phi + math.copysign(math.radians(3.0), phi)
+        if rl.turn_sweep_gap(points, sweep, width=rl.ROBOT_WIDTH) < 0.04:
+            return {**out, "why": "no_turn_room"}
+    # The turn at the post is from the way she arrives (the travel heading), not from how she faces now: walking
+    # straight back from a guest it is ~180 deg (review 3 Dec: the check was skipped exactly then).
+    end_turn = abs(_wrap(pdeg - math.degrees(heading)))
+    if end_turn >= BACK_DEG and not _room_to_turn(poly, px, py):
+        return {**out, "why": "outside_area"}
+    if event_host.hazard_on_line(x, y, px, py) is not None:
+        return {**out, "why": "floor_hazard"}
+    if event_host.keep_out_on_line(x, y, px, py):
+        return {**out, "why": "keep_out"}
+    steps: list[dict] = []
+    if turns_here:
+        steps.append({"do": "turn", "face": round(math.degrees(heading), 1), "label": "หันไปจุดประจำ"})
+    # MoveTo ends facing the way it went (the walk up's own rule: the board's end rotation checks no arms room);
+    # the turn back to the door is board_walk's `turn`, which does.
+    steps.append({"to": [round(px, 3), round(py, 3)], "face": round(math.degrees(heading), 1), "speed": speed,
+                  "label": "กลับจุดประจำ"})
+    if end_turn >= BACK_DEG:
+        steps.append({"do": "turn", "face": round(pdeg, 1), "label": "หันกลับทางเดิม"})
+    return {**out, "goal": (px, py), "steps": steps, "speed": speed}
+
+
+async def _go_back() -> None:
+    """One walk back to her post, or the reason it did not go (tried again RETURN_RETRY_S on)."""
+    from app import greeter
+
+    STATE["phase"] = "returning"
+    c = {"kind": "return"}
+    stops = event_walk.stops()           # a person's stop from here on = no walk (event_walk.start's stops_seen)
+    try:
+        why = _still_allowed(c) or await _board_refusal()
+        if why:
+            _note("return_refused", why)
+            return
+        p = await _plan_back_now()
+        if p is None:
+            return
+        # A "หยุด" must be heard on the way: the line first, then every gate and a plan made after it (the walk up's
+        # rule, review 6 Nov: a plan from before an 8 s dial is that old -- review 3 Dec found this one walking on it).
+        why = await _line_up()
+        if why:
+            _note("return_refused", why)
+            return
+        from app import session as session_module
+
+        why = _still_allowed(c) or await _board_refusal()
+        if why is None and not _line_ready(session_module._active):
+            why = "no_line"
+        if why:
+            _note("return_refused", why)
+            return
+        p = await _plan_back_now()
+        if p is None:
+            return
+        # The awaits above: a "หยุด" or the red stop with nothing walking yet (review 3 Dec: she set out regardless).
+        why = None if armed() else "not_armed"
+        why = why or _line_gone()
+        if why:
+            _note("return_refused", why)
+            return
+        STATE["phase"] = "walking_back"
+        greeter.hold("face-approach", float(p.get("travel_m") or 0.0) / max(p.get("speed") or 0.05, 0.05) + 30.0)
+        _open_ears()
+        result = await event_walk.start(SPOT, "กลับจุดประจำ", p["steps"], dock=None, autonomous=True,
+                                        unattended=settings.face_approach_unattended, stops_seen=stops)
+        if not result.get("ok"):
+            _note("return_refused", "walk_refused", error=result.get("error"))
+            return
+        run = event_walk.current()
+        _note("return_start", None, travel_m=p.get("travel_m"))
+        why = await _watch_back(run, p)
+        if why is not None:
+            await event_walk.stop("approach_" + why)
+        for _ in range(100):
+            if run.state not in ("starting", "walking"):
+                break
+            await asyncio.sleep(0.05)
+        if why is None and run.state == "arrived":
+            STATE["away"] = False
+            _note("back", None, travel_m=p.get("travel_m"))
+            return
+        _note("return_aborted", why or run.reason or run.state)
+        if _human_stop(run.stop_requested):
+            _turn_off(str(run.stop_requested))
+    except asyncio.CancelledError:
+        raise
+    except Exception:  # noqa: BLE001 -- the camera loop must outlive this
+        logger.exception("walk back failed")
+        _note("failed")
+    finally:
+        STATE.update(phase="idle", kind=None)
+        greeter.release("face-approach")
+        STATE["retry_at"] = time.monotonic() + RETRY_AFTER_S
+
+
+async def _plan_back_now() -> dict | None:
+    """A plan from a scan read now, or None with the reason noted (home = noted, `away` cleared). Her post too far to
+    walk back to by herself turns the walk-up off: away for good means no walk up ever again, silently (review 3 Dec)."""
+    try:
+        points, pose = await _scan()
+    except Exception:  # noqa: BLE001
+        _note("return_refused", "no_scan")
+        return None
+    p = plan_back(points, pose, STATE["post"], area())
+    if p.get("home"):
+        STATE["away"] = False
+        _note("back", None, travel_m=p.get("travel_m"))
+        return None
+    if p.get("why") == "too_far":
+        _note("return_refused", "post_too_far", travel_m=p.get("travel_m"))
+        _turn_off("post_too_far")
+        return None
+    if p.get("why"):
+        _note("return_refused", p["why"], travel_m=p.get("travel_m"))
+        return None
+    return p
+
+
+def _before_goal(points, pose: dict, p: dict):
+    """`strip_ahead`'s returns short of her post's far side: what lies past it was there when she stood on it, and the
+    plan's corridor checked up to it (review 3 Dec: a counter base 0.9 m past the post broke every walk back)."""
+    import numpy as np
+
+    ahead = strip_ahead(points, pose, p)
+    if not len(ahead):
+        return ahead
+    yaw = float(pose.get("yaw") or 0.0)
+    phi = math.atan2(p["goal"][1] - p["start"][1], p["goal"][0] - p["start"][0]) - yaw
+    u = ahead[:, 0] * math.cos(phi) + ahead[:, 1] * math.sin(phi)
+    left = math.dist((float(pose["x"]), float(pose["y"])), p["goal"])
+    return ahead[u < left + HALF_LENGTH_M + 0.15]
+
+
+async def _watch_back(run, p: dict) -> str | None:
+    """While it walks back: `_watch`'s stops that are not about a person ahead of her -- the switch, something held
+    or in the strip ahead (whoever it is: there is nobody to meet), somebody talking with her, the line, the pose."""
+    from app import greeter, robot_chassis
+    from app import session as session_module
+
+    fails = 0
+    while event_walk.current() is run and event_walk.walking():
+        await asyncio.sleep(WATCH_EVERY_S)
+        if not (event_walk.current() is run and event_walk.walking()):
+            return None
+        if not armed():
+            return "staff_off"
+        if getattr(run, "held_at", None) is not None:
+            return "path_blocked"
+        if greeter._conversation_state(session_module._active) == "exchange":
+            return "conversation"
+        why = _line_gone()
+        if why:
+            return why
+        _keep_line()
+        try:
+            points, pose = await _scan()
+        except Exception:  # noqa: BLE001
+            fails += 1
+            if fails >= READ_FAILS:
+                return "board_unreadable"
+            continue
+        if p.get("goal") is not None and len(_before_goal(points, pose, p)):
+            return "path_blocked"
+        try:
+            quality = await asyncio.wait_for(robot_chassis.localization_quality(), 2.0)
+            fails = 0
+        except Exception:  # noqa: BLE001
+            fails += 1
+            if fails >= READ_FAILS:
+                return "board_unreadable"
+            continue
+        if quality is None or quality < settings.face_approach_min_quality:
+            return "low_quality"
+        if p.get("goal") is not None and off_line(pose, p["start"], p["goal"]) > OFF_LINE_M:
+            return "off_line"
+    return None
+
+
 # ---- the loop --------------------------------------------------------------------------
 
 async def tick() -> None:
     """One look at whether somebody should be walked up to."""
-    if STATE["staff_on"] and not page_alive():
+    if STATE["staff_on"] and not settings.face_approach_unattended and not page_alive():
         _turn_off("control_lost")
     if STATE["staff_on"] and _app_latched():
         # B, the operator screen, a stop on the robot: the app's 60 s latch. Without this she came back
@@ -2079,11 +2510,16 @@ async def tick() -> None:
     if STATE["staff_on"] and not _face_alive():
         # The robot face gone with no walk under way (event_walk's own switch covers a walk): when the
         # app came back she walked up to people with nobody pressing on (review 6 Nov).
-        _turn_off("face_gone")
+        if not settings.face_approach_unattended:
+            _turn_off("face_gone")
+        # Unattended that is the point (owner 3 Dec): a WebView reload or the app reopening after a reboot
+        # pauses it; the walk itself still needs the face (event_walk refuses "no_face").
+        return
     if not armed() or STATE["phase"] != "idle":
         return
+    _note_busy(time.monotonic())
     run = event_walk.current()
-    if (run is not None and run.stop_requested in HUMAN_STOPS and STATE["stop_seen"] is not run
+    if (run is not None and _human_stop(run.stop_requested) and STATE["stop_seen"] is not run
             and run.ended is not None):
         # A human stop while it was armed (a scene's walk, voice, the desk):
         # armed again only by a person pressing on again. Seen once it has ended: a stop waits
@@ -2095,6 +2531,12 @@ async def tick() -> None:
     now = time.monotonic()
     if now < STATE["retry_at"] or (STATE["task"] is not None and not STATE["task"].done()):
         return
+    if _returning_wanted():
+        # Away from her post: back first, nobody new walked up to from out here (owner 3 Dec).
+        if now >= STATE["return_at"] and now - STATE["busy_at"] >= settings.face_approach_return_after_s:
+            STATE["return_at"] = now + RETURN_RETRY_S
+            STATE["task"] = asyncio.create_task(_go_back())
+        return
     c = _candidate(now) or _person_candidate(now) or await _scan_candidate(now)
     if c is None:
         return
@@ -2102,6 +2544,13 @@ async def tick() -> None:
 
 
 async def _loop() -> None:
+    if _armed_file() is not None:
+        stops = event_walk.stops()
+        await asyncio.sleep(RESTORE_AFTER_S)
+        try:
+            _restore_armed(stops)
+        except Exception:  # noqa: BLE001 -- the loop must still run
+            logger.exception("approach: restoring the switch failed")
     while True:
         await asyncio.sleep(0.2)
         try:

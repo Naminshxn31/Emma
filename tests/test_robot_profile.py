@@ -133,10 +133,14 @@ BEFORE = {
               {"arm_gap_m": -0.07, "board_refuses": False, "fit_by_heading": {"-180": 0.76, "-135": 0.97, "-90": 0.99,
                                                                                "-45": 0.99, "0": 0.76, "45": 0.66,
                                                                                "90": 0.71, "135": 0.71}, "turn_gap_m": -0.12}],
-    "walk": {"arm_gap_at": [6.2, 2.01], "aside_m": -0.002, "crooked_deg": 0.16, "end": "done", "min_arm_gap": 0.203,
+    "walk": {"arm_gap_at": [6.2, 2.01], "aside_m": 0.002, "crooked_deg": -0.29, "end": "done", "min_arm_gap": 0.203,
              "min_base_gap": 0.243, "min_q": 73, "moves": [[8.5, 4.6, 90.0], [8.5, 1.4, None], [2.9, 3.08, 0.0]],
-             "on_dock": True, "pose": [0.98, 3.0, 2.5], "s": 118.6},
+             "on_dock": True, "pose": [0.98, 3.0, 2.0], "s": 119.3},
 }
+#: ... and the long reverse onto the dock by the wheels since 26 Nov (board_walk DOCK_BY_WHEELS: the board's pose jumped
+#: 0.17-0.19 m in the turned box): "aside_m" -0.002 -> 0.002, "crooked_deg" 0.16 -> -0.29, the end pose 2.5 -> 2.0 deg,
+#: "s" 118.6 -> 119.3. Checked 26 Nov ~03:20 in a HEAD worktree with tonight's files: DOCK_BY_WHEELS False gives the old
+#: numbers exactly, True these -- nothing else in the profile's walk moved.
 #: ... but not board_walk's own dock since 20-21 Nov (no step onto the line before the long reverse
 #: within SQUARE_TOL_LONG_M; "come again" past it): this walk's dock no longer steps -- "s" 130.5 -> 118.6,
 #: "aside_m" 0.0 -> -0.002. With the board_walk of before 20 Nov every number above is the old one (checked

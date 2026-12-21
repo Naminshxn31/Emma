@@ -381,8 +381,9 @@ def test_the_pins_are_a_commit_and_a_sha256_per_file():
         assert len(digest) == 64 and int(digest, 16) >= 0 and size > 0
     # fp32, not the int8 export that measured min cosine 0.971
     assert embed_onnx.FILES["model.onnx"][0] == "onnx/model.onnx"
-    assert embed_onnx.fetch_map() == {"%s/%s" % (embed_onnx.REL_DIR, n): embed_onnx.url(n)
-                                      for n in embed_onnx.FILES}
+    minilm = {"%s/%s" % (embed_onnx.REL_DIR, n): embed_onnx.url(n) for n in embed_onnx.FILES}
+    # MiniLM's pins as ever, plus the second model's (tests/test_embed_models.py)
+    assert minilm.items() <= embed_onnx.fetch_map().items()
     assert embed_onnx.DIR == ROOT / embed_onnx.REL_DIR
 
 

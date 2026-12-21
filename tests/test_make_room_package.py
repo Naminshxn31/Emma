@@ -264,3 +264,91 @@ def test_reinstall_stops_the_old_agent_before_starting_the_new(package):
     # before the Python install / file copy, not after the new one is started
     assert install.index("Stop-Process") < install.index("Copying files")
     assert install.index("Stop-Process") < install.index("Start it now")
+    # the CHILD that holds the port too, after its supervisor (26 Nov: only the supervisor was stopped -- the globe
+    # laptop kept serving the old code after v5's and v6's installs)
+    for script in (install, (package / "uninstall.cmd").read_text(encoding="ascii")):
+        stop = [line for line in script.splitlines() if "Stop-Process" in line][0]
+        assert stop.index("*run_room_agent.py*") < stop.index("*-m app.room_agent*"), stop
+        assert "Name='python.exe'" in stop and "Name='pythonw.exe'" in stop
+
+
+def _globe_loops_block(install: str) -> str:
+    start = install.index("REM :globe-loops ")
+    return install[start:install.index("REM :globe-loops-end")]
+
+
+def _run_globe_loops_block(tmp_path, install: str, src: Path, dest: Path) -> None:
+    """The installer's own loop-clip block, run in a real cmd.exe with SRC / DEST pointed at test folders (the rest of
+    install.cmd needs admin and installs a service -- this block is plain file moves)."""
+    import subprocess
+    import sys
+
+    if sys.platform != "win32":
+        pytest.skip("the loop-clip block of install.cmd is NOT checked here: it needs cmd.exe (Windows)")
+    script = tmp_path / "loops_block.cmd"
+    script.write_bytes(("@echo off\r\n" f'set "SRC={src}\\"\r\n' f'set "DEST={dest}"\r\n'
+                        + _globe_loops_block(install).replace("\n", "\r\n")).encode("ascii"))
+    done = subprocess.run(["cmd.exe", "/d", "/c", str(script)], capture_output=True, timeout=30)
+    assert done.returncode == 0, done
+
+
+def _globe_package(tmp_path, loops: list[str]) -> Path:
+    clips = tmp_path / "clips"
+    clips.mkdir(exist_ok=True)
+    paths = []
+    for name in loops:
+        (clips / name).write_bytes(b"new " + name.encode())
+        paths.append(clips / name)
+    out = tmp_path / "globe_pkg"
+    mrp.build("globe", out, host="0.0.0.0", port=8777, allow="globe_status,globe_loop", programs="",
+              token="test-token-xyz", bundle_python=False, globe_loops=paths)
+    return out
+
+
+def test_a_globe_package_replaces_the_loop_clips_an_older_one_left(tmp_path):
+    """Owner 28 Nov ("อัปเดตคลิปทั้งหมด แล้วก็ทำเป็นคลิปวน ... เพิ่มปุ่มวน"): the globe's loop buttons on card 4 are the
+    clips in the package. xcopy only adds -- 27 Nov the laptop listed eight loops (robot_head / stars from v6 beside v7's
+    five) and the card overflowed a phone. A loop the package does not carry is moved to loops_old (kept, not listed);
+    the package's own clips, and anything that is not an .mp4, stay."""
+    src = _globe_package(tmp_path, ["emma_tour.mp4", "fireworks_globe.mp4"])
+    install = (src / "install.cmd").read_text(encoding="ascii")
+    dest = tmp_path / "EmmaRoomAgent"
+    loops = dest / "data" / "globe" / "loops"
+    loops.mkdir(parents=True)
+    for name in ("emma_tour.mp4", "robot_head.mp4", "stars.mp4", "old clip.mp4"):
+        (loops / name).write_bytes(b"old " + name.encode())
+    (loops / "notes.txt").write_text("staff note")
+    # no loops_old yet: the laptop's first install of a package with this block (review 28 Nov: a test that made the
+    # folder beforehand stayed green with the block's mkdir gone -- every move would fail on the laptop)
+    assert not (dest / "data" / "globe" / "loops_old").exists()
+    # what xcopy did just before (the package's clips over the old ones), then the block
+    for clip in (src / "data" / "globe" / "loops").iterdir():
+        (loops / clip.name).write_bytes(clip.read_bytes())
+    _run_globe_loops_block(tmp_path, install, src, dest)
+
+    assert sorted(p.name for p in loops.iterdir()) == ["emma_tour.mp4", "fireworks_globe.mp4", "notes.txt"]
+    assert (loops / "emma_tour.mp4").read_bytes() == b"new emma_tour.mp4"
+    old = dest / "data" / "globe" / "loops_old"
+    assert sorted(p.name for p in old.iterdir()) == ["old clip.mp4", "robot_head.mp4", "stars.mp4"]
+    assert (old / "robot_head.mp4").read_bytes() == b"old robot_head.mp4"     # moved, not deleted
+    # and the block sits after the copy (the package's clips are in place first) and before the agent starts again
+    assert install.index('xcopy "%SRC%data"') < install.index("REM :globe-loops ") < install.index("Start it now")
+
+
+def test_a_package_without_loop_clips_leaves_the_globes_loops_alone(tmp_path, package):
+    """A room PC's package (no --globe-loop) on a machine that has loop clips: nothing moves -- and a globe package with
+    loops on a machine that never had any: nothing to do, no error."""
+    install = (package / "install.cmd").read_text(encoding="ascii")
+    dest = tmp_path / "EmmaRoomAgent"
+    loops = dest / "data" / "globe" / "loops"
+    loops.mkdir(parents=True)
+    (loops / "robot_head.mp4").write_bytes(b"x")
+    _run_globe_loops_block(tmp_path, install, package, dest)
+    assert [p.name for p in loops.iterdir()] == ["robot_head.mp4"]
+    assert not (dest / "data" / "globe" / "loops_old").exists()
+
+    src = _globe_package(tmp_path, ["emma_tour.mp4"])
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    _run_globe_loops_block(tmp_path, (src / "install.cmd").read_text(encoding="ascii"), src, fresh)
+    assert list(fresh.iterdir()) == []

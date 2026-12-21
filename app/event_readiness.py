@@ -44,6 +44,18 @@ def _ceremony_rows() -> list[dict]:
         return [_row(False, "บทพิธี", "ไม่พบไฟล์บทพิธี (CEREMONY_FILE)")]
     lang = event_script.speak(doc)
     lines = [c for c in event_script.cues(doc) if c.get("th")]
+    # A line OUT of the order and NOT signed = taken out (owner 30 Nov 2026 about s07_l07, the dashboard line: "บทนั้นบอก
+    # ให้เอาออกแล้ว หุ่นจะไม่มีเป็นอันขาด"): nothing plays it -- no step presses it, and every way a line outside the order
+    # plays asks its signature (event_script.servable). This check used to count it as "to sign before the event"
+    # (28/29, red) -- the one thing the owner said must not happen. Said as taken out, never asked to be signed.
+    try:
+        in_order = {st.get("cue") for sc in event_script.order(doc) or [] for st in sc.get("steps") or []
+                    if st.get("do") == "cue" and st.get("cue")}
+    except Exception:                                    # noqa: BLE001 -- unknown order: every line counted, as before
+        in_order = None
+    taken_out = ([c["id"] for c in lines if c["id"] not in in_order and not event_script.approved(c)]
+                 if in_order else [])
+    lines = [c for c in lines if c["id"] not in taken_out]
     not_ready, not_heard, no_voice = [], [], []
     try:
         from app import event_voice
@@ -73,8 +85,11 @@ def _ceremony_rows() -> list[dict]:
         if sha and c.get("approved_voice_sha256") != sha:
             not_heard.append(c["id"])
     rows = [_row(not not_ready, "บทพิธีอนุมัติแล้ว %d/%d บท" % (len(lines) - len(not_ready), len(lines)),
-                 ("บทที่กดแล้ว Emma ไม่พูด: %s — เจ้าของต้องเซ็นบทที่คอมผู้ดูแลก่อนวันงาน แล้ว deploy" % ", ".join(not_ready))
-                 if not_ready else ""),
+                 " · ".join(filter(None, [
+                     ("บทที่กดแล้ว Emma ไม่พูด: %s — เจ้าของต้องเซ็นบทที่คอมผู้ดูแลก่อนวันงาน แล้ว deploy" % ", ".join(not_ready))
+                     if not_ready else "",
+                     ("เอาออกจากพิธีแล้ว (ไม่อยู่ในลำดับ ไม่ได้เซ็น — Emma ไม่พูด ไม่ต้องเซ็น): %s" % ", ".join(taken_out))
+                     if taken_out else ""]))),
             _row(not not_heard, "เสียงอัดของบทพิธีฟังแล้ว",
                  ("บทที่ Gemini จะอ่านเองแทนเสียงอัด: %s — เจ้าของฟังแล้วเซ็น --listened ที่คอมผู้ดูแล" % ", ".join(not_heard))
                  if not_heard else ""),
@@ -201,10 +216,27 @@ def _live() -> list[dict]:
         rows.append(_row(not h.get("lost"), "หุ่นรู้ตำแหน่งตัวเอง (Q%s)" % h.get("q"),
                          "หุ่นไม่แน่ใจตำแหน่ง — ให้หุ่นอยู่บนแท่น แล้วกด 'ตั้งตำแหน่งที่แท่น'" if h.get("lost") else ""))
     relearn = event_host.relearn_view()
-    rows.append(_row(relearn["today"], "วัดแท่นแล้ววันนี้",
-                     ("วัดเมื่อ %s" % relearn["recorded_at"]) if relearn["today"] else
-                     "แท่นถูกตั้งใหม่ทุกครั้งที่จัดงาน — หุ่นอยู่บนแท่นแล้วกด 'วัดแท่นใหม่' (หุ่นออก 0.8 ม. แล้วถอยกลับเอง)"
-                     + ((" · ครั้งล่าสุด %s" % relearn["recorded_at"]) if relearn["recorded_at"] else "")))
+    stale = relearn.get("stale")
+    if stale:
+        # the re-learnt dock is too far from floor1.json's (event_host.dock_doc: the box moved since) -- the walks use the
+        # file's pose, and the phone says so in red until the dock is re-learnt where it stands now (walking review 29 Nov)
+        # (how far AND how much turned: a dock re-learnt in place but turned over the limit read "ห่าง 0.0 ม." -- review 29 Nov)
+        off, turn = stale.get("off_m"), stale.get("turn_deg")
+        if isinstance(off, (int, float)) and isinstance(turn, (int, float)):
+            far = "ห่าง %.2f ม. หัน %.0f°" % (off, turn)
+        elif isinstance(off, (int, float)):
+            far = "ห่าง %.2f ม." % off
+        else:
+            far = "อ่านค่าไม่ได้"
+        rows.append(_row(False, "วัดแท่นแล้ววันนี้",
+                         "แท่นที่วัดไว้%s ไม่ตรงกับแท่นในไฟล์เส้นทาง (%s) — หุ่นไม่ใช้ค่านั้น ใช้แท่นในไฟล์แทน "
+                         "· หุ่นอยู่บนแท่นแล้วกด 'วัดแท่นใหม่' (หุ่นออก 0.8 ม. แล้วถอยกลับเอง)"
+                         % ((" เมื่อ %s" % stale["recorded_at"]) if stale.get("recorded_at") else "", far)))
+    else:
+        rows.append(_row(relearn["today"], "วัดแท่นแล้ววันนี้",
+                         ("วัดเมื่อ %s" % relearn["recorded_at"]) if relearn["today"] else
+                         "แท่นถูกตั้งใหม่ทุกครั้งที่จัดงาน — หุ่นอยู่บนแท่นแล้วกด 'วัดแท่นใหม่' (หุ่นออก 0.8 ม. แล้วถอยกลับเอง)"
+                         + ((" · ครั้งล่าสุด %s" % relearn["recorded_at"]) if relearn["recorded_at"] else "")))
     rows.append(_row(settings.event_walk_enabled, "การเดินเปิดอยู่",
                      "" if settings.event_walk_enabled else "EVENT_WALK_ENABLED ปิด — ฉากจะเล่นตรงที่หุ่นยืน"))
     net = event_host._net_view()
@@ -263,15 +295,27 @@ async def _fit_row(fresh: bool) -> dict | None:
 async def check(*, fresh: bool = False) -> dict:
     """{"go": bool, "rows": [...], "at": epoch, "not_here_th"}. The file checks are cached
     CACHE_S (they hash recordings) and run off the loop; the live rows are always now; the
-    lidar's row only on `fresh` (_fit_row)."""
+    lidar's row only on `fresh` (_fit_row). The walk's safety rows (app/event_readiness_walk.py,
+    owner 26 Nov "อย่าให้พลาดดีกว่า": the costume over the front sonar, the ceremony's light
+    switches, the Wi-Fi) are read beside the file checks, each capped at 2 s, and kept CACHE_S too --
+    before the lidar's row: that one is a board_walk process, the sonar read its own SDK connection."""
     now = time.monotonic()
-    if fresh or _cache["doc"] is None or now - _cache["at"] > CACHE_S:
-        _cache.update(doc=await asyncio.to_thread(_files), at=now)
+    from app import event_readiness_walk
+
+    async def files() -> list[dict]:
+        if fresh or _cache["doc"] is None or now - _cache["at"] > CACHE_S:
+            _cache.update(doc=await asyncio.to_thread(_files), at=now)
+        return _cache["doc"]
+
+    doc, walk = await asyncio.gather(files(), event_readiness_walk.rows(fresh=fresh))
     fit = await _fit_row(fresh)
-    rows = list(_cache["doc"]) + _live() + ([fit] if fit else [])
+    rows = list(doc) + _live() + walk + ([fit] if fit else [])
     return {"go": not any(r["ok"] is False for r in rows), "rows": rows, "at": time.time(), "not_here_th": NOT_HERE_TH}
 
 
 def reset() -> None:
+    from app import event_readiness_walk
+
     _cache.update(at=0.0, doc=None)
     _fit.update(row=None)
+    event_readiness_walk.reset()

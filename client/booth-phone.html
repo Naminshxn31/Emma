@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0A1428">
+<title>Emma booth · staff phone</title>
+<!-- The scan booth's staff phone (owner 28 Nov 2026: "ใช้โทรศัพท์คนที่เฝ้าในการสแกน คนจะได้พูดด้วยเลยเหมือนระบบของ
+     ธนาคาร"). Served by app/booth_phone.py over the booth's own HTTPS. It can only take a guest's scan the booth hands
+     it after the guest agreed ON THE BOOTH; it sends frames and shows the booth program's own prompts. It keeps
+     nothing: frames exist only in this page's memory, localStorage holds the device token and nothing else, and no
+     name ever reaches it -- except, behind BOOTH_PHONE_QUEUE and the v4 notice that says so (app/booth_queue.py, owner
+     30 Nov), the registered name of the queued guest this phone took, the name it saved them under, and their pass as
+     a QR, all in memory only. Everything is inline (the CSP allows nothing else) and nothing loads from the internet. -->
+<style>
+  :root { --bg:#0A1428; --plate:rgba(255,255,255,.06); --line:rgba(255,255,255,.16); --text:#F4F7FB; --muted:#A9B6CC;
+          --go:#FFFFFF; --go-text:#0A1428; --ok:#7BE0B5; --bad:#FF9A8A; --warm:#FFC46B; --ice:#9FD3FF; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+               font-family:system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", "Thonburi", sans-serif; }
+  body { display:flex; flex-direction:column; min-height:100%; padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+         -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; color:var(--muted);
+           font-size:15px; }
+  header b { color:var(--text); font-weight:600; }
+  #dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--muted); margin-right:6px; }
+  #dot.on { background:var(--ok); }
+  #dot.bad { background:var(--bad); }
+  #langBtn { background:none; border:1px solid var(--line); color:var(--text); border-radius:999px; padding:6px 14px;
+             font-size:15px; min-height:40px; }
+  .view { display:none; flex:1 1 auto; flex-direction:column; align-items:stretch; gap:16px; padding-bottom:16px; }
+  .view.on { display:flex; }
+  h1 { font-size:28px; line-height:1.25; margin:8px 0 0; }
+  p { font-size:18px; line-height:1.5; margin:0; color:var(--muted); }
+  .l2 { display:block; font-size:.8em; color:var(--muted); margin-top:2px; }
+  .plate { background:var(--plate); border:1px solid var(--line); border-radius:20px; padding:18px; }
+  button { font:inherit; font-size:20px; font-weight:600; min-height:56px; border-radius:999px; border:1px solid var(--line);
+           background:transparent; color:var(--text); padding:12px 20px; }
+  button.go { background:var(--go); color:var(--go-text); border-color:var(--go); }
+  button:disabled { opacity:.45; }
+  .grow { flex:1 1 auto; }
+  #ringBtn { min-height:40vh; font-size:34px; line-height:1.25; border-radius:28px; animation:pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 14px rgba(255,255,255,.12); } }
+  @media (prefers-reduced-motion: reduce) { #ringBtn { animation:none; } }
+  #stage { position:relative; width:100%; aspect-ratio:3 / 4; max-height:56vh; border-radius:24px; overflow:hidden;
+           background:#000; border:2px solid var(--line); }
+  #stage.ok { border-color:var(--ok); }
+  #video { width:100%; height:100%; object-fit:cover; display:block; }
+  #video.mirror { transform:scaleX(-1); }
+  #prompt { font-size:26px; font-weight:700; line-height:1.3; color:var(--text); min-height:2.6em; }
+  #why { font-size:18px; min-height:1.5em; }
+  #why.hold { color:var(--ok); }
+  #why.hint { color:var(--warm); }
+  #dots { display:flex; gap:8px; justify-content:center; }
+  #dots i { width:14px; height:14px; border-radius:50%; border:2px solid var(--muted); }
+  #dots i.done { background:var(--ok); border-color:var(--ok); }
+  #dots i.now { border-color:var(--text); }
+  #dots i.skip { opacity:.3; }
+  .row { display:flex; gap:10px; }
+  .row button { flex:1 1 0; font-size:17px; }
+  #flash { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; transition:opacity .25s; }
+  #flash.on { opacity:.7; transition:none; }
+  #say { font-size:16px; color:var(--bad); min-height:1.4em; }
+  small { color:var(--muted); font-size:14px; line-height:1.5; }
+  #forget { font-size:15px; min-height:44px; align-self:center; color:var(--muted); }
+  /* The phones' queue (app/booth_queue.py, owner 30 Nov 2026): how many wait, the guest taken, their name, their pass. */
+  #queueBox { display:flex; flex-direction:column; gap:14px; }
+  #queueBox[hidden] { display:none; }
+  #queueCount { display:flex; align-items:baseline; gap:12px; margin:0; color:var(--text); font-size:20px; }
+  #queueCount b { font-size:64px; line-height:1; font-weight:700; }
+  #takeBtn { min-height:88px; font-size:26px; border-radius:24px; }
+  .kicker { font-size:15px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:8px 0 0; }
+  #guestName { font-size:40px; line-height:1.2; margin:0; word-break:break-word; }
+  #nick { font:inherit; font-size:26px; padding:14px 16px; border-radius:16px; border:2px solid var(--line); width:100%;
+          background:rgba(255,255,255,.08); color:var(--text); -webkit-user-select:text; user-select:text; }
+  #nick:focus { outline:none; border-color:var(--ice); }
+  #nickWhy, #guestSay { font-size:17px; min-height:1.4em; color:var(--bad); }
+  #passQr { align-self:center; width:min(86vw, 52vh); aspect-ratio:1; background:#fff; border-radius:20px; padding:12px; }
+  #passQr svg { display:block; width:100%; height:100%; }
+  #passSaid { font-size:17px; color:var(--text); }
+  #passSaid.bad { color:var(--bad); }
+  button.arm { background:var(--bad); border-color:var(--bad); color:#1A0A08; }
+</style>
+</head>
+<body>
+<header><span><span id="dot"></span><b>Emma booth</b> · <span id="who"></span></span><button id="langBtn" type="button">EN</button></header>
+
+<section class="view on" id="vStart"><p data-t="loading"></p></section>
+
+<section class="view" id="vUnpaired">
+  <h1 data-t="unpairedTitle"></h1>
+  <div class="plate"><p data-t="unpairedText"></p></div>
+  <p id="pairWhy" class="l1" style="color:var(--bad)"></p>
+</section>
+
+<section class="view" id="vInsecure">
+  <h1 data-t="insecureTitle"></h1>
+  <div class="plate"><p data-t="insecureText"></p></div>
+</section>
+
+<section class="view" id="vIdle">
+  <h1 data-t="idleTitle"></h1>
+  <div class="plate"><p id="idleText" data-t="idleText"></p></div>
+  <!-- The phones' queue: shown only when the booth says it is on (its poll carries "queue"); a count, never names. -->
+  <div class="plate" id="queueBox" hidden>
+    <p id="queueCount" aria-live="polite"></p>
+    <button class="go" id="takeBtn" type="button" data-t="take"></button>
+    <p id="queueSay" aria-live="polite"></p>
+  </div>
+  <p id="idleSay"></p>
+  <div class="grow"></div>
+  <button id="forget" type="button" data-t="forget"></button>
+</section>
+
+<section class="view" id="vGuest">
+  <!-- The guest this phone took: the name they registered, large, so the staff greet them by it and check it is them
+       (owner 30 Nov: the phone shows the registered name; the v4 notice says so). -->
+  <p class="kicker" data-t="guestKicker"></p>
+  <h1 id="guestName"></h1>
+  <div class="plate"><p data-t="guestText"></p></div>
+  <p id="guestSay"></p>
+  <div class="grow"></div>
+  <button class="go" id="guestScan" type="button" data-t="guestScan"></button>
+  <div class="row">
+    <button id="guestBack" type="button" data-t="guestBack"></button>
+    <button id="guestDrop" type="button" data-t="guestDrop"></button>
+  </div>
+</section>
+
+<section class="view" id="vName">
+  <!-- The name Emma will call them (owner 30 Nov: "ก็ให้แก้ชื่อเล่นในมือถือเลย"): starts as the registered name. The rules
+       are the booth's own save (a name refused is said here, the guest still held). -->
+  <h1 data-t="nameTitle"></h1>
+  <p data-t="nameText"></p>
+  <input id="nick" type="text" maxlength="40" autocomplete="off" autocorrect="off" autocapitalize="words"
+         spellcheck="false" enterkeyhint="done">
+  <p id="nickReg"></p>
+  <p id="nickWhy" aria-live="polite"></p>
+  <button class="go" id="nickSave" type="button" data-t="save"></button>
+  <div class="row">
+    <button id="nickRescan" type="button" data-t="rescan"></button>
+    <button id="nickDrop" type="button" data-t="guestDrop"></button>
+  </div>
+</section>
+
+<section class="view" id="vPass">
+  <!-- Saved: the guest's own pass, as a QR the booth program drew (this page never gets the link as text), for the
+       guest to scan with their own phone. Gone at "done", or after PASS_MS. -->
+  <h1 data-t="passTitle"></h1>
+  <div id="passQr" role="img"></div>
+  <p id="passSaid" aria-live="polite"></p>
+  <div class="grow"></div>
+  <button class="go" id="passDone" type="button" data-t="passDone"></button>
+</section>
+
+<section class="view" id="vRing">
+  <button class="go" id="ringBtn" type="button" data-t="ring"></button>
+  <p data-t="ringText"></p>
+  <button id="ringBooth" type="button" data-t="boothCam"></button>
+</section>
+
+<section class="view" id="vScan">
+  <div id="stage"><video id="video" autoplay playsinline muted></video><div id="flash"></div></div>
+  <div id="dots"></div>
+  <div id="prompt" aria-live="polite"></div>
+  <div id="why" aria-live="polite"></div>
+  <div id="say"></div>
+  <div class="row">
+    <button id="flip" type="button" data-t="flip"></button>
+    <button id="voiceBtn" type="button" aria-pressed="true"></button>
+    <button id="scanBooth" type="button" data-t="boothCam"></button>
+  </div>
+</section>
+
+<section class="view" id="vDone">
+  <h1 id="doneTitle"></h1>
+  <div class="plate"><p id="doneText"></p></div>
+</section>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = 'emma-booth-phone';            // the one thing this page stores: its device token
+  var T = {
+    th: { loading: 'กำลังเชื่อมต่อตู้…', unpairedTitle: 'โทรศัพท์นี้ยังไม่ได้จับคู่กับตู้',
+          unpairedText: 'ที่ตู้: แตะ "ทีมงาน" → ใส่ PIN → "จับคู่โทรศัพท์" แล้วสแกน QR ข้อ 2 ด้วยกล้องของโทรศัพท์นี้',
+          insecureTitle: 'ยังเปิดกล้องในหน้านี้ไม่ได้',
+          insecureText: 'โทรศัพท์ยังไม่เชื่อใบรับรองของตู้ — ติดตั้งใบรับรองก่อน (QR ข้อ 1 บนแผงทีมงานของตู้) แล้วเปิดหน้านี้ใหม่',
+          idleTitle: 'พร้อมแล้ว — รอแขก', idleText: 'เปิดหน้านี้ค้างไว้ เปิดจอไว้ เมื่อแขกกดยินยอมที่ตู้ โทรศัพท์จะเรียก',
+          forget: 'เลิกจับคู่โทรศัพท์นี้', ring: 'สแกนหน้าแขกได้เลย', ringText: 'แขกเพิ่งกดยินยอมที่ตู้ แตะปุ่มแล้วหันกล้องหลังไปที่หน้าแขก',
+          boothCam: 'ใช้กล้องตู้แทน', flip: 'สลับกล้อง', doneTitle: 'สแกนครบแล้ว', doneText: 'แขกพิมพ์ชื่อต่อที่ตู้ได้เลย',
+          goneTitle: 'หยุดสแกนแล้ว', goneText: 'แขกใช้กล้องตู้ หรือออกจากการสแกนแล้ว',
+          offline: 'ติดต่อตู้ไม่ได้ — เช็ค Wi-Fi ของโทรศัพท์ (ต้องเป็นวงเดียวกับตู้)', noCamera: 'เปิดกล้องไม่ได้',
+          hold: 'ค้างไว้…', voiceOn: '🔊 เสียงเปิด', voiceOff: '🔇 ปิดเสียง', online: 'ออนไลน์', offlineShort: 'ติดต่อตู้ไม่ได้', paired: 'จับคู่แล้ว',
+          idleQueueText: 'แขกที่กดยินยอมที่ตู้จะรออยู่ที่นี่ รับทีละคนตามลำดับที่มา', waiting: 'แขกรอสแกน', take: 'รับแขกคนถัดไป',
+          emptyQueue: 'ยังไม่มีแขกรอ', guestKicker: 'แขกคนถัดไป',
+          guestText: 'ทักทายแขกด้วยชื่อนี้ และถามให้แน่ใจว่าเป็นคนนี้ก่อนเริ่มสแกน', guestScan: 'เริ่มสแกน',
+          guestBack: 'ไม่ใช่คนนี้ / ยังไม่มา', guestDrop: 'แขกไม่อยู่แล้ว — ลบออก', armed: 'แตะอีกครั้งเพื่อลบ',
+          pauseQueue: 'พักไว้ก่อน — คืนเข้าคิว', backDone: 'คืนแขกเข้าคิวแล้ว — อยู่คิวแรก', dropDone: 'ลบแขกออกจากคิวแล้ว',
+          noGuest: 'แขกคนนี้ไม่อยู่ในคิวแล้ว (หมดเวลา หรือเครื่องอื่นดูแลแล้ว)',
+          nameTitle: 'Emma จะเรียกแขกว่าอะไร', nameText: 'ถามแขก แก้เป็นชื่อเล่นได้ — ตั้งไว้เป็นชื่อที่ลงทะเบียน',
+          registered: 'ชื่อที่ลงทะเบียน: ', save: 'บันทึก', rescan: 'สแกนใหม่',
+          passTitle: 'ให้แขกสแกน QR บัตรเข้างานด้วยโทรศัพท์ของแขก', passDone: 'เสร็จ — แขกคนถัดไป',
+          savedOk: 'บันทึกแล้ว Emma จะเรียกว่า “%s”', savedKept: 'บันทึกในชื่อ %s (มีชื่อนี้อยู่แล้ว)',
+          savedHeld: 'ทีมงานต้องตรวจก่อน Emma จะเรียกชื่อ', savedWait: 'กำลังส่งถึง Emma', savedNo: 'ไม่ได้ส่งถึง Emma: ' },
+    en: { loading: 'Connecting to the booth…', unpairedTitle: 'This phone is not paired with the booth',
+          unpairedText: 'At the booth: tap "ทีมงาน" → enter the PIN → "Pair a phone", then scan QR 2 with this phone\'s camera',
+          insecureTitle: 'This page cannot open the camera yet',
+          insecureText: 'The phone does not trust the booth\'s certificate yet: install it first (QR 1 on the booth\'s staff panel), then open this page again',
+          idleTitle: 'Ready, waiting for a guest', idleText: 'Keep this page open with the screen on. When a guest agrees at the booth, this phone rings.',
+          forget: 'Unpair this phone', ring: 'Scan the guest now', ringText: 'A guest just agreed at the booth. Tap, then point the back camera at their face.',
+          boothCam: 'Use the booth camera', flip: 'Switch camera', doneTitle: 'Scan complete', doneText: 'The guest types their name at the booth.',
+          goneTitle: 'Scan stopped', goneText: 'The guest is using the booth camera, or left the scan.',
+          offline: "Can't reach the booth: check the phone's Wi-Fi (the booth's network)", noCamera: "Can't open the camera",
+          hold: 'Hold still…', voiceOn: '🔊 Sound on', voiceOff: '🔇 Muted', online: 'online', offlineShort: "can't reach the booth", paired: 'paired',
+          idleQueueText: 'Guests who agree at the booth wait here. Take them one at a time, in the order they came.',
+          waiting: 'guests waiting', take: 'Take the next guest', emptyQueue: 'Nobody is waiting', guestKicker: 'Next guest',
+          guestText: 'Greet the guest by this name and check it is them before you scan.', guestScan: 'Start the scan',
+          guestBack: 'Not them / not here yet', guestDrop: 'Guest left: remove', armed: 'Tap again to remove',
+          pauseQueue: 'Pause: back to the queue', backDone: 'Back in the queue, first in line', dropDone: 'Removed from the queue',
+          noGuest: 'This guest is no longer in the queue (timed out, or another phone has them)',
+          nameTitle: 'What should Emma call the guest?', nameText: 'Ask the guest. A nickname is fine; it starts as the registered name.',
+          registered: 'Registered as: ', save: 'Save', rescan: 'Scan again',
+          passTitle: 'Let the guest scan their pass QR with their own phone', passDone: 'Done: next guest',
+          savedOk: 'Saved. Emma will call them “%s”', savedKept: 'Kept as %s (that name was taken)',
+          savedHeld: 'Our staff check it before Emma greets them by name', savedWait: 'On its way to Emma', savedNo: 'Not sent to Emma: ' }
+  };
+  var lang = 'th';
+  try { lang = sessionStorage.getItem('lang') === 'en' ? 'en' : 'th'; } catch (e) {}
+  function other() { return lang === 'th' ? 'en' : 'th'; }
+  function t(k) { return T[lang][k] || ''; }
+  function put(el, first, second) {
+    el.textContent = '';
+    var a = document.createElement('span'); a.className = 'l1'; a.textContent = first || ''; el.appendChild(a);
+    if (second && second !== first) { var b = document.createElement('span'); b.className = 'l2'; b.textContent = second; el.appendChild(b); }
+  }
+  function putKey(el, k) { put(el, T[lang][k], T[other()][k]); el._key = k; }
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-t]').forEach(function (el) { putKey(el, el.getAttribute('data-t')); });
+    ['doneTitle', 'doneText'].forEach(function (id) { if ($(id)._key) putKey($(id), $(id)._key); });
+    $('langBtn').textContent = lang === 'th' ? 'EN' : 'ไทย';
+    drawGuest(); renderQueue();
+  }
+  $('langBtn').onclick = function () {
+    lang = other();
+    try { sessionStorage.setItem('lang', lang); } catch (e) {}
+    applyLang();
+  };
+  function view(id) {
+    document.querySelectorAll('.view').forEach(function (v) { v.classList.toggle('on', v.id === id); });
+  }
+
+  // ---- the token: localStorage only, and only this ---------------------------------------------------------------
+  var token = null;
+  try { token = localStorage.getItem(KEY); } catch (e) {}
+  function keep(t) { token = t; try { if (t) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch (e) {} }
+
+  async function api(path, body) {
+    // Never throws. 401 = this phone was unpaired at the booth; it forgets its token.
+    try {
+      var r = await fetch(path, { method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'omit',
+        headers: Object.assign({ 'Content-Type': 'application/json' }, token ? { Authorization: 'Bearer ' + token } : {}),
+        body: body ? JSON.stringify(body) : undefined });
+      var doc = {};
+      try { doc = await r.json(); } catch (e) {}
+      if (r.status === 401 && token) { keep(null); stopScan(); unpaired(''); }
+      return { status: r.status, body: doc };
+    } catch (e) { return { status: 0, body: {}, offline: true }; }
+  }
+
+  function unpaired(why) { view('vUnpaired'); $('pairWhy').textContent = why || ''; $('who').textContent = ''; }
+
+  // ---- the screen stays on while this page is open (iOS 16.4+, Android Chrome) ---------------------------------------
+  var lock = null;
+  async function wake() {
+    try { if (navigator.wakeLock && !lock && document.visibilityState === 'visible') {
+      lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', function () { lock = null; }); } } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { wake(); poll(); } });
+
+  // ---- the ring: vibration (Android) and a short tone once this page has been touched ---------------------------------
+  var audio = null;
+  document.addEventListener('pointerdown', function () {
+    try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) {}
+    wake();
+  }, true);
+  function ringOut() {
+    try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) {}
+    try {
+      if (!audio) return;
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + 0.25);
+    } catch (e) {}
+  }
+
+  // ---- polling: is there a guest for this phone ------------------------------------------------------------------------
+  var job = null, ringing = null, pollTimer = 0, lastOk = 0;
+  function status(ok) {
+    $('dot').className = ok ? 'on' : 'bad';
+    $('who').textContent = ok ? t('online') : t('offlineShort');
+  }
+  async function poll() {
+    clearTimeout(pollTimer);
+    if (!token) return;
+    var had = guest;
+    var r = await api('/api/poll');
+    if (!token) return;
+    if (r.offline || r.status !== 200) { status(false); if (!job && !guest) $('idleSay').textContent = t('offline'); }
+    else {
+      status(true); lastOk = Date.now(); $('idleSay').textContent = '';
+      queueSeen(r.body, had);
+      var j = r.body.job;
+      if (guest) {
+        // A guest from the queue is in hand: a ring is another phone's to answer.
+      } else if (!j) {
+        if (job) stopped();                                       // the booth took it back (or the guest left)
+        else if (ringing) { ringing = null; view('vIdle'); }
+      } else if (j.state === 'done') {
+        // The booth has every pose: finished, even when this poll crossed the last capture's reply (review 28 Nov:
+        // that used to read "no job" and say "Scan stopped" after a complete scan).
+        if (job === j.id) finished();
+      } else if (j.state === 'ringing' && !job) {
+        if (!ringing || ringing.id !== j.id) { ringing = j; view('vRing'); ringOut(); }
+      }
+    }
+    pollTimer = setTimeout(poll, 1500);
+  }
+
+  $('ringBtn').onclick = async function () {
+    if (!ringing) return;
+    try { if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) {}
+    var id = ringing.id;
+    $('ringBtn').disabled = true;
+    var r = await api('/api/take', { job: id, lang: lang });
+    $('ringBtn').disabled = false;
+    if (r.status !== 200) { ringing = null; gone(); return; }
+    job = id; ringing = null; lane = null;
+    startScan(r.body);
+  };
+  async function boothCam() {
+    var id = job || (ringing && ringing.id);
+    if (id) api('/api/release', { job: id });
+    stopScan(); ringing = null; view('vIdle');
+  }
+  $('ringBooth').onclick = boothCam;
+  // On a queued guest's scan there is no booth camera to hand back to (the guest is here, at the phone): the same
+  // button puts them back at the front of the queue instead.
+  $('scanBooth').onclick = function () { if (lane === 'queue') putBack(); else boothCam(); };
+  $('forget').onclick = async function () {
+    await api('/api/forget', {});
+    keep(null); unpaired('');
+  };
+
+  // ---- the guest's instructions out of this phone's speaker (owner 28 Nov: "ให้เสียงออกจากโทรศัพท์ด้วย") ---------------
+  // In the GUEST's language (the booth says which: guest_lang), as the booth's own screen says them: the booth's Thai
+  // clips (POST /api/voice -- only lines the booth itself says, already rendered on the booth PC; none = silence, never
+  // Thai read by a foreign voice), the phone's own voice for English. Once per sentence (again only after 6 s), and the
+  // hold counts from its end -- nobody follows an instruction they have not heard yet (the booth's rule). Played
+  // through the AudioContext the first touch on this page opened (iOS lets that one play later). The button mutes it.
+  var playing = false, lastSaid = '', saidAt = 0, sayGuard = 0, sayGen = 0, voiceOn = true, source = null;
+  function quiet() { playing = false; clearTimeout(sayGuard); }
+  function hush() {
+    sayGen++; quiet(); lastSaid = '';
+    try { if (source) source.stop(); } catch (e) {}
+    source = null;
+    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
+  }
+  function voiceLabel() {
+    putKey($('voiceBtn'), voiceOn ? 'voiceOn' : 'voiceOff');
+    $('voiceBtn').setAttribute('aria-pressed', voiceOn ? 'true' : 'false');
+  }
+  $('voiceBtn').onclick = function () { voiceOn = !voiceOn; if (!voiceOn) hush(); voiceLabel(); };
+  // The booth's words in the guest's language: this page shows the staff's language first, the other in `also`.
+  function guestWords(r, key) { return r.guest_lang && r.guest_lang !== lang ? (r.also || {})[key] : r[key]; }
+  async function speak(text, inLang) {
+    if (!voiceOn || !text || playing || (text === lastSaid && Date.now() - saidAt < 6000)) return;
+    lastSaid = text; saidAt = Date.now(); playing = true;
+    clearTimeout(sayGuard);
+    sayGuard = setTimeout(quiet, Math.max(3000, text.length * 90));   // an end that never comes must not hold for good
+    var g = ++sayGen;
+    if (inLang === 'th') {
+      var buf = null;
+      try {
+        var r = await fetch('/api/voice', { method: 'POST', cache: 'no-store', credentials: 'omit',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ text: text }) });
+        if (r.ok && audio) buf = await audio.decodeAudioData(await r.arrayBuffer());
+      } catch (e) { buf = null; }
+      if (g !== sayGen) return;
+      if (!buf) { quiet(); return; }
+      try {
+        source = audio.createBufferSource(); source.buffer = buf; source.connect(audio.destination);
+        source.onended = function () { if (g === sayGen) quiet(); };
+        source.start();
+      } catch (e) { quiet(); }
+      return;
+    }
+    if (!window.speechSynthesis) { quiet(); return; }
+    try {
+      var u = new SpeechSynthesisUtterance(text);
+      u.lang = 'en-US'; u.rate = 0.95;
+      u.onend = u.onerror = function () { if (g === sayGen) quiet(); };
+      speechSynthesis.cancel(); speechSynthesis.speak(u);
+    } catch (e) { quiet(); }
+  }
+
+  // ---- the scan: frames to the booth, its words on this screen --------------------------------------------------------
+  var video = $('video'), stream = null, facing = 'environment', scanning = false, busy = false, gen = 0;
+  var holdingSince = 0, holdNeed = 600, steps = [], step = null, lastNet = null;
+  function dots() {
+    var box = $('dots'); box.textContent = '';
+    steps.forEach(function (s) {
+      var i = document.createElement('i');
+      i.className = s.done ? 'done' : s.skipped ? 'skip' : s.key === step ? 'now' : '';
+      box.appendChild(i);
+    });
+  }
+  function words(r) {
+    if (Array.isArray(r.steps) && r.steps.length) steps = r.steps;
+    if ('step' in r) step = r.step;
+    dots();
+    var also = r.also || {};
+    if (r.prompt) put($('prompt'), r.prompt, also.prompt);
+    var why = $('why');
+    if (r.ok) { putKey(why, 'hold'); why.className = 'hold'; }
+    else if (r.reason && r.reason !== r.prompt) { put(why, r.reason, also.reason); why.className = 'hint'; }
+    else { why.textContent = ''; why.className = ''; }
+    $('stage').classList.toggle('ok', !!r.ok);
+  }
+  async function openCamera() {
+    if (stream) stream.getTracks().forEach(function (tr) { tr.stop(); });
+    stream = null;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    video.srcObject = stream;
+    video.classList.toggle('mirror', facing === 'user');       // the preview only: frames go as the camera sees
+    try { await video.play(); } catch (e) {}
+  }
+  function stopScan() {
+    scanning = false; gen++; holdingSince = 0; hush();
+    if (stream) stream.getTracks().forEach(function (tr) { tr.stop(); });
+    stream = null; video.srcObject = null; job = null;
+  }
+  async function startScan(first) {
+    view('vScan'); $('say').textContent = ''; voiceLabel(); lastNet = null;
+    var sb = $('scanBooth'), sbKey = lane === 'queue' ? 'pauseQueue' : 'boothCam';
+    sb.setAttribute('data-t', sbKey); putKey(sb, sbKey);
+    steps = []; step = null; words(first || {});
+    try { await openCamera(); } catch (e) { $('say').textContent = t('noCamera') + ' (' + ((e && e.name) || 'Error') + ')'; return; }
+    scanning = true; var g = ++gen; loop(g);
+  }
+  $('flip').onclick = async function () {
+    facing = facing === 'environment' ? 'user' : 'environment';
+    if (!scanning) return;
+    try { await openCamera(); } catch (e) { $('say').textContent = t('noCamera'); }
+  };
+  // The frame as the camera sees it (no mirror), at most `maxW` wide; `full` = its width in camera pixels -- the booth
+  // program measures a face in those (the booth's own page sends the same two numbers).
+  function grab(maxW, quality) {
+    var vw = video.videoWidth, vh = video.videoHeight, w = maxW ? Math.min(maxW, vw) : vw, h = Math.round(vh * w / vw);
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(video, 0, 0, w, h);
+    return { image: c.toDataURL('image/jpeg', quality), full: vw };
+  }
+  function flash() { var f = $('flash'); f.classList.add('on'); setTimeout(function () { f.classList.remove('on'); }, 60); }
+  async function loop(g) {
+    if (g !== gen || !scanning) return;
+    if (stream && video.videoWidth && !busy) {
+      busy = true;
+      var f = grab(640, 0.7), sent = Date.now();
+      var r = await api(scanPath('look'), scanBody({ image: f.image, fullWidth: f.full, lang: lang, net: lastNet }));
+      lastNet = Date.now() - sent;                                 // this phone's round trip, for the booth's scan timing
+      f = null;                                                    // nothing of the frame is kept
+      if (g !== gen) { busy = false; return; }
+      if (r.offline) { $('say').textContent = t('offline'); busy = false; setTimeout(function () { loop(g); }, 1000); return; }
+      if (r.status !== 200) { busy = false; scanEnded(); return; } // the booth took the scan back
+      $('say').textContent = '';
+      var look = r.body;
+      if (look.step === null) { busy = false; scanDone(); return; }
+      words(look);
+      var spoken = guestWords(look, 'say') || guestWords(look, 'prompt');
+      speak(spoken, look.guest_lang === 'en' ? 'en' : 'th');
+      if (look.ok && playing && (look.hold_ms || 600) > 600) {
+        // Counted from the end of the sentence -- only for a pose the booth cannot see (its own longer hold: the
+        // smile). Any other pose the booth judges itself, so waiting for every sentence only made each pose 1-3 s
+        // slower (measured in the page's own test, 28 Nov).
+        holdingSince = 0;
+      } else if (look.ok) {
+        holdNeed = look.hold_ms || 600;
+        if (!holdingSince) holdingSince = Date.now();
+        if (Date.now() - holdingSince >= holdNeed) {
+          holdingSince = 0;
+          var big = grab(0, 0.85);                                 // 0.92 was ~30% more to send over the Wi-Fi
+          var shot = await api(scanPath('capture'), scanBody({ image: big.image, fullWidth: big.full, lang: lang }));
+          big = null;
+          if (g !== gen) { busy = false; return; }
+          if (shot.status !== 200 && !shot.offline) { busy = false; scanEnded(); return; }
+          if (shot.body && shot.body.ok) flash();
+          if (shot.body && shot.body.step === null) { busy = false; scanDone(); return; }
+          if (shot.body && 'step' in shot.body) words(shot.body);
+        }
+      } else { holdingSince = 0; }
+      busy = false;
+    }
+    // 50 ms, not the booth screen's 200: every frame here already waits a Wi-Fi round trip, and the hold needs two
+    // passing frames in a row -- at 200 ms on top a hand-held phone missed the hold far more often (owner 28 Nov:
+    // "บางทีแสกนไวบ้างช้าบ้าง").
+    setTimeout(function () { loop(g); }, 50);
+  }
+  function finished() {
+    stopScan();
+    putKey($('doneTitle'), 'doneTitle'); putKey($('doneText'), 'doneText');
+    view('vDone');
+    setTimeout(function () { if ($('vDone').classList.contains('on')) view('vIdle'); }, 4000);
+  }
+  function stopped() {
+    stopScan(); gone();
+  }
+  function gone() {
+    putKey($('doneTitle'), 'goneTitle'); putKey($('doneText'), 'goneText');
+    view('vDone');
+    setTimeout(function () { if ($('vDone').classList.contains('on')) view('vIdle'); }, 4000);
+  }
+  // Which road a scan is on: a rung guest (`job`, today's) or one taken from the queue (`guest`).
+  function scanPath(what) { return lane === 'queue' ? '/api/queue/' + what : '/api/' + what; }
+  function scanBody(extra) { return Object.assign(lane === 'queue' ? { guest: guest && guest.id } : { job: job }, extra); }
+  function scanEnded() { if (lane === 'queue') lostGuest(); else stopped(); }
+  function scanDone() { if (lane === 'queue') toName(); else finished(); }
+
+  // ---- the phones' queue (app/booth_queue.py, owner 30 Nov 2026: "พอมี 2 เครื่องหนึ่งกด ก็แสกน แสกนเสร็จก็ขึ้น qr ใน
+  // มือถือเลย"). On only when the booth's poll carries `queue`. The guests who agreed at the booth wait there; this phone
+  // takes the oldest (the booth decides, so two phones never get the same guest), shows the name they registered so
+  // the staff greet them by it and check it is them, scans, asks the name Emma will call them, saves, and shows the
+  // guest's own pass as a QR the booth drew. Nothing is kept: the name and the QR live in this page's memory only, and
+  // go at "done" (or PASS_MS), at "not them" (back to the queue) and at "guest left". ----------------------------------
+  var lane = null, guest = null, guestFirst = null, queueMode = false, waiting = 0, taking = false, guestBusy = false;
+  var passTimer = 0, PASS_MS = 180000, aliveAt = 0, noteTimer = 0;
+  function guestCall(what, extra) {
+    return api('/api/queue/' + what, Object.assign({ guest: guest && guest.id, lang: lang }, extra || {}));
+  }
+  function note(k) {
+    var el = $('queueSay');
+    clearTimeout(noteTimer);
+    if (!k) { el.textContent = ''; return; }
+    putKey(el, k);
+    noteTimer = setTimeout(function () { el.textContent = ''; }, 8000);
+  }
+  function renderQueue() {
+    if (!$('queueBox')) return;
+    $('queueBox').hidden = !queueMode;
+    var p = $('idleText'), key = queueMode ? 'idleQueueText' : 'idleText';
+    if (p.getAttribute('data-t') !== key) { p.setAttribute('data-t', key); putKey(p, key); }
+    var c = $('queueCount'); c.textContent = '';
+    var b = document.createElement('b'); b.textContent = String(waiting || 0); c.appendChild(b);
+    var s = document.createElement('span'); putKey(s, 'waiting'); c.appendChild(s);
+    $('takeBtn').disabled = !(waiting > 0) || taking || !!guest;
+  }
+  // What the booth's poll says of the queue: the count (a tone when a guest joins while this phone waits), and the
+  // guest this phone holds -- picked up again after a reload, or let go of when the booth no longer has them (the
+  // poll that crossed a take or a "done" is not read either way: `had`).
+  function queueSeen(b, had) {
+    queueMode = !!b.queue;
+    if (queueMode) {
+      var w = Math.max(0, (b.queue.waiting | 0));
+      if (w > waiting && !guest && !job && !ringing && $('vIdle').classList.contains('on')) ringOut();
+      waiting = w;
+      if (guest && had === guest && !b.mine && !guestBusy) lostGuest();
+      // (not while this phone scans a guest the booth rang -- review 30 Nov: a lost take reply left a queued guest
+      // held for this phone, the poll picked them up mid-scan and that scan's frames went into the queued guest's)
+      else if (!guest && !had && b.mine && !taking && !job && !ringing) resume();
+    }
+    renderQueue();
+  }
+  async function resume() {
+    taking = true;
+    var r = await api('/api/queue/take', { lang: lang, resume: true });
+    taking = false;
+    if (r.status === 200 && r.body && r.body.guest && !guest && !job) showGuest(r.body); else renderQueue();
+  }
+  $('takeBtn').onclick = async function () {
+    if (guest || taking || job) return;
+    try { if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (e) {}
+    taking = true; renderQueue();
+    var r = await api('/api/queue/take', { lang: lang });
+    taking = false;
+    if (r.status === 200 && r.body && r.body.guest) { showGuest(r.body); return; }
+    renderQueue();
+    note(r.offline ? 'offline' : r.status === 409 ? 'emptyQueue' : 'noGuest');
+  };
+  function drawGuest() {
+    if (guest && $('guestName')) $('guestName').textContent = (lang === 'th' ? 'คุณ ' : '') + guest.name;
+  }
+  function showGuest(v) {
+    guest = { id: v.guest.id, name: String(v.guest.name || '') };
+    lane = 'queue'; guestFirst = v; note('');
+    renderQueue();
+    if (v.guest.state === 'saved') { showPass(v); return; }
+    if ('step' in v && v.step === null) { toName(); return; }    // every pose in already (this page was reloaded)
+    view('vGuest'); drawGuest(); $('guestSay').textContent = '';
+  }
+  function endGuest(k) {
+    stopScan(); clearPass();
+    guest = null; lane = null; guestFirst = null; guestBusy = false;
+    // The v4 notice: "the phone keeps neither your name nor your pass" -- not in a hidden view either (review 30 Nov).
+    $('guestName').textContent = ''; $('nick').value = ''; $('nickReg').textContent = ''; $('nickWhy').textContent = '';
+    view('vIdle'); note(k || ''); renderQueue();
+  }
+  function lostGuest() { endGuest('noGuest'); }
+  function sayHere(k) {
+    var el = $('vName').classList.contains('on') ? $('nickWhy') : $('vScan').classList.contains('on') ? $('say')
+      : $('guestSay');
+    el.textContent = t(k);
+  }
+  // A tap that drops a guest asks for a second one (4 s): "guest left" next to "not them" is too easy to hit.
+  function armed(btn, then) {
+    var key = btn.getAttribute('data-t');
+    function reset() { btn._armed = false; btn.classList.remove('arm'); putKey(btn, key); }
+    if (btn._armed) { clearTimeout(btn._armT); reset(); then(); return; }
+    btn._armed = true; btn.classList.add('arm'); putKey(btn, 'armed');
+    btn._armT = setTimeout(reset, 4000);
+  }
+  async function putBack() {
+    if (!guest || guestBusy) return;
+    guestBusy = true;
+    var r = await guestCall('back');
+    if (r.offline) { guestBusy = false; sayHere('offline'); return; }
+    endGuest(r.status === 200 ? 'backDone' : 'noGuest');
+  }
+  async function dropGuest() {
+    if (!guest || guestBusy) return;
+    guestBusy = true;
+    var r = await guestCall('drop');
+    if (r.offline) { guestBusy = false; sayHere('offline'); return; }
+    endGuest(r.status === 200 ? 'dropDone' : 'noGuest');
+  }
+  $('guestScan').onclick = function () { if (guest) startScan(guestFirst); };
+  $('guestBack').onclick = putBack;
+  $('guestDrop').onclick = function () { armed(this, dropGuest); };
+  $('nickDrop').onclick = function () { armed(this, dropGuest); };
+  function toName() {
+    stopScan();
+    var name = guest ? guest.name : '';
+    view('vName');
+    $('nick').value = name.slice(0, 40);
+    put($('nickReg'), t('registered') + name, T[other()].registered + name);
+    $('nickWhy').textContent = '';
+    aliveAt = 0;
+  }
+  $('nick').addEventListener('input', function () {
+    if (guest && Date.now() - aliveAt > 10000) { aliveAt = Date.now(); guestCall('alive'); }
+  });
+  $('nick').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('nickSave').click(); } });
+  $('nickSave').onclick = async function () {
+    if (!guest || guestBusy) return;
+    guestBusy = true; $('nickSave').disabled = true;
+    var r = await guestCall('save', { name: $('nick').value });
+    guestBusy = false; $('nickSave').disabled = false;
+    if (r.offline) { $('nickWhy').textContent = t('offline'); return; }
+    if (r.status !== 200) { lostGuest(); return; }
+    if (!r.body.ok) { put($('nickWhy'), r.body.reason || '', (r.body.also || {}).reason); return; }
+    showPass(r.body);
+  };
+  $('nickRescan').onclick = async function () {
+    if (!guest || guestBusy) return;
+    guestBusy = true;
+    var r = await guestCall('rescan');
+    guestBusy = false;
+    if (r.offline) { $('nickWhy').textContent = t('offline'); return; }
+    if (r.status !== 200) { lostGuest(); return; }
+    startScan(r.body);
+  };
+  // The QR is the booth program's own drawing (app/booth_qr.py): an SVG with a white quiet zone, parsed, never run.
+  function drawQr(text) {
+    var box = $('passQr');
+    box.textContent = '';
+    if (typeof text !== 'string' || !text) return;
+    var svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+    if (!svg || svg.nodeName.toLowerCase() !== 'svg' || svg.querySelector('script, foreignObject')) return;
+    box.appendChild(document.importNode(svg, true));
+  }
+  function clearPass() { clearTimeout(passTimer); $('passQr').textContent = ''; $('passSaid').textContent = ''; }
+  function said(L, s) {
+    var T1 = T[L], head = s.renamed ? T1.savedKept.replace('%s', s.name || '') : T1.savedOk.replace('%s', s.spoken || s.name || '');
+    var robot = s.robot === 'refused' ? T1.savedNo + ((L === lang ? s.reason : (s.also || {}).reason) || s.reason || '')
+      : s.robot === 'held' ? T1.savedHeld : s.robot === 'pending' ? T1.savedWait : '';
+    return robot ? head + ' · ' + robot : head;
+  }
+  function showPass(v) {
+    stopScan();
+    view('vPass');
+    drawQr(v.pass_qr);
+    var s = v.saved || {}, el = $('passSaid');
+    put(el, said(lang, s), said(other(), s));
+    el.className = s.robot === 'refused' ? 'bad' : '';
+    clearTimeout(passTimer);
+    passTimer = setTimeout(passDone, PASS_MS);                     // the booth forgets the link at the same time
+  }
+  async function passDone() {
+    clearTimeout(passTimer);
+    var id = guest && guest.id;
+    if (id) { guestBusy = true; await api('/api/queue/done', { guest: id }); }
+    endGuest('');
+  }
+  $('passDone').onclick = passDone;
+
+  // ---- start: pair from the QR's code, or go on with the token this phone has -----------------------------------------
+  applyLang();
+  (async function () {
+    if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { view('vInsecure'); return; }
+    var m = /^#pair=([A-Za-z0-9]{4,40})$/.exec(location.hash);
+    // The code leaves the address bar at once: it is single use, but a screenshot of the page should not carry it.
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    if (m) {
+      var r = await api('/api/pair', { code: m[1] });
+      if (r.status === 200 && r.body.token) keep(r.body.token);
+      else { unpaired((r.body && r.body.reason) || t('offline')); return; }
+    }
+    if (!token) { unpaired(''); return; }
+    view('vIdle'); wake(); poll();
+  })();
+})();
+</script>
+</body>
+</html>

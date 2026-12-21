@@ -1,0 +1,7 @@
+{
+  "_": "The scan booth's update site (worker.js): scripts/booth_update_site.py deploys it with these. Nothing secret here: the download token's sha256 is worked out from GUEST_SYNC_KEY at publish time and never written to this file.",
+  "name": "emma-booth-update",
+  "url": "https://emma-booth-update.embassy-mtk.workers.dev/",
+  "compatibility_date": "2026-11-01",
+  "kv_seen": "0e5a649df1d34498922d7f9e55e12cae"
+}

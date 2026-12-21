@@ -340,6 +340,7 @@ _LINES_TO_ALPHA = re.compile(r"lines_to_alpha:#([0-9a-fA-F]{6})\Z")
 _INPAINT = re.compile(r"inpaint:(\d+),(\d+),(\d+),(\d+)\Z")
 _FILL = re.compile(r"fill:(\d+),(\d+),(\d+),(\d+)@(\d+),(\d+)\Z")
 _INSERT = re.compile(r"insert:(\d+),(\d+),(\d+),(\d+)@(\d+):(\d+),(\d+)\Z")
+_PAD = re.compile(r"pad:(\d+),(\d+)\Z")
 
 
 def _post(image, op: object, rid: str, fmt: str):
@@ -366,9 +367,27 @@ def _post(image, op: object, rid: str, fmt: str):
     the band is squeezed back to its own width so the label keeps its box
     (owner 13 Oct: the basement plan's "CRYTAL STONE SAUNA" -> CRYSTAL, the
     picture itself kept as printed). Everything inside the band; at most 15%
-    wider before the squeeze, or the letters visibly thin."""
+    wider before the squeeze, or the letters visibly thin.
+
+    pad:W,H -- a transparent picture (a logo on alpha) centred on a W x H
+    transparent canvas: nothing of the picture is cut or scaled, only empty
+    room added round it. For a mark that must share another picture's
+    frame (marketing 25 Nov: the Empire Group logo, white on transparent,
+    is the developer story's first frame; the robot's box takes the awards'
+    shape and covers it, so a square logo there lost the lion's head)."""
     from PIL import Image
 
+    pad = _PAD.fullmatch(op) if isinstance(op, str) else None
+    if pad is not None:
+        w, h = (int(v) for v in pad.groups())
+        if image.mode != "RGBA" or fmt not in ("webp", "png"):
+            raise RecipeError("%s: pad needs a transparent picture in webp or png" % rid)
+        if not (image.width <= w <= 2 * MAX_SIDE and image.height <= h <= 2 * MAX_SIDE):
+            raise RecipeError("%s: pad %s smaller than the %dx%d picture or larger than %d"
+                              % (rid, op, image.width, image.height, 2 * MAX_SIDE))
+        canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        canvas.paste(image, ((w - image.width) // 2, (h - image.height) // 2))
+        return canvas
     insert = _INSERT.fullmatch(op) if isinstance(op, str) else None
     if insert is not None:
         x0, y0, x1, y1, at, sx0, sx1 = (int(v) for v in insert.groups())

@@ -253,7 +253,7 @@ def test_a_looking_turn_is_the_glides_turn_and_a_plain_one_is_as_it_was(monkeypa
     calls, said = [], []
     monkeypatch.setattr(w, "_drop_events", lambda why: None, raising=False)
     monkeypatch.setattr(w, "_sdk", lambda: None, raising=False)
-    monkeypatch.setattr(w, "_glide_turn", lambda v, i, label, yaw, tol: calls.append(("glide_turn", label, round(yaw, 4))),
+    monkeypatch.setattr(w, "_glide_turn", lambda v, i, label, yaw, tol, w_spin=None: calls.append(("glide_turn", label, round(yaw, 4))),
                         raising=False)
     monkeypatch.setattr(w, "turn_to", lambda yaw, **kw: calls.append(("turn_to", round(yaw, 4))), raising=False)
     monkeypatch.setattr(w, "say", lambda text: said.append(text), raising=False)
@@ -465,7 +465,7 @@ def test_forward_stops_when_what_was_asked_outruns_the_pose(monkeypatch):
         base.x -= 0.6 * base.vx * dt * math.cos(base.h)  # the pose keeps 40% of the driving
         base.y -= 0.6 * base.vx * dt * math.sin(base.h)
     clock.on_sleep = slides_back
-    with pytest.raises(bw.Stop, match="asked for 1.3"):   # 1.0 + max(0.25, 0.30 x 1.0)
+    with pytest.raises(bw.Stop, match="asked for 1.4"):   # 1.0 + max(0.25, 0.45 x 1.0) (0.45 since 25 Nov 23:52)
         w.step({"forward": 1.0}, 1)
     assert base.vx == 0.0
 
@@ -480,8 +480,8 @@ def test_forward_near_its_end_when_asked_outruns_the_pose_is_there(monkeypatch, 
 
     def slides_a_little(dt):
         real(dt)
-        base.x -= 0.255 * base.vx * dt * math.cos(base.h)  # the pose keeps 74.5%: asked passes 1.30 m near 0.97
-        base.y -= 0.255 * base.vx * dt * math.sin(base.h)
+        base.x -= 0.33 * base.vx * dt * math.cos(base.h)  # the pose keeps 67%: asked passes 1.45 m near 0.97
+        base.y -= 0.33 * base.vx * dt * math.sin(base.h)
     clock.on_sleep = slides_a_little
     events: list = []
     monkeypatch.setattr(w, "event", lambda **k: events.append(k))

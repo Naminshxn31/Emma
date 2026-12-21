@@ -77,6 +77,7 @@ CeremonyShow.register('units_views', function (ctx) {
   var mode = ctx.opt('mode', 'units');
   var late = !!ctx.late;
   var instant = late;                                // true while a beat is caught up late
+  var seaHeld = false;                               // the question's sea window shows the owner's view (handover)
   var P = 78, EYE = 25.4, FLOOR = 15.6;            // perspective, eye line, floor under the eye (cu)
   ctx.bg('off');
 
@@ -473,7 +474,17 @@ CeremonyShow.register('units_views', function (ctx) {
   // (a box 128% x 112% of the pane, the picture covering it, the pool's to the right; the view
   // from above 1.3x closer): [left, top, width, height] in parts of the pane, then the picture's
   // place in that box (what object-position was)
-  var VIEWBOX = { pool: [-0.14, -0.06, 1.28, 1.12, 0.78, 0.5], above: [-0.33, -0.23, 1.66, 1.46, 0.55, 0.40] };
+  // (the sea's, 29 Nov: the owner's sea view, an upright picture cut to this box's own proportions
+  // (1.08 x 24.5 by 1.06 x 29.2 cu) so it covers it exactly -- the sun at its top-left corner, the
+  // sea along the top, the building in the middle (owner, round 2: "อยากให้เห็นตึกเราด้วยนะ"). The
+  // box starts INSIDE the pane, at 6%: the open curtains cover its outer 9%, and the sun stood
+  // behind the left one in a box that began outside it. That leaves 1.5cu under the curtain for the
+  // view's drift to the right -- in the suggestion (the only line that shows this view) the camera
+  // stays right of the window, so that drift is the ambient sway alone, under 0.5cu; the drift to
+  // the left as the camera turns to the family (up to 3.2cu) runs into the box's 14% on the right.
+  // A line that walks the camera to the LEFT of this window would need the old overscan back)
+  var VIEWBOX = { pool: [-0.14, -0.06, 1.28, 1.12, 0.78, 0.5], above: [-0.33, -0.23, 1.66, 1.46, 0.55, 0.40],
+                  sea: [0.06, -0.02, 1.08, 1.06, 0, 0] };
   // the width on the screen (cu) of a view in a pane drawn s times its size: the view grows with
   // the frame (the picture is that much larger than the pane); from `sk` on it grows less and
   // less, towards PS -- the whole picture across the screen and a little more -- so the frame
@@ -507,18 +518,27 @@ CeremonyShow.register('units_views', function (ctx) {
     var halo = ctx.el('whalo');
     var pane = ctx.el('pane');
     var pv = null, sview = null, put = null;
+    // (29 Nov, owner: "ทำฉากวิวทะเลใส่ภาพ sea view เลย") the sea's own view, when the slide brings
+    // one (`sea_pic`: the owner's AI image c_sea_view_ai, cut to the sea and the sunset -- no
+    // roof in it). Only then: a slide without that key keeps the window exactly as it was.
+    var seaPic = kd.k === 'sea' && !!kd.pic && ctx.has(kd.pic);
     if (kd.k === 'sea') {
-      // the sea has no checked picture: the film's own light, an arc and the word -- one word,
-      // upright, in the middle of the window (it was three giant italic letters, one a pane).
+      // the sea's stand-in: the film's own light, an arc and the word -- one word, upright, in
+      // the middle of the window (it was three giant italic letters, one a pane). The question
+      // (s05_l03) keeps it; a line whose slide brings `sea_pic` lays the view over it on its beat.
       // The light is one layer: going into the window, it is drawn smaller as the pane grows
       sview = ctx.el('sview');
       var swrap = ctx.el('swrap');
       ctx.add(swrap, ctx.text('sea', { cls: 'swd' }));
       ctx.add(sview, ctx.el('glowup'), ctx.el('dome'), swrap);
       ctx.add(pane, sview);
-    } else {
+    }
+    if (kd.k !== 'sea' || seaPic) {
       pv = ctx.el('pview');
-      ctx.add(pane, pv);
+      // (the sea's view stands in a layer of its own over the light: clear until its beat,
+      // then it comes up there -- see `o.view`)
+      if (seaPic) ctx.add(pane, ctx.add(ctx.el('seapic'), pv));
+      else ctx.add(pane, pv);
       // (`when`: the picture is made that long after the slide came up -- see `soon`; it is laid
       // out at its own proportions, the framing above)
       put = function () {
@@ -538,6 +558,9 @@ CeremonyShow.register('units_views', function (ctx) {
           ctx.add(zb, copy.el);
           o.sharp = sharpCopy(zb, g.PS, { left: 50 - g.PS / 2, top: 56.25 / 2 - g.PS / g.a / 2, width: g.PS });
         };
+        // (`copy: false`: a window the camera never goes into has no use for one -- parked at
+        // full screen it would only be another decode and another layer)
+        if (kd.copy === false) return;
         if (kd.copyAt > 0) soon(kd.copyAt, copyIt); else copyIt();
       };
     }
@@ -557,7 +580,7 @@ CeremonyShow.register('units_views', function (ctx) {
     box.classList.add('closed');
     var o = obj(box, { x: kd.x, y: WIN_Y, z: kd.z, ry: kd.ry, op: 1 });
     o.pv = pv; o.sview = sview; o.box = box; o.zoom = 1; o.kd = kd; o.geo = null;
-    o.sc = 0.8; o.sx = 50; o.sy = 28; o.zin = false; o.ph = kd.k === 'above' ? 2.2 : 0;
+    o.sc = 0.8; o.sx = 50; o.sy = 28; o.zin = false; o.ph = kd.k === 'above' ? 2.2 : kd.k === 'sea' ? 1.1 : 0;
     o.sready = false;
     if (sview) soon(1200, function () { o.sready = true; });
     if (put) { if (kd.when > 0) soon(kd.when, put); else put(); }
@@ -586,6 +609,22 @@ CeremonyShow.register('units_views', function (ctx) {
       if (p) p.classList.add('in');
     };
     o.back = function (on) { box.classList.toggle('past', !!on); };
+    // the sea's view comes into its window over the light (a fade, the view settling from a
+    // little closer as a window's does when it opens) and the stand-in word goes -- the view
+    // says it now. Nothing without `sea_pic`.
+    // (29 Nov evening, owner on the question's window: "ภาพ sea ไม่ได้ใส่นะ" -- s05_l03 brings the
+    // view too now.) true = the view is in the window (it was already, or comes up now); false =
+    // this slide has no `sea_pic`: the caller keeps the word. `now`: no fade, no settle -- for a
+    // line opening on a frame that already showed it (s05_l06 after the question)
+    o.view = function (now) {
+      if (!seaPic) return false;
+      if (box.classList.contains('picon')) return true;
+      if (now) box.classList.add('picnow');
+      box.classList.add('picon');
+      box.classList.remove('wordon');
+      if (!(now || instant || late)) { o.zoom = 1.06; go(o, { zoom: 1 }, 2400, 'enter'); }
+      return true;
+    };
     return o;
   }
   // Each frame, before the world is placed: how big each window is on the screen now (its pane's
@@ -630,7 +669,8 @@ CeremonyShow.register('units_views', function (ctx) {
       // (a layer of its own only from a second after the cut -- see the caption -- or once moving)
       var ts = !o.sready && qs === 0 ? 'none' : 'translate3d(0, ' + U(-2.6 * qs) + ', 0) scale(' + ks.toFixed(4) + ')';
       if (ts !== o.slast) { o.slast = ts; o.sview.style.transform = ts; }
-      return;
+      // (the sea's own view over it, when the slide brings one: placed as every view is, below)
+      if (!o.pv) return;
     }
     var g = o.geo;
     if (!o.pv || !g) return;
@@ -920,7 +960,7 @@ CeremonyShow.register('units_views', function (ctx) {
 
   // ======================================================================== views
   var WINDOWS = {
-    sea: { k: 'sea', x: -32.4, z: -6.8, ry: 25, plates: ['seaplate'] },
+    sea: { k: 'sea', pic: 'sea_pic', x: -32.4, z: -6.8, ry: 25, plates: ['seaplate'] },
     pool: { k: 'pool', pic: 'pool_pic', x: 0, z: -15.1, ry: 0, plates: ['poolplate', 'poolplate2'] },
     above: { k: 'above', pic: 'above_pic', x: 32.4, z: -6.8, ry: -25, plates: ['aboveplate', 'aboveplate2'] }
   };
@@ -947,7 +987,11 @@ CeremonyShow.register('units_views', function (ctx) {
     // cut now, one at a time (`when`, see `soon`), behind their closed curtains -- opaque,
     // 2 x 50.4% of the pane -- and are seen when the curtains part on their beats, seconds later.)
     var pl = pool(110, 44, 0.42); pl.z = -28;
-    var win = { sea: makeWindow(WINDOWS.sea), pool: makeWindow(Object.assign({ when: 1700 }, WINDOWS.pool)),
+    // (the sea's view, when this slide brings it, is made third, after the other two -- 2.9 s in,
+    // seconds before "a view of the sea"; no sharp copy: the camera's look into this window is
+    // the framed one below, the pane never fills the screen)
+    var win = { sea: makeWindow(Object.assign({ when: 2900, copy: false }, WINDOWS.sea)),
+                pool: makeWindow(Object.assign({ when: 1700 }, WINDOWS.pool)),
                 above: makeWindow(Object.assign({ when: 2300 }, WINDOWS.above)) };
     var names = ['sea', 'pool', 'above'];
     // (while the camera tours the windows their words are the caption's; the labels under the
@@ -1006,8 +1050,9 @@ CeremonyShow.register('units_views', function (ctx) {
     // (the three windows). A tour = out of one window, the turn, into the next: one flight.
     var IN = {}, OUT = {};
     names.forEach(function (n) { IN[n] = eyeAt(WINDOWS[n], P / S_ZOOM); OUT[n] = eyeAt(WINDOWS[n], 70, -5.3); });
-    // The sea has no picture to go into (no checked view of the sea exists -- the index has only
-    // street maps, the owner's renders show none): a short, framed close look instead -- the whole
+    // The question's sea window shows its stand-in (the film's light and the word; s05_l03's slide
+    // brings no `sea_pic` -- the owner's sea view of 29 Nov comes in on s05_l06's "with a view of
+    // the sea", see suggest): a short, framed close look, not a walk into a view -- the whole
     // window large in the shot (1.45x its size, its foot clear of the subtitle box), its word in
     // it -- never a screen of plain blue (main session 19 Nov, on the first take of this round)
     IN.sea = eyeAt(WINDOWS.sea, P / 1.45, WIN_Y - (43.2 - 25.4) / 1.45);
@@ -1035,7 +1080,10 @@ CeremonyShow.register('units_views', function (ctx) {
         win[n].back(false);
         then(now ? 0 : i * 90, function () { win[n].box.classList.remove('tour'); win[n].plate(0); win[n].plate(1); });
       });
-      win.sea.box.classList.add('wordon');
+      // (the sea's view when the slide brings it -- already up since its beat, or at once when
+      // caught up late; else its word)
+      if (win.sea.view(now)) seaHeld = true;
+      else win.sea.box.classList.add('wordon');
       if (top) { top.box.classList.add('on'); top.box.classList.remove('fade'); fx.depart(top.text, false); }
     }
     return {
@@ -1044,14 +1092,16 @@ CeremonyShow.register('units_views', function (ctx) {
       },
       lean: function () {
         // "Would you enjoy ...": the camera turns to the sea's window and walks up to it -- it
-        // opens as she names it, and the camera comes close (the sea has no picture to go into)
+        // opens as she names it, and the camera comes close (its stand-in is no view to go into)
         fly([OUT.sea, IN.sea], [0, 0.5, 1], 2200);
         go(pl, { x: -22 }, 2400, 'sig');
       },
       sea: function () {
         if (top) { top.box.classList.add('fade'); fx.depart(top.text); }
         arriveAt('sea', -22);
-        win.sea.box.classList.add('wordon');            // (its word, in the window it names)
+        // (the owner's sea view comes up in the window it names; a slide without it: its word)
+        if (win.sea.view()) seaHeld = true;
+        else win.sea.box.classList.add('wordon');
       },
       out: function () {
         // "... are you interested in": out of the sea, the turn, into the ground-floor view
@@ -1116,15 +1166,25 @@ CeremonyShow.register('units_views', function (ctx) {
     var held = ctx.prev && ctx.prev.act === 'units_views' && ctx.prev.state && ctx.prev.state.views ? ctx.prev.state : null;
     // the floor's light as the question left it (under the middle window)
     var pl = pool(110, 44, 0.42); pl.z = -28;
-    // the three windows of the question, open, at their places (WINDOWS), their views in them
-    var sea = makeWindow(WINDOWS.sea);
+    // the three windows of the question, open, at their places (WINDOWS), their views in them.
+    // (29 Nov) The sea's own view, when this slide brings it, is made after the cut -- after the
+    // card's and the family's pictures, 2.3 s in, a second and more before "with a view of the
+    // sea" -- and kept clear until that beat: the line opens on the question's held frame, the
+    // sea's light and its word, exactly. No sharp copy: the camera never goes into this window.
+    // (29 Nov evening) The question may have shown the view already (`held.sea`: its slide brought
+    // `sea_pic` and her "a view of the sea" came): then the view is made in the cut and stands in
+    // the window from the first frame -- the held frame, kept -- not the word for 4 s and the view
+    // again on this line's beat.
+    var heldSea = !!(held && held.sea);
+    var sea = makeWindow(Object.assign({ when: heldSea ? 0 : 2300, copy: false }, WINDOWS.sea));
     var others = [
       makeWindow({ k: 'pool', pic: 'pool_pic', x: WINDOWS.pool.x, z: WINDOWS.pool.z, ry: WINDOWS.pool.ry, plates: [], copyAt: 1500 }),
       makeWindow({ k: 'above', pic: 'above_pic', x: WINDOWS.above.x, z: WINDOWS.above.z, ry: WINDOWS.above.ry, plates: [], copyAt: 1800 })
     ];
     [sea].concat(others).forEach(function (w) { w.open(true, false, true); });
-    // (the sea's word stands in its window, as the question left it)
-    sea.box.classList.add('wordon');
+    // (the sea's word stands in its window, as the question left it -- or its view, when the
+    // question showed it)
+    if (!(heldSea && sea.view(true))) sea.box.classList.add('wordon');
     // (the views in the two panes drift against the camera as they did in the question -- the
     // same code: if the question's camera was still drawing back from a pane, the view in it
     // is framed the same way here, and eases to rest with this line's camera)
@@ -1196,6 +1256,7 @@ CeremonyShow.register('units_views', function (ctx) {
       sea: function () {
         sea.open(true);
         sea.plate(0);
+        sea.view();                                     // (her "with a view of the sea": the view itself)
         go(pl, { x: -14, z: 2 }, 1800, 'sig');
       },
       family: function () {
@@ -1244,6 +1305,6 @@ CeremonyShow.register('units_views', function (ctx) {
     },
     // (the question's frame -- `views` -- is where the suggestion opens: its windows, its camera;
     // `full` = the units line ended inside its interiors' frame)
-    handover: function () { return { cam: { x: cam.x, y: cam.y, z: cam.z, yaw: cam.yaw }, views: mode === 'views', units: mode === 'units', full: !!made.full }; }
+    handover: function () { return { cam: { x: cam.x, y: cam.y, z: cam.z, yaw: cam.yaw }, views: mode === 'views', units: mode === 'units', full: !!made.full, sea: seaHeld }; }
   };
 });

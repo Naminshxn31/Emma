@@ -18,7 +18,7 @@ def test_the_page_gets_labels_in_every_language_and_never_the_words():
     page = quick_asks.for_page("condo", "Embassy World")
     assert page["brand"] == "Embassy World"
     # the language menu (29 Oct) offers Russian too; topics stay th/en/zh
-    assert [b["id"] for b in page["langs"]] == ["th", "en", "zh", "ru"]
+    assert [b["id"] for b in page["langs"]] == ["th", "en", "zh", "ru", "es", "de"]
     assert set(page["hint"]) == {"th", "en", "zh"}
     assert len(page["items"]) == 6
     for item in page["items"]:
@@ -53,12 +53,13 @@ def test_a_tap_is_marked_as_a_tap_and_keeps_the_spoken_language():
 
 
 def test_language_buttons_switch_and_say_one_sentence():
-    # Since 29 Oct a pick holds for the whole call, and a pick other than Thai
-    # is written in English (tests/test_language_menu.py has the rest).
+    # A pick is where the talk starts (since 30 Nov, owner "เวลาคนถามภาษาอะไรก็ตอบภาษานั้นเลย": a guest's whole
+    # sentence in another language is answered in theirs), and a pick other than Thai is written in English
+    # (tests/test_language_menu.py has the rest).
     text = quick_asks.text_for("condo", "lang_zh")
-    assert "did not speak" in text and "answer only in Chinese" in text and "do not ask anything" in text
+    assert "did not speak" in text and "answer in Chinese" in text and "do not ask anything" in text
     text = quick_asks.text_for("condo", "lang_th")
-    assert "ไม่ได้พูด" in text and "ตั้งแต่นี้ตอบเป็นภาษาไทยเท่านั้น" in text and "ห้ามถามต่อ" in text
+    assert "ไม่ได้พูด" in text and "ตั้งแต่นี้ตอบเป็นภาษาไทย" in text and "ห้ามถามต่อ" in text
     assert quick_asks.text_for("condo", "lang_fr") is None
 
 

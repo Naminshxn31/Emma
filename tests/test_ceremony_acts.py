@@ -177,7 +177,9 @@ def test_a_figure_is_one_number_with_its_own_words_and_the_owners_qualifiers(rea
 
     assert figure(value="1.3", unit="metres deep", label="Main swimming pool", at="main swimming pool") == []
     assert figure(lead="about", value="23", unit="metres above road level", label="Roof level", at="the roof level") == []
-    assert figure(lead="around", value="2,500", unit="square metres", label="The sales team estimates", at="the sales team") == []
+    # (28 Nov 2026, owner for Khun Miki: the line says the common facilities "about 10,000" -- it was the indoor 2,500)
+    # ... said plainly, no "sales team estimate" beside it (owner, 28 Nov evening: "ไม่ต้อง") -- its "about" still rides with it
+    assert figure(lead="about", value="10,000", unit="square metres", label="Common facilities in total", at="and there are") == []
     # never a bare number
     assert "bare_figure:f" in figure(value="8", label="storeys high", at="The building is")
     # the number beside ITS unit and ITS lead -- every word below is in the line somewhere
@@ -186,7 +188,7 @@ def test_a_figure_is_one_number_with_its_own_words_and_the_owners_qualifiers(rea
     assert "not_a_number:figures.f[0].value" in figure(value="eight", unit="storeys", at="The building is")
     # the owner's qualifiers stay INSIDE the figure
     assert "number_lost_its_qualifier:23:about" in figure(value="23", unit="metres above road level", at="the roof level")
-    assert "number_lost_its_qualifier:2500:estimate" in figure(lead="around", value="2,500", unit="square metres", at="the sales team")
+    assert "number_lost_its_qualifier:10000:around" in figure(value="10,000", unit="square metres", at="and there are")
     assert "number_lost_its_qualifier:600:straight line" in figure(cue=BEACH, lead="about", value="600", unit="metres", at="about 600")
     assert figure(cue=BEACH, lead="about", value="600", unit="metres", label="in a straight line", at="about 600") == []
     # a qualifier elsewhere on the slide does not count
@@ -852,7 +854,7 @@ def test_the_engine_has_one_clock_for_beats_and_the_stage_rules_of_an_act_are_in
     # is the only raw vw/vh
     # ... and its @font-face rules: the film's own faces, files beside the acts -- Inter and, since
     # 22 Nov, Kantalad's four; tests/test_ceremony_slides.py pins them)
-    core = plain.replace("--cu: min(1vw, 1.7778vh)", "")
+    core = plain.replace("--cu: min(calc((100vw - var(--hall-left, 0px)) / 100), 1.7778vh)", "")
     faces = re.findall(r"@font-face \{.*?\}", core, flags=re.S)
     assert len(faces) == 5 and all(f.count("url(") == 1 and 'url("ceremony-show/fonts/' in f for f in faces)
     for face in faces:
@@ -2586,7 +2588,9 @@ def test_nothing_in_the_shared_stylesheet_shows_through_a_hidden_layer():
     # (the core's own credit line, the idle stage and the logo clip's wrapper are not in any layer an act
     # hides -- the wrapper is hidden by visibility once the clip's own opacity fade is over: its blend
     # made the whole stage an offscreen pass, 23 Nov)
-    core = [".cs-credit.cs-on {", "html.mirror.mirror-show .cs-stage.cs-idle-on {", ".cs-stage.cs-dbt-settle .cs-idle-m, "]
+    # (+ the event's backdrop loop at rest, 28 Nov: a stage layer under every slide, never inside an act's)
+    core = [".cs-credit.cs-on {", "html.mirror.mirror-show .cs-stage.cs-idle-on {", ".cs-stage.cs-dbt-settle .cs-idle-m, ",
+            ".cs-stage.cs-bd-on .cs-hallbd.cs-bd-ready {"]
     kept = [line for line in acts.splitlines() if not any(line.startswith(c) for c in core)]
     assert not any("visibility: visible" in line for line in kept)
     assert ".cs-whipped { opacity: 0 !important; visibility: hidden !important; }" in acts
@@ -2647,7 +2651,7 @@ def test_an_establishing_picture_is_backed_where_she_names_the_project_and_build
                                                         beats=[{"at_en": "A real highlight", "do": "x", "key": "p"}])
     # the buildings back "units"
     units = "s04_l03"
-    assert _act(units, pictures={"p": {"asset": "bld_c_holo"}}, beats=[{"at_en": "1,066", "do": "x", "key": "p"}]) == []
+    assert _act(units, pictures={"p": {"asset": "bld_c_holo"}}, beats=[{"at_en": "over 900", "do": "x", "key": "p"}]) == []
     assert _act(units, pictures={"p": {"asset": "c_bld_b_holo"}}) == []
     assert cs._names_project(cs._toks("Thank you all for being part of Embassy World today."))
     assert cs._names_project(cs._toks("Please take a look at the project details."))

@@ -509,10 +509,11 @@ def test_check_passes_on_the_real_file_and_fails_on_a_broken_one(tmp_path, monke
                            ceremony_mode="tool", cue_answer="say_yourself")
     try:
         assert mod.check_offline(args) == 0
-        assert "84 case(s) in suite ceremony load and validate; profile=ceremony" in capsys.readouterr().out
+        # (87 since 30 Nov evening: + the close line s08_curtain_close, its verbatim case and two paraphrases)
+        assert "87 case(s) in suite ceremony load and validate; profile=ceremony" in capsys.readouterr().out
         args.ceremony_mode = "read"
         assert mod.check_offline(args) == 0
-        assert "77 case(s)" in capsys.readouterr().out                # the 7 off-script lines are no press
+        assert "80 case(s)" in capsys.readouterr().out                # the 7 off-script lines are no press (77 + the close line's 3)
         broken = json.loads(CASES.read_text(encoding="utf-8"))
         broken["cases"][3]["cue"] = "nope"
         path = tmp_path / "broken.json"

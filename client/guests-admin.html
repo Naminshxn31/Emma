@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Emma · รายชื่อแขกจากตู้สแกน</title>
+<!-- The booth guests Emma keeps on the robot, read only (owner, 28 Nov 2026: "ขอลิ้งหลังบ้านดูที่เก็บด้วยนะ เผื่อเวลานาย
+     ถาม"). Served by app/event_control_server.py behind the staff key (open once with /guests?key=..., then the
+     cookie), data from /guests/list = app/guests.py overview(): names and dates, never a face. Nothing here changes
+     anything. "รอจัดการ" = the scans kept but not greeted yet (app/guests.py HELD_FILE). Names go in with textContent. -->
+<style>
+  :root { --bg:#07101f; --plate:#0f1d33; --line:rgba(255,255,255,.14); --text:#f3f6fb; --muted:#9fb0c8;
+          --ok:#7be0a8; --warn:#ffd27a; --bad:#ff8a8a; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:16px 14px 40px; background:var(--bg); color:var(--text);
+         font:17px/1.5 -apple-system, "Segoe UI", "Noto Sans Thai", "Sukhumvit Set", system-ui, sans-serif; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  h1 { font-size:23px; margin:0; }
+  h2 { font-size:19px; margin:26px 0 8px; }
+  button { font:inherit; color:var(--text); background:transparent; border:1px solid var(--line); border-radius:999px;
+           padding:8px 18px; min-height:44px; }
+  .sum { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin-top:14px; }
+  .card { background:var(--plate); border:1px solid var(--line); border-radius:16px; padding:12px 14px; }
+  .card b { display:block; font-size:30px; line-height:1.2; }
+  .card span { color:var(--muted); font-size:15px; }
+  .card.warn b { color:var(--warn); }
+  input { font:inherit; width:100%; margin-top:14px; padding:10px 16px; border-radius:999px; border:1px solid var(--line);
+          background:var(--plate); color:var(--text); }
+  .row { background:var(--plate); border:1px solid var(--line); border-radius:14px; padding:10px 14px; margin:8px 0; }
+  .row .n { font-weight:700; font-size:18px; }
+  .row .m { color:var(--muted); font-size:15px; }
+  .tag { display:inline-block; font-size:13px; border-radius:999px; padding:1px 10px; margin-left:6px;
+         border:1px solid var(--line); color:var(--muted); vertical-align:2px; }
+  .tag.warn { color:var(--warn); border-color:var(--warn); }
+  .tag.bad { color:var(--bad); border-color:var(--bad); }
+  .note { color:var(--muted); font-size:15px; }
+  #err { color:var(--bad); }
+  .empty { color:var(--muted); font-size:15px; padding:6px 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>รายชื่อแขกที่ Emma เก็บไว้</h1>
+  <button id="again" type="button">รีเฟรช</button>
+</header>
+<p class="note" id="when"></p>
+<p id="err"></p>
+<div class="sum">
+  <div class="card"><b id="nLive">–</b><span>Emma จำได้และทักได้</span></div>
+  <div class="card warn"><b id="nHeld">–</b><span>เก็บไว้แล้ว รอทีมงานจัดการ</span></div>
+  <div class="card"><b id="nGone">–</b><span>ถอนความยินยอมแล้ว</span></div>
+</div>
+<input id="find" type="search" placeholder="ค้นหาชื่อ" autocomplete="off">
+
+<h2>รอทีมงานจัดการ</h2>
+<p class="note">สแกนและเก็บข้อมูลไว้แล้ว แต่ Emma ยังไม่ทักจนกว่าทีมงานจะจัดการ — หน้าซ้ำกับคนที่มีชื่ออื่นอยู่แล้ว หรือชื่อซ้ำกับคนที่ Emma
+  รู้จัก (พนักงาน หรือแขกที่หน้าไม่ตรงกัน)</p>
+<div id="held"></div>
+
+<h2>Emma จำได้</h2>
+<div id="live"></div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var data = null;
+  var WHY = { same_face: 'หน้าซ้ำกับคนที่มีอยู่แล้ว (ชื่ออื่น)', name_taken: 'ชื่อซ้ำกับคนที่ Emma รู้จัก' };
+  var STATE = { ok: '', revoked: 'ถอนแล้ว', expired: 'หมดอายุ', missing: 'ไม่มีบันทึกความยินยอม' };
+  function day(iso) {
+    if (!iso) return '–';
+    var d = new Date(iso);
+    if (isNaN(d)) return '–';
+    return d.toLocaleString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', year: 'numeric',
+                                       hour: '2-digit', minute: '2-digit' });
+  }
+  function dateOnly(iso) {
+    if (!iso) return '–';
+    var d = new Date(iso);
+    return isNaN(d) ? '–' : d.toLocaleDateString('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short',
+                                                             year: 'numeric' });
+  }
+  function row(name, tags, meta) {
+    var el = document.createElement('div'), n = document.createElement('div'), m = document.createElement('div');
+    el.className = 'row'; n.className = 'n'; m.className = 'm';
+    n.textContent = name;
+    tags.forEach(function (t) {
+      if (!t[0]) return;
+      var s = document.createElement('span');
+      s.className = 'tag' + (t[1] ? ' ' + t[1] : ''); s.textContent = t[0]; n.appendChild(s);
+    });
+    m.textContent = meta;
+    el.appendChild(n); el.appendChild(m);
+    return el;
+  }
+  function draw() {
+    if (!data) return;
+    var q = $('find').value.trim().toLowerCase();
+    var hit = function (name) { return !q || String(name || '').toLowerCase().indexOf(q) >= 0; };
+    var held = $('held'), live = $('live');
+    held.textContent = ''; live.textContent = '';
+    data.held.filter(function (g) { return hit(g.name); }).forEach(function (g) {
+      held.appendChild(row(g.name, [[WHY[g.why] || g.why, 'warn']],
+        'สแกน ' + day(g.since) + ' · เก็บถึง ' + dateOnly(g.until) + (g.station ? ' · ' + g.station : '')));
+    });
+    data.live.filter(function (g) { return hit(g.name); }).forEach(function (g) {
+      live.appendChild(row(g.name, [[g.said !== g.name ? 'Emma เรียกว่า "' + g.said + '"' : '', ''],
+                                    [STATE[g.state] || '', 'bad']],
+        'สแกน ' + day(g.since) + ' · เก็บถึง ' + dateOnly(g.until) + (g.station ? ' · ' + g.station : '')));
+    });
+    if (!held.children.length) held.innerHTML = '<div class="empty">ไม่มี</div>';
+    if (!live.children.length) live.innerHTML = '<div class="empty">ไม่มี</div>';
+  }
+  async function load() {
+    $('err').textContent = '';
+    try {
+      var r = await fetch('/guests/list', { cache: 'no-store', credentials: 'same-origin' });
+      if (r.status === 403) { $('err').textContent = 'ยังไม่ได้เข้าสู่ระบบ — เปิด /guests?key=… (คีย์เดียวกับหน้าคุมงาน) หนึ่งครั้ง'; return; }
+      var d = await r.json();
+      if (!d.ok) { $('err').textContent = d.error_th || d.error || 'อ่านไม่ได้'; return; }
+      data = d;
+      $('nLive').textContent = d.live.length;
+      $('nHeld').textContent = d.held.length;
+      $('nGone').textContent = d.withdrawn;
+      $('when').textContent = 'ข้อมูลบนหุ่น ณ ' + day(d.now) + (d.enabled ? '' : ' · ระบบรับแขกจากตู้ปิดอยู่บนหุ่น');
+      draw();
+    } catch (e) {
+      $('err').textContent = 'ติดต่อหุ่นไม่ได้ — อยู่ Wi-Fi วงเดียวกับหุ่นไหม';
+    }
+  }
+  $('again').onclick = load;
+  $('find').oninput = draw;
+  load();
+})();
+</script>
+</body>
+</html>

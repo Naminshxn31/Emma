@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from app import ceremony_call as call_, ceremony_extra as extra, ceremony_follow as follow
+from app import ceremony_call as call_, ceremony_extra as extra, ceremony_follow as follow, event_order
 from tests.test_ceremony_extra import HOST, _rules
 from tests.test_ceremony_follow import real_lines                                      # noqa: F401
 from tests.test_ceremony_name_first import named                                       # noqa: F401
@@ -82,7 +82,9 @@ def test_a_mention_of_her_then_a_command_to_somebody_else(hall):
     # (no full stop from the recogniser: a command ending on its verb is still whole -- review 24 Nov night)
     ("Emma, please turn the lobby lights off", "s08_l06"), ("Emma please turn the lobby lights back on", "s08_l10"),
 ])
-def test_what_is_said_to_her_still_reaches_her(hall, said, cue):
+def test_what_is_said_to_her_still_reaches_her(hall, named, said, cue):     # noqa: F811
+    if cue == "s08_l10":                                                   # (lights back on: after they went off, host.json `after`)
+        named.marks[event_order._key(*named.where["s08_l06"])] = {"state": "done", "at": 0}
     assert hall(said) == [cue], (said, follow.STATE.get("last_eval"))
 
 

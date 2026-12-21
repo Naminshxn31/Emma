@@ -111,7 +111,8 @@ async def revoke(request: Request) -> JSONResponse:
     doc = await _body(request)
     if doc is None:
         return _json({"ok": False, "error": "bad_request"}, 400)
-    result = await asyncio.to_thread(guests.revoke, doc.get("name"))
+    # consent_at: which guest under that name (28 Nov: one name can be two people now -- app/guests.py revoke).
+    result = await asyncio.to_thread(guests.revoke, doc.get("name"), doc.get("consent_at"))
     return _json(result, _status_of(result))
 
 
@@ -121,7 +122,9 @@ async def status() -> JSONResponse:
     # max_days: the booth's --check tells a robot still on the old 30-day rule
     # before a guest scans, instead of every record coming back refused.
     return _json({"ok": True, "guests": count, "model_tag": faces.MODEL_TAG,
-                  "max_days": consent.MAX_GUEST_DAYS})
+                  "max_days": consent.MAX_GUEST_DAYS,
+                  # The notices this robot takes guests under: the booth's --check says "old" when its own is not here.
+                  "versions": sorted(consent.GUEST_VERSIONS)})
 
 
 def _refusal() -> str | None:

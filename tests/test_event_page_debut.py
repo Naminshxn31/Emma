@@ -349,9 +349,156 @@ def test_the_scene_now_with_stops_has_its_stops_in_its_box(chromium, served):  #
         assert page.page.locator(".stops").count() == 1                        # only the scene now's
         nxt = page.page.locator("#scene-tables button.primary", has_text="ไปจุดถัดไป")
         assert nxt.count() == 1
-        nxt.click()                                                            # one tap, as it always was
+        # it walks: two taps (review 27 Nov B1 -- it was one), and it carries the stop it showed: a retry, or a second
+        # phone, is refused stale by the server instead of walking one table further
+        nxt.click()
+        page.page.wait_for_timeout(150)
+        assert page.sent == [] and "แตะอีกครั้งเพื่อไปจุดถัดไป" in page.text("#scene-tables")
+        page.page.wait_for_timeout(400)
+        page.page.locator("#scene-tables button.primary", has_text="แตะอีกครั้งเพื่อไปจุดถัดไป").click()
         page.page.wait_for_function("document.getElementById('toast').classList.contains('show')")
-        assert page.sent == [("/event/next", {})]
+        assert page.sent == [("/event/next", {"at": 0, "scene": "tables"})]
+    finally:
+        page.close()
+
+
+def test_next_refuses_the_stop_the_page_no_longer_shows(served, monkeypatch):
+    """Review 27 Nov B1: "ไปจุดถัดไป" walked to STATE["stop"] + 1 whatever the page had shown -- a retry after an answer
+    that never came, or a second phone, walked her one table further each time. The page sends the stop (and scene) it
+    showed; another one now is refused, nothing walked. Without them (an older page), as before."""
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run(coro):
+        # its own thread: the browser tests of this file leave Playwright's loop running in this one
+        with ThreadPoolExecutor(1) as pool:
+            return pool.submit(asyncio.run, coro).result()
+
+    event_host.STATE.update(scene="tables", stop=2)
+    walked = []
+
+    async def go_stop(index, *, stops_seen=None):
+        walked.append(index)
+        return {"ok": True, "stop": index}
+
+    monkeypatch.setattr(event_host, "go_stop", go_stop)
+    for at, scene in ((1, "tables"), (2, "welcome")):
+        out = run(event_host.next_stop(at=at, scene_id=scene))
+        assert out == {"ok": False, "error": "stale", "error_th": event_host.NEXT_STALE_TH}, out
+    assert walked == []
+    assert run(event_host.next_stop(at=2, scene_id="tables"))["stop"] == 3
+    assert run(event_host.next_stop())["stop"] == 3 and walked == [3, 3]
+
+
+def test_the_route_forwards_the_stop_the_page_showed(served, monkeypatch):
+    """/event/next carries the page's {at, scene} through to event_host.next_stop -- without it B1's stale check never
+    ran from the phone (review 27 Nov evening, the walking chat's proposed diff)."""
+    from fastapi.testclient import TestClient
+
+    from app import event_control_server
+
+    event_host.STATE.update(scene="tables", stop=2)
+    asked = []
+
+    async def next_stop(*, stops_seen=None, at=None, scene_id=None):
+        asked.append((at, scene_id))
+        return {"ok": True}
+
+    monkeypatch.setattr(event_host, "next_stop", next_stop)
+    monkeypatch.setattr(event_control_server, "_ceremony_on", lambda: False)
+    monkeypatch.setattr(settings, "event_control_key", "staff-secret")
+    with TestClient(event_control_server.app) as client:
+        client.get("/event-control?key=staff-secret")
+        client.post("/event/next", json={"at": 1, "scene": "tables"})
+        client.post("/event/next", json={})
+        client.post("/event/next", json={"at": True, "scene": 5})       # (not a stop, not a scene: as an older page)
+    assert asked == [(1, "tables"), (None, None), (None, None)]
+
+
+def _two_taps(page, locator, armed_text: str) -> None:
+    """One tap arms (nothing sent), the second (after the page's 400 ms) sends."""
+    n = len(page.sent)
+    locator.click()
+    page.page.wait_for_timeout(150)
+    assert len(page.sent) == n, page.sent
+    assert armed_text in page.page.evaluate("document.body.innerText"), armed_text
+    page.page.wait_for_timeout(400)
+    locator.click()
+    page.page.wait_for_function("document.getElementById('toast').classList.contains('show')")
+    assert len(page.sent) == n + 1, page.sent
+
+
+def test_every_button_that_walks_takes_two_taps(chromium, served):  # noqa: F811
+    """Review 27 Nov B1: a stop's chip, a spot's "ไปที่นี่" in the setup list and "เดินต่อ" were one tap each -- only
+    the "สั่งเอง" card's walk was two."""
+    event_host.STATE["scene"] = "tables"
+    snap = _state()
+    for p in snap["spots"]:
+        if p["id"] == "table_2":
+            p["walkable"] = True
+    snap["walk"]["run"] = {"id": "r1", "spot": "table_1", "name": "โต๊ะ 1", "state": "stopped", "can_resume": True,
+                           "reason_th": "มีคนสั่งหยุด", "next_th": "กด 'เดินต่อ' เมื่อพร้อม", "kind": "person"}
+    page = Page(chromium, snap, html=EVENT_PAGE, path="/event-control")
+    try:
+        chip = page.page.locator("#scene-tables .stops button >> nth=1")
+        _two_taps(page, chip, "แตะอีกครั้งเพื่อไป")
+        assert page.sent[-1] == ("/event/stop-index", {"stop": 1})
+        page.clear_toast()
+        go = page.page.locator("#spots .spot", has_text="โต๊ะ 2").locator("button", has_text="ไปที่นี่")
+        go.dispatch_event("click")                                             # (in the folded setup list)
+        page.page.wait_for_timeout(150)
+        assert page.sent[-1][0] != "/event/go"
+        armed = page.page.locator("#spots .spot", has_text="โต๊ะ 2").locator("button", has_text="แตะอีกครั้งเพื่อเดินไป")
+        page.page.wait_for_timeout(400)
+        armed.dispatch_event("click")
+        page.page.wait_for_function("document.getElementById('toast').classList.contains('show')")
+        assert page.sent[-1] == ("/event/go", {"spot": "table_2"})
+        page.clear_toast()
+        _two_taps(page, page.page.locator("#resumeBtn"), "แตะอีกครั้งเพื่อเดินต่อไป โต๊ะ 1")
+        assert page.sent[-1] == ("/event/resume", {})
+    finally:
+        page.close()
+
+
+def test_turning_walk_ups_on_takes_two_taps_and_off_one(chromium, served):  # noqa: F811
+    """Review 27 Nov (after B1): "เปิดเดินเข้าหาแขก" turns on walks nobody presses -- two taps like every walk button.
+    Turning it OFF is a stop and stays one tap."""
+    snap = _state()
+    snap["approach"] = {"available": True, "on": False, "guests": 3, "corners": 4, "anyone": True, "dry_run": False}
+    page = Page(chromium, snap, html=EVENT_PAGE, path="/event-control")
+    try:
+        page.page.wait_for_function("!document.getElementById('approach').hidden")
+        _two_taps(page, page.page.locator("#approachBtn"), "แตะอีกครั้ง — เปิดเดินเข้าหาแขก")
+        assert page.sent[-1] == ("/event/approach", {"on": True})
+        page.clear_toast()
+        snap["approach"] = dict(snap["approach"], on=True)
+        page.redraw(snap)
+        page.page.wait_for_function("document.getElementById('approachBtn').textContent === 'ปิด'")
+        n = len(page.sent)
+        page.page.locator("#approachBtn").click()
+        page.page.wait_for_timeout(200)
+        assert page.sent[n:] == [("/event/approach", {"on": False})]
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("answer,said", [
+    ({"ok": True, "stopped": False, "tour_stopped": False, "drive_stopped": True}, "หยุดการบังคับเองแล้ว"),
+    ({"ok": True, "stopped": False, "tour_stopped": True}, "หยุดการ์ดที่ทำต่อเนื่องแล้ว"),
+    ({"ok": True, "stopped": True, "tour_stopped": False}, "ส่งคำสั่งหยุดเดินแล้ว"),
+    ({"ok": True, "stopped": False, "tour_stopped": False, "drive_stopped": False}, "ไม่มีการเดินอยู่"),
+])
+def test_the_red_stop_says_the_hand_drive_and_the_card_it_stopped(chromium, served, answer, said):  # noqa: F811
+    """Review 27 Nov B3: only `stopped` was read -- a hand drive or card 1 stopped said "ไม่มีการเดินอยู่"."""
+    page = Page(chromium, _state(), html=EVENT_PAGE, path="/event-control")
+    try:
+        page.posts["/event/stop"] = dict(answer, body={"sent": True, "note_th": "สั่งหยุดแขนแล้ว", "error_th": None},
+                                         line_cut=False, live_closed=False)
+        page.page.click("#stopBtn")
+        text = page.toast()
+        assert said in text, text
+        if said != "ไม่มีการเดินอยู่":
+            assert "ไม่มีการเดินอยู่" not in text
     finally:
         page.close()
 

@@ -68,6 +68,7 @@
     stallS: 3.0,      // her audio played out and nothing new came: the answer is over
     blindS: 2.0,      // the page's audio clock gone (call closed) this long: rest
     endEpsS: 0.12,    // "her audio has played out"
+    shotMs: 2600,     // a frame's next picture (`shots`, Story.shots) never sooner than this after the last
     maxStoryS: 120    // and nothing waits forever
   };
 
@@ -523,7 +524,7 @@
   // and neighborhood (no story uses them) stay portrait: the page shows the
   // robot's own screen for those.
   var LAND = { spotlight: 1, metric: 1, features: 1, stack: 1, drill: 1, map: 1, journey: 1,
-               assembly: 1, details: 1, slabs: 1 };
+               assembly: 1, details: 1, slabs: 1, unit: 1, plan: 1, picture: 1 };
   // The landscape unit: one robot "vw" is 0.9% of the stage's height -- the
   // chips' 3.4vw type is ~3% of the TV's height (~64 px of a 4K TV), about
   // what the portrait story fitted to the TV made it (v2, read from 3-6 m).
@@ -541,7 +542,13 @@
     this.data = data;
     this.opts = opts || {};
     this.n = arr(data.beats).length;
-    this.clock = new BeatClock(arr(data.beats));
+    // `pace_s`: the answer screens' (TEMPLATES.unit / plan / picture, 30 Nov)
+    // beats have few cue words, which she may not say, and a card is read in
+    // seconds -- a beat whose word does not come comes this much of her PLAYED
+    // voice after the one before, not the stories' 4 s. A catalog story never
+    // carries it (app/stories.py page_payload).
+    var pace = num(data.pace_s);
+    this.clock = new BeatClock(arr(data.beats), pace != null && pace >= 0.5 && pace <= 4 ? { fallbackS: pace } : null);
     this.timers = [];
     this.rafs = [];
     this.imgs = [];
@@ -630,7 +637,10 @@
     // screen recordings, nor smoothness with her voice and the 3D Emma
     // running. Frame times are sampled only while a report is wanted.
     if (this.opts.onReport) this.sampleFrames();
-    if (reducedMotion()) { this.toEnd(true); return; }
+    // `brief` (STORIES_BRIEF, owner 7 Dec 2026 "ตอบสั้นก่อน ค่อยเล่าเมื่อขอ"): she answers with one or two of the lines,
+    // so the beats -- timed for the whole story -- would flash past or put up a number she is not saying (review 7 Dec:
+    // 51.5-52.5 on the screen while she said 66). The overview, every picture and tap, at once.
+    if (reducedMotion() || data.brief) { this.toEnd(true); return; }
     // 60 ms, not 90: a due beat waited ~45 ms on average for the next look
     // at the clock, on top of everything else that makes a picture late
     // (owner 21 Oct: "คำพูดไปแล้วแต่ภาพยังไม่มา"); a poll is a few additions
@@ -667,7 +677,8 @@
     for (var j = 0; j < fr.length; j++) sum += fr[j];
     try {
       this.opts.onReport({
-        id: this.data.id, beats: beats, interrupted: !!interrupted,
+        // (a short answer, `brief`, lands on the overview at once: not a story the guest cut -- review 7 Dec)
+        id: this.data.id, beats: beats, interrupted: !!interrupted && !this.data.brief, brief: !!this.data.brief,
         audio_s: Math.round(c.sched * 100) / 100, frames: fr.length,
         fps: sum > 0 ? Math.round(fr.length / (sum / 1000) * 10) / 10 : null,
         p95_ms: fr.length ? Math.round(fr[Math.floor(fr.length * 0.95)] * 10) / 10 : null,
@@ -877,6 +888,56 @@
     if (this.instant) { node.classList.add('on'); if (then) then(); return; }
     this.ready(node).then(function () {
       self.frame(function () { node.classList.add('on'); if (then) then(); });
+    });
+  };
+  // More pictures of one frame -- `shots`, the hall film's cuts of a spotlight's photo or a metric's picture
+  // (24 Nov). The robot and the room TV drew only the first one (owner 25 Nov, of the Emma Event app: "เหมือนจะ
+  // เป็นรูปเก่า"). Spread over her lines from line `from` on, as the hall's place.js spreads them; each one stays
+  // up CLOCK.shotMs at least (a quick line never flashes a picture), and nothing is cut before start() -- the
+  // frame's own reveal -- so its first picture is always seen. Opacity only (the robot's frame budget).
+  Story.prototype.shots = function (box, first, list, cls) {
+    var self = this;
+    if (!box || !first || !first.src) return null;
+    var refs = [first].concat(arr(list).map(function (s) { return s && s.asset; }).filter(function (r) { return r && r.src; }));
+    if (refs.length < 2) return null;
+    var at = 0, want = 0, live = false, next = 0;
+    function cutLater(ref, wait) { self.later(wait, function () { self.cut(box, ref, cls); }); }
+    function pump() {
+      while (live && at < want) {
+        var wait = Math.max(0, next - Date.now());
+        next = Date.now() + wait + CLOCK.shotMs;
+        cutLater(refs[++at], wait);
+      }
+    }
+    return {
+      start: function () { if (live) return; live = true; next = Date.now() + CLOCK.shotMs; pump(); },
+      beat: function (i, from) {
+        var span = Math.max(1, self.n - from);
+        var k = Math.min(refs.length - 1, Math.floor((i - from) * refs.length / span));
+        if (k > want) { want = k; pump(); }
+      }
+    };
+  };
+  // The next picture in a frame: it waits under the one on screen until decoded, fades in over it, and the one
+  // under it goes once covered. One that will not load leaves the frame as it was.
+  Story.prototype.cut = function (box, ref, cls) {
+    if (!box || !ref || this.dead) return;
+    var self = this, under = null, kids = box.children;
+    for (var k = kids.length - 1; k >= 0 && !under; k--) {
+      if (kids[k].tagName === 'IMG' && !kids[k].classList.contains('es-broken')) under = kids[k];
+    }
+    var im = this.img(ref, (cls || 'es-fill es-cover') + ' es-cut');
+    im._onBroken = function () { if (im.parentNode) im.parentNode.removeChild(im); };
+    box.insertBefore(im, under ? under.nextSibling : box.firstChild);
+    if (this.instant) { im.classList.add('on'); return; }
+    this.ready(im).then(function () {
+      if (self.dead || !im.parentNode || im.classList.contains('es-broken')) return;
+      self.frame(function () {
+        im.classList.add('on');
+        self.later(900, function () {
+          if (under && under.parentNode && im.parentNode && !im.classList.contains('es-broken')) under.parentNode.removeChild(under);
+        });
+      });
     });
   };
   // A number that counts up (the one non-transform/opacity motion allowed:
@@ -1326,7 +1387,7 @@
     var rows = items.map(function (it) {
       var tapId = it.tap && S.taps[it.tap] ? it.tap : null;
       var row = el(tapId ? 'button' : 'div', 'es-row');
-      var th = el('div', 'es-th' + planClass(it));
+      var th = el('div', 'es-th' + planClass(it) + (WIDE_FIT[S.data.id] ? ' es-fit' : ''));
       var pic = it.asset ? th.appendChild(S.img(it.asset)) : null;
       // A row with no story of its own is its picture (owner 27 Oct, room
       // types: "1 Bedroom, large", the combined units -- only the small plan
@@ -1410,7 +1471,9 @@
     function present(k) {
       presented = true;
       var it = items[k];
-      var big = el('div', 'es-big' + planClass(it) + (LD && LD.wide && WIDE_FIT[S.data.id] ? ' es-fit' : ''));
+      // a wide picture is shown whole everywhere (25 Nov, the Event app's face: the cover crop cut the
+      // timeline strips' first and last project names, "Park I" / "Th...", on both sides)
+      var big = el('div', 'es-big' + planClass(it) + (WIDE_FIT[S.data.id] ? ' es-fit' : ''));
       var top = S.instant && !(LD && LD.wide) ? LIST_TOP : cardTop();
       big.style.top = Math.round(top) + 'px';
       big.style.height = Math.round(CARD_BOTTOM - top) + 'px';
@@ -1796,7 +1859,7 @@
   // Where is it: the picture, a zoom, a ring on the spot, then the real photo
   // (the zoomed picture shrinks into its corner) and what makes it special.
   TEMPLATES.spotlight = function (S, p) {
-    var ph = p.photo || {}, photo = null, chips = [], rows = null, phImg = null, heard = -1;
+    var ph = p.photo || {}, photo = null, chips = [], rows = null, phImg = null, heard = -1, shots = null;
     // The chips first, measured: the picture takes the rest of the height
     // (it was 42% at most, with a third of the screen empty under the chips)
     if (ph.asset) {
@@ -1896,6 +1959,8 @@
       }
       phImg = photo.appendChild(S.img(ph.asset, 'es-fill es-cover'));
       phImg._onBroken = function () { dropPhoto(); };
+      // ...and the place's other pictures, cut over her lines from the photo's (S.shots)
+      if (!S.wide) shots = S.shots(photo, ph.asset, p.shots, 'es-fill es-cover');
       photo.appendChild(el('i', 'es-shade'));
       S.sheen(photo);
       var title = el('div', 'es-label', ph.title_en || '');
@@ -1966,6 +2031,7 @@
       if (spot) { spot.classList.remove('on'); spot.classList.add('done'); }
       label.classList.remove('on');
       chipsOn();
+      if (shots) shots.start();
     }
     return {
       beat: function (i) {
@@ -1973,6 +2039,7 @@
         if (i === 0) showBase();
         if (i === spotLine) S.later(i === 0 ? 350 : 0, zoomIn);
         if (photoOn) chips.forEach(function (c) { if (c._line === i) S.later(150, function () { c.classList.add('on'); }); });
+        if (shots && photoLine != null && i > photoLine) shots.beat(i, photoLine);
         if (photoLine != null && i === photoLine) {
           if (!zoomed) zoomIn();
           // the ring gets ~1 s on screen before the cut to the photo, even
@@ -2368,6 +2435,8 @@
     var wfull = S.wide && !WIDE_FIT[S.data.id];
     if (S.wide) over = wfull;
     if (p.bg_asset) box.appendChild(S.img(p.bg_asset, 'es-fill ' + (wfull ? 'es-cover' : 'es-contain')));
+    // its other pictures (`shots`: one per pair of buildings), cut over her lines once the picture is up (S.shots)
+    var shots = S.wide ? null : S.shots(box, p.bg_asset, p.shots, 'es-fill es-contain');
     if (over) box.appendChild(el('i', S.wide ? 'es-shade-wide' : 'es-shade-all'));
     S.sheen(box);
     var big = el('div', 'es-big-n es-up' + (over ? '' : ' under'));
@@ -2482,7 +2551,7 @@
     function open(then) {
       if (opened) { if (then) then(); return; }
       opened = true;
-      S.reveal(box, function () { big.classList.add('on'); if (then) then(); });
+      S.reveal(box, function () { big.classList.add('on'); if (shots) shots.start(); if (then) then(); });
     }
     return {
       // six buildings' parts ran past the screen's edge, over the tap chips
@@ -2501,6 +2570,7 @@
       beat: function (i) {
         if (i === 0) open(line === 0 ? countNow : null);
         else if (i === line) open(countNow);
+        if (shots) shots.beat(i, 0);
         var j = 0;
         rows.forEach(function (x) {
           var at = num(x.q.line);
@@ -2577,8 +2647,11 @@
       cards.forEach(function (c) { text = Math.max(text, (c.offsetHeight || 0) - (c._ci.offsetHeight || 0)); });
       var each = (limit - top - gap * (rowsN - 1)) / rowsN - text;
       // a stage so short that two rows of wide cards run past it (the event screen with its subtitle
-      // band, 24 Nov: the second row's names were under the edge, the faces cut): four in one row
-      if (S.land && n === 4 && each < colW / 2.6) {
+      // band, 24 Nov: the second row's names were under the edge, the faces cut): four in one row.
+      // Four pictures taller than a 2-by-2 card can show the same way (25 Nov, the room TV in the
+      // Event app: the four executives' new 1.25:1 portraits came up 2.2:1, every head cut at the hair)
+      var tall = !S.wide && items.every(function (it) { return it.asset && it.asset.w > 0 && it.asset.h > 0 && it.asset.w / it.asset.h <= 1.4; });
+      if (S.land && n === 4 && (each < colW / 2.6 || tall)) {
         cols = 4; rowsN = 1;
         colW = (S.LW - 2 * S.M - gap * (cols - 1)) / cols;
         cards.forEach(function (c) { c.style.width = Math.floor(colW) + 'px'; });
@@ -4059,6 +4132,341 @@
           act(x, false);
         });
       }
+    };
+  };
+
+  // ------------------------------------------------------- the answer screens
+  // Owner 30 Nov 2026: "คำถามพวกผังรูปภาพยังเป็นแบบเก่าไม่มีโมชั่น ... อะไรที่เรา
+  // เคยทำที่ไม่ใช่โมชั่น ที่มีโชว์แค่รูปภาพทำเป็นโมชั่นเลยทั้งหมด". The room card
+  // (show_unit / show_room_type), the floor plan with its live sale status
+  // (show_plan) and an answer picture (ANSWER_IMAGES) were one still card each
+  // while the stories moved. They play here now, on the stories' clock and in
+  // their motion vocabulary. Their payload is the PAGE's, built from the tool
+  // result's own fields (voice-preview.html unitStory / planStory /
+  // pictureStory): no catalog, no number the result did not carry, never a
+  // price. Their cue words are the page's too, a few per beat in every
+  // language she speaks ("ชั้น", "floor", "ราคา" -- never a number, never
+  // "ว่าง" alone: it hides in "ระหว่าง"); a beat whose words she does not say
+  // comes `pace_s` of her PLAYED voice after the one before (the stories wait
+  // 4 s: a card is read in seconds). Nothing before her voice, nothing ahead
+  // of it, the end state at once when the guest cuts in.
+  //
+  // A picture's shape is known once it is decoded (the unit plans and the
+  // floor plans carry no size): every block is laid out from it first and
+  // nothing shows before that (`laidOut`), so nothing moves once it is seen.
+  // The floor plan's status shapes are % of the picture: its frame must be the
+  // picture's own shape exactly, or the colours sit beside their rooms.
+  function laidOut(S, imgs, fallback, layout) {
+    var queue = [], laid = false;
+    function run() {
+      if (laid || S.dead) return;
+      laid = true;
+      var ars = imgs.map(function (im, k) {
+        return im && im.naturalWidth > 0 && im.naturalHeight > 0 ? im.naturalWidth / im.naturalHeight : fallback[k];
+      });
+      try { layout(ars); } catch (e) { if (root.console) console.warn('answer layout', e); }
+      var q = queue;
+      queue = [];
+      q.forEach(function (fn) { fn(); });
+    }
+    Promise.all(imgs.filter(function (im) { return im; }).map(function (im) { return S.ready(im); })).then(run);
+    return function (fn) { if (laid) fn(); else queue.push(fn); };
+  }
+  // One frame of a picture's shape inside `w` x `h` (px); the shapes in a row share one height.
+  function fitRow(ars, w, h, gap) {
+    var sum = 0;
+    ars.forEach(function (a) { sum += a; });
+    var rh = Math.min(h, (w - gap * Math.max(0, ars.length - 1)) / Math.max(0.1, sum));
+    return ars.map(function (a) { return [Math.round(rh * a), Math.round(rh)]; });
+  }
+  function sizeBox(box, wh) {
+    box._w = wh[0]; box._h = wh[1];
+    box.style.width = wh[0] + 'px';
+    box.style.height = wh[1] + 'px';
+  }
+  // The words' column, centred a little above the middle of the room it has
+  // (from under her caption band to `bottom`).
+  function placeColumn(S, col, bottom) {
+    var top = S.H * TOP_VH / 100, room = bottom - top, h = col.offsetHeight || 0;
+    col.style.top = Math.round(top + Math.max(0, (room - h) * 0.35)) + 'px';
+  }
+  // Where the column must end: above Emma's head, and above the small print
+  // the robot's screen puts bottom-left beside her (`bot`, .es-ubot) -- the
+  // lines a still card had under its picture took the picture's room.
+  function columnBottom(S, bot) {
+    var b = S.contentBottom();
+    if (bot && bot.offsetHeight) b = Math.min(b, bot.offsetTop - S.H * 0.02);
+    return b;
+  }
+  var TONES = { available: 1, reserved: 1, sold: 1 };
+
+  // The room card: the room's number, its unit plan drawn onto its paper (a
+  // scan line rides the edge of the drawing as it rises, the frame's edges
+  // trace), then its status (the dot pings twice), its facts one by one, and
+  // "Price -- please ask our sales team". The plan opens large on a tap (in
+  // this screen only: nothing is sent).
+  TEMPLATES.unit = function (S, p) {
+    var col = S.add(el('div', 'es-ucol'));
+    var head = col.appendChild(el('div', 'es-uhead es-up'));
+    if (p.kicker) head.appendChild(el('p', 'es-ukick', tidy(p.kicker)));
+    // the status sits beside the room's number: one row less for the plan to give up
+    var trow = head.appendChild(el('div', 'es-utrow'));
+    trow.appendChild(el('div', 'es-utitle', tidy(p.title)));
+    // in the column from the start (hidden): its pictures decode in place
+    var row = col.appendChild(el('div', 'es-upics')), boxes = [], imgs = [], ars0 = [];
+    [p.plan, p.photo].forEach(function (ref, k) {
+      if (k === 1 && !(ref && ref.src)) return;
+      var paper = k === 0;
+      var box = row.appendChild(el('div', 'es-box es-fade es-ubox' + (paper ? ' es-paper' : '')));
+      ['t', 'r', 'b', 'l'].forEach(function (s) { box.appendChild(el('i', 'es-edge ' + s)); });
+      if (ref && ref.src) {
+        var rise = box.appendChild(el('div', 'es-rise'));
+        var im = rise.appendChild(el('div', 'es-rise-in')).appendChild(S.img(ref, 'es-fill es-contain' + (paper ? ' es-uplan' : '')));
+        rise.appendChild(el('i', 'es-scan'));
+        if (!paper) S.sheen(box);
+        // a plan that will not load says so on its paper; a photo that will not load is not drawn
+        im._onBroken = function () { if (paper) blank(box); else box.style.visibility = 'hidden'; };
+        imgs.push(im);
+      } else {
+        blank(box);
+        imgs.push(null);
+      }
+      // (a frame with only its label in it: a band, not a page of empty paper)
+      ars0.push(!paper ? 4 / 3 : ref && ref.src ? 1 : 2.6);
+      boxes.push(box);
+    });
+    // a picture that is not there says what belongs in it (the still card's rule)
+    function blank(box) {
+      if (box._blank || !p.plan_missing) return;
+      box._blank = box.appendChild(el('div', 'es-ublank', tidy(p.plan_missing)));
+    }
+    var facts = col.appendChild(el('div', 'es-ufacts'));
+    var chips = arr(p.facts).filter(function (f) { return f && f.text; }).map(function (f) {
+      return facts.appendChild(el('span', 'es-uf es-pop' + (f.em ? ' es-em' : ''), tidy(f.text)));
+    });
+    var stat = null;
+    if (p.badge && p.badge.text) {
+      stat = trow.appendChild(el('div', 'es-ustat es-pop' + (TONES[p.badge.tone] ? ' es-tone-' + p.badge.tone : '')));
+      stat.appendChild(el('i'));
+      stat.appendChild(el('span', null, tidy(p.badge.text)));
+    }
+    // the price line and the small print: bottom-left beside Emma on the robot
+    var bot = S.add(el('div', 'es-ubot'));
+    var note = p.note ? bot.appendChild(el('div', 'es-unote es-up', tidy(p.note))) : null;
+    var foot = arr(p.foot).filter(function (t) { return t; }).map(function (t) {
+      return bot.appendChild(el('div', 'es-ufoot es-fade', tidy(t)));
+    });
+    var whenLaid = laidOut(S, imgs, ars0, function (ars) {
+      if (S.land) {
+        // the TV: the pictures as tall as the stage on the left, the words beside them
+        boxes.forEach(function (b) { S.add(b); });
+        col.removeChild(row);
+        col.appendChild(bot);
+        var row1 = 0;
+        ars.forEach(function (a) { row1 += a; });
+        var L = S.lpics([{ w: row1 * 100, h: 100 }], 0.4);
+        var wh = fitRow(ars, L.w, L.maxH, S.G * 0.6), x = L.left;
+        boxes.forEach(function (b, k) {
+          sizeBox(b, wh[k]);
+          S.place(b, x, Math.round((S.LH - wh[k][1]) / 2));
+          x += wh[k][0] + S.G * 0.6;
+        });
+        S.place(col, L.infoLeft, null, L.infoW);
+        S.lmid(col, S.LH / 2);
+        return;
+      }
+      // what the words take first (the pictures' row is still empty); the
+      // pictures get the rest of the room, at most ~55% of the screen
+      var others = col.offsetHeight || 0, bottom = columnBottom(S, bot);
+      var room = bottom - S.H * TOP_VH / 100 - others;
+      fitRow(ars, col.clientWidth || S.W * 0.88, Math.max(S.H * 0.22, Math.min(S.H * 0.55, room)), S.W * 0.03)
+        .forEach(function (wh, k) { sizeBox(boxes[k], wh); });
+      placeColumn(S, col, bottom);
+    });
+    var steps = [
+      function () {
+        S.reveal(head);
+        boxes.forEach(function (box, k) {
+          S.later(120 + k * 180, function () {
+            S.reveal(box, function () {
+              S.later(60, function () { box.classList.add('drawn'); });
+              var rise = box.querySelector('.es-rise');
+              if (rise) S.later(240, function () { rise.classList.add('on'); });
+            });
+          });
+        });
+      },
+      // its status ("a real room, still available" -- what both tools tell her
+      // to say first), then its floor/type/size, then the price line
+      function () { if (stat) stat.classList.add('on'); },
+      function () { chips.forEach(function (c, k) { S.later(k * 140, function () { c.classList.add('on'); }); }); },
+      function () {
+        if (note) note.classList.add('on');
+        foot.forEach(function (f, k) { S.later(220 + k * 140, function () { f.classList.add('on'); }); });
+      }
+    ];
+    var done = [];
+    function stage(k) {
+      for (var j = 0; j <= k && j < steps.length; j++) {
+        if (done[j]) continue;
+        done[j] = true;
+        steps[j]();
+      }
+    }
+    return {
+      beat: function (i) { whenLaid(function () { stage(i); }); },
+      rest: function () {
+        whenLaid(function () {
+          stage(steps.length - 1);
+          [head].concat(boxes, chips, foot, [stat, note]).forEach(function (n) { if (n) n.classList.add('on'); });
+          boxes.forEach(function (b) {
+            b.classList.add('drawn');
+            var rise = b.querySelector('.es-rise');
+            if (rise) rise.classList.add('on');
+          });
+        });
+      }
+    };
+  };
+
+  // The floor plan with the sales system's live status (show_plan): the plan
+  // itself is WHOLE on screen from the start -- no fade, no wipe. The page
+  // acknowledges the render (plan-display-protocol.js: decode + two frames)
+  // and app/plan_display.py turns that into "the screen confirms the plan is
+  // shown"; the first version faded it in and drew it across after the ACK
+  // (opacity 0 and the plan off its paper at the ACK, review 30 Nov), so she
+  // was told it was up ~1.5 s before it was. What moves: the title, the
+  // frame's edges tracing, then with her voice each status's rooms sweeping
+  // across as one layer (sold, reserved, available: three layers, never a
+  // hundred moving shapes) and its key popping in the legend.
+  TEMPLATES.plan = function (S, p) {
+    var col = S.add(el('div', 'es-ucol es-pcol'));
+    var head = col.appendChild(el('div', 'es-uhead es-up'));
+    if (p.kicker) head.appendChild(el('p', 'es-ukick', tidy(p.kicker)));
+    head.appendChild(el('div', 'es-utitle', tidy(p.title)));
+    // in the column from the start: the page hands this <img> to the render
+    // acknowledgement, which needs it in the document (isConnected) -- and
+    // on screen, opaque, where it is (no es-fade, no es-wipe on the plan)
+    var box = col.appendChild(el('div', 'es-box es-ubox es-paper es-pbox'));
+    ['t', 'r', 'b', 'l'].forEach(function (s) { box.appendChild(el('i', 'es-edge ' + s)); });
+    var base = box.appendChild(S.img(p.base, 'es-fill es-contain es-pbase'));
+    var layers = {};
+    ['sold', 'reserved', 'available'].forEach(function (tone) {
+      var svg = document.createElementNS(SVGNS, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('class', 'es-pshapes es-tone-' + tone);
+      var n = 0;
+      arr(p.units).forEach(function (u) {
+        if (!u || u.status !== tone) return;
+        var shape;
+        var poly = arr(u.poly).filter(function (pt) { return Array.isArray(pt) && num(pt[0]) != null && num(pt[1]) != null; });
+        if (poly.length >= 3) {
+          shape = document.createElementNS(SVGNS, 'polygon');
+          shape.setAttribute('points', poly.map(function (pt) { return pt[0] + ',' + pt[1]; }).join(' '));
+        } else if (num(u.x) != null && num(u.y) != null && num(u.w) != null && num(u.h) != null) {
+          shape = document.createElementNS(SVGNS, 'rect');
+          shape.setAttribute('x', u.x); shape.setAttribute('y', u.y);
+          shape.setAttribute('width', u.w); shape.setAttribute('height', u.h);
+        } else {
+          return;
+        }
+        // es- prefixed: a bare `.dim` here styled the ceremony acts' own `.dim` parts on the room screen (test_ceremony_brand)
+        if (u.dim) shape.setAttribute('class', 'es-dim');
+        svg.appendChild(shape);
+        n++;
+      });
+      if (!n) return;
+      var layer = box.appendChild(el('div', 'es-wipe es-player'));
+      layer.appendChild(el('div', 'es-wipe-in')).appendChild(svg);
+      layers[tone] = layer;
+    });
+    var legend = col.appendChild(el('div', 'es-plegend'));
+    var keys = {};
+    arr(p.legend).forEach(function (k) {
+      if (!k || !TONES[k.tone]) return;
+      var d = legend.appendChild(el('div', 'es-pkey es-pop es-tone-' + k.tone));
+      d.appendChild(el('i'));
+      d.appendChild(el('span', null, tidy(k.label)));
+      if (k.value != null) d.appendChild(el('b', null, String(k.value)));
+      keys[k.tone] = d;
+    });
+    var bot = S.add(el('div', 'es-ubot'));
+    var note = p.note ? bot.appendChild(el('div', 'es-ufoot es-fade', tidy(p.note))) : null;
+    var whenLaid = laidOut(S, [base], [1.8], function (ars) {
+      if (S.land) {
+        S.add(box);
+        col.appendChild(bot);
+        var L = S.lpics([{ w: ars[0] * 100, h: 100 }], 0.3);
+        var wh = fitRow(ars, L.w, L.maxH, 0)[0];
+        sizeBox(box, wh);
+        S.place(box, L.left, Math.round((S.LH - wh[1]) / 2));
+        S.place(col, L.infoLeft, null, L.infoW);
+        legend.classList.add('es-pcolumn');
+        S.lmid(col, S.LH / 2);
+        return;
+      }
+      var others = col.offsetHeight || 0, bottom = columnBottom(S, bot);
+      var room = bottom - S.H * TOP_VH / 100 - others;
+      sizeBox(box, fitRow(ars, col.clientWidth || S.W * 0.88, Math.max(S.H * 0.2, Math.min(S.H * 0.55, room)), 0)[0]);
+      placeColumn(S, col, bottom);
+    });
+    // the title and the frame's edges once laid out (not on her first word: the plan is up)
+    whenLaid(function () {
+      S.reveal(head);
+      S.later(60, function () { box.classList.add('drawn'); });
+    });
+    var order = ['sold', 'reserved', 'available'], shown = {};
+    function tone(t) {
+      if (shown[t]) return;
+      shown[t] = true;
+      if (layers[t]) layers[t].classList.add('on');
+      if (keys[t]) S.later(250, function () { keys[t].classList.add('on'); });
+    }
+    return {
+      // beat 0 is her first word (the plan is up already); 1-3 the colours as
+      // she names them (the page's cue words), 4 the small print
+      beat: function (i) {
+        whenLaid(function () {
+          if (i >= 1 && i <= order.length) tone(order[i - 1]);
+          else if (i > order.length && note) note.classList.add('on');
+        });
+      },
+      rest: function () {
+        whenLaid(function () {
+          order.forEach(function (t) { shown[t] = true; });
+          [head, note].concat(order.map(function (t) { return layers[t]; }), order.map(function (t) { return keys[t]; }))
+            .forEach(function (n) { if (n) n.classList.add('on'); });
+          box.classList.add('drawn');
+        });
+      }
+    };
+  };
+
+  // An answer picture (search_condo_info's slide, ANSWER_IMAGES): its frame
+  // rises as it fades in and one light crosses it -- the stories' landing --
+  // with her first word. It is not zoomed inside its frame (measured jank).
+  TEMPLATES.picture = function (S, p) {
+    var box = S.add(el('div', 'es-box es-fade es-upic'));
+    var im = box.appendChild(S.img(p.base, 'es-fill es-contain'));
+    S.sheen(box);
+    var whenLaid = laidOut(S, [im], [16 / 9], function (ars) {
+      if (S.land) {
+        var L = S.lpics([{ w: ars[0] * 100, h: 100 }], false);
+        var wh = fitRow(ars, L.w, L.maxH, 0)[0];
+        sizeBox(box, wh);
+        S.place(box, Math.round((S.LW - wh[0]) / 2), Math.round((S.LH - wh[1]) / 2));
+        return;
+      }
+      var top = S.H * TOP_VH / 100, room = S.contentBottom() - top;
+      var wh2 = fitRow(ars, S.W * 0.94, room, 0)[0];
+      sizeBox(box, wh2);
+      box.style.left = Math.round((S.W - wh2[0]) / 2) + 'px';
+      box.style.top = Math.round(top + Math.max(0, (room - wh2[1]) * 0.35)) + 'px';
+    });
+    return {
+      beat: function () { whenLaid(function () { S.reveal(box); }); },
+      rest: function () { whenLaid(function () { box.classList.add('on'); }); }
     };
   };
 

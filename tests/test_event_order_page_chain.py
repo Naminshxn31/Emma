@@ -151,4 +151,7 @@ def test_the_chain_the_page_is_driven_with_is_the_servers_own(real):
         for st in sc["steps"]:
             extra = {"screen"} if st["do"] == "screen" else set()
             extra |= {"chain"} if "chain" in st else set()
+            # (26 Nov review) a line names its cue; the order's last line, one staff press, is the closing
+            extra |= {"cue"} if st["do"] == "cue" else set()
+            extra |= {"closes"} if st.get("closes") else set()
             assert set(st) == set(tep._step(0, "manual", "x")) | extra, (sc["n"], st)

@@ -49,6 +49,7 @@ stop it the Ctrl-C way (`stop_on_signals`).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import re
@@ -102,6 +103,21 @@ HELD_NOTE_S = 3.0
 #: other way round). Standing at a right pose on floor 1, Q down to 42: 0.23 at the
 #: lowest of 49 frames, 0.26 for a median of three. event_walk writes it.
 START_FIT_FRAMES = 3
+#: `turn_first` on a step (walking audit 29 Nov; app/event_tour.py `turn_first` marks card 1's legs, card 3's meet, the
+#: staff's walk to a spot, the ceremony order's walks and the map's way home): the walk's first turn on the spot is made
+#: BEFORE the start gates above (Q, the lidar's fit) -- they are asked facing the way she will go, as the walk out of the
+#: box's `after_box` gate is asked at its own step. Why: the board's map of 27 Nov has nothing in the north of the lobby;
+#: at the guests' spot facing them (100 deg) the lidar lay on it 0.11 (the robot, 29 Nov 01:42, look 014232) and every
+#: walk from there -- card 1's way to its end spot, card 3, "กลับแท่น" -- was refused; turned to the way out (~249 deg)
+#: the simulator reads 0.45 there (its 0.15 against the real 0.11 facing the guests). The turn: a leading `turn` step
+#: marked so, or the turn a leading glide marked so would make to its first point anyway (past GLIDE_ALIGN_DEG --
+#: GLIDE_STEER_IN_DEG for a `steer_in` one -- and that point TURN_FIRST_MIN_M away or more) -- the look turn every glide
+#: turns with: the arms' room ahead of every tick, the patience, B / the robot's screen (`_taken`), the bumper; SIGTERM
+#: and stop_with_parent stop it as any drive. Not on the dock (its undock first), not with the board busy (the gate's own
+#: Stop), not while mapping, not with --wait-go (its `ready` says the gates passed): the gates first, as ever. A
+#: refusal after the turn is the same refusal as before: no `started` line, nothing driven along the way. `@@
+#: {"turn_first": i}` comes before it (app/event_walk.py waits for the gates past its GATE_WAIT_S then).
+TURN_FIRST_MIN_M = 0.30
 #: A dock pose is only written when the lidar agrees (`--set-dock-pose`): the dock
 #: pose fits 0.68-0.76, the stale one 0.14 (4 Nov) -- MapFit.score.
 DOCK_FIT_MIN = 0.45
@@ -238,6 +254,49 @@ BACK_HOME_OUT_BAND_M = 0.35
 #: (a line turned the wrong way, a pose that walked) -- stopped, not tried again. Under the
 #: contacts' own reach (she charged 9.5 cm aside), so what gets to the dock is on it.
 BACK_HOME_ASIDE_STOP_M = 0.10
+#: The long reverse goes by the WHEELS from where the start gate passed her (owner 26 Nov ~01:00: "มันยังถอยไม่สุดเลยทำไม").
+#: 26 Nov 00:46-00:55, floor 1, the dock and its prop box turned to face ~181 deg: lined up 1.9 m out on the dock's line
+#: (0.00-0.04 m off the point, Q74-78), four of the eight ways home since it was turned (00:18-00:55) stopped on "the
+#: board's pose jumped 0.17-0.19 m / 0-1° while backing" (`_JumpGuard`) 0.5-1.1 m out -- in the box, whose walls are on no map, the board relocalizes (23 Nov: it
+#: flipped between two fits 16-24 cm apart along the dock's line); the wheels did not jump. Facing out on the line the
+#: board's pose is right (16 Nov: 176 frames 0.25-3 m, no slip), so the gate's pose is the ANCHOR and from it the
+#: wheels' odometry (`getodopose`: answering on this board since 24 Nov, radians, the glides go by it) says where she
+#: is -- along the line, aside of it, her heading. The board's jumps in the box are counted and said after, never
+#: steered on and never a stop: that is the one relaxation, and only for this reverse, because the board's pose in
+#: there is the thing that is wrong and the wheels are what moved. The base rolls `axis_offset_deg` off the heading the
+#: board reads, so the wheels' travel is laid along the anchor's heading TURNED by it (the dock's line) -- laid along
+#: the heading alone she would hold a line 2.3° off for 1.9 m (7.6 cm at the contacts). Scaled as the glides scale the
+#: wheels (GLIDE_ODO_SCALE / GLIDE_ODO_TURN, 24 Nov against the lidar). What still stops it, by the wheels: the contacts
+#: (on_dock), a stall, past the dock pose with no contact (the overshoot, the seek's own bounds), off its line /
+#: heading; and the bumper / a board event, a person's B, the red stop (SIGTERM), the time -- as ever; the wheels'
+#: odometry not answering (ONE missing read stops her where she is: a tick on a pose nobody gave is a step blind); and
+#: the board's pose jumping between the gate and the first tick (before she moves the frame must not have moved). No
+#: odometry at the gate = the board's pose under `_JumpGuard`, said, as before 26 Nov. False = as before 26 Nov.
+DOCK_BY_WHEELS = True
+#: ... the anchor: the median of this many reads of the board's pose, standing, 0.1 s apart (`_ready_to_reverse`).
+DOCK_ANCHOR_READS = 5
+#: ... and those reads must agree (review 26 Nov: the median was never gated): one further than this from their median
+#: = all of them read again, once; still that far = no reverse (a Stop, said). The whole 1.9 m is laid from the anchor --
+#: 3 cm is what one read 1 deg off puts aside at the contacts. The median itself then goes through the start gate's own
+#: bars (BACK_HOME_START_*), as the read it was taken beside did.
+DOCK_ANCHOR_SPREAD_M = 0.03
+#: The wheels' odometry not answering while backing (one read slower than ODO_TIMEOUT_S 0.5 s used to stop the reverse
+#: where she was, review 26 Nov): the zero first -- she stands -- and the wheels asked again this many times, then the
+#: stop where she is, as before. Each try is at most ODO_TIMEOUT_S + 0.1 s standing.
+DOCK_ODO_RETRIES = 2
+#: Each read of the wheels may move her no further from the last than BACK_FAST_SPEED x the time since + this: more is
+#: not this base rolling backwards (a counter reset, a reply that is not the wheels) -- stopped where she is.
+DOCK_ODO_STEP_SLACK_M = 0.03
+#: Wheels that turn while she does not -- slipping on the dock's plate, or pushing something behind her that gives way:
+#: the encoders keep counting, so the stall BY THE WHEELS (`wheels_stopped`) never comes and she reverses on until the
+#: wheels say dock pose + overshoot + the seek (review 26 Nov). A coarse check by the board's pose beside it
+#: (`_DockWheels.slipping`): over STALL_NET_S the wheels say she backed >= DOCK_SLIP_WHEELS_M while the board's pose
+#: moved under STALL_NET_M = a stall. Each read's step of the board past BACK_FAST_SPEED x dt + STALL_JUMP_M is left out
+#: (the box's 17-19 cm relocalizations, 24 Nov's 4.5 cm one: not motion either way). STALL_NET_M is the very bar this
+#: reverse's stall was judged by on the board's pose until 26 Nov, so nothing that went on then reads as a slip now;
+#: 2.5 x that from the wheels (a board that tracks even half of what the wheels say is no slip), under the 9 cm the
+#: slowest reverse (the seek, 0.036 m/s) makes in the window, so a slip at any of its speeds is caught.
+DOCK_SLIP_WHEELS_M = 0.05
 #: SQUARE_TOL_M's bar before the long reverse (see there). 1 cm under BACK_HOME_START_ASIDE_M: the
 #: settled pose the reverse is judged on reads a few mm off the one this is judged on, and at the bar
 #: itself 3 of 80 simulated ways home stopped there (walk_sim dock_trials, 80 each: floor1.json 80/80
@@ -298,8 +357,34 @@ OUT_FRONT_STOP_M = 0.20
 #: never against the map: a route of these alone passes no map gate (Q, the lidar's fit; `run`).
 #: What it asks of the board is a pose that does not jump under it, and a jump stops it.
 FORWARD_MAX_M = 3.0
+#: A lidar read with no answer in the SDK's 3 s is read again with this much time, twice at most (Walker._laser)
+LASER_RETRY_S = 5.0
 FORWARD_SPEED = 0.15
 FORWARD_SPEED_MAX = 0.25
+#: `{"forward": M, "hold_line": true}` (owner 29 Nov ~23:30, the new card-1 straight to the globe: "เดินตรงก็ได้แล้ว
+#: ทำไมชอบหมุน"): steer back onto the line it set out on by LineMeter's turned + aside -- with USE_ODOMETRY off (as on
+#: the robot) that is the BOARD'S POSE with its relocalizations taken out (FORWARD_JUMP_M / FORWARD_JUMP_DEG per tick), so
+#: a smaller drift of the board's pose is steered too (review 30 Nov); the wheels' only when USE_ODOMETRY is on -- and
+#: then a veer the wheels do not see goes unseen. Walked on the robot as it is (pose) 6+ rounds, 29-30 Nov. Driven with
+#: omega 0 the base veered ~4.5 deg left (0.18 m in 2.45 m and 0.24 m in 3.0 m, the barrier
+#: poles measuring, the board's pose right), and a map glide followed a 0.4 m relocalization by the globe twice.
+#: omega = -(K_TURN x turned + K_ASIDE x aside), capped. Without the flag: omega 0, as ever.
+HOLD_K_TURN = 1.2
+#: ...and such a line may be this long (one line from where it sets out, its own heading held all the way -- not 3 m
+#: pieces that each start on the heading the last one ended on) and this quick (the open lobby, staff clearing it: owner
+#: 30 Nov "วันจริงเดียวมีคนคอยเคลียทางให้"). The lidar strip ahead holds it as any forward (FORWARD_HOLD_M).
+FORWARD_HOLD_LINE_MAX_M = 10.0
+FORWARD_HOLD_LINE_SPEED_MAX = 0.40
+HOLD_K_ASIDE = 0.8
+HOLD_W_MAX = 0.25
+#: ...and `{"line_deg": D}` on such a forward (30 Nov evening, the second show: she drove onto the floor bump): the line
+#: held is the one from where it sets out at the board's heading D -- the line the plan aimed (event_tour.straight_steps:
+#: the bearing to the gate's middle) -- not the heading the turn before it happened to leave her at. That turn stops
+#: within 2 deg (`step` turn's tol), and a line of its own heading 1-2 deg off the plan's is 0.15-0.30 m aside at the
+#: bump 8 m on (show 2: 1.0 deg; scripts/floor_sim.py from the box's out point turned 2.1 deg off: the centre 0.26-0.32 m
+#: from the bump's, the contacts of 29 Nov at 0.35-0.40; on the plan's heading 0.59-0.63). Further than
+#: FORWARD_LINE_DEG_MAX from her heading at the start = not that line (she holds her own, as before, said).
+FORWARD_LINE_DEG_MAX = 5.0
 #: Stand still for anything this close ahead of the base's front face in its strip -- a guest is
 #: not walked into -- and set off again once it is this far. Closer than FORWARD_SHORT_OK_M to the
 #: end, that is the end.
@@ -319,6 +404,13 @@ FORWARD_END_TOL_M = 0.01
 #: = the board relocalized under the line (the wrong map, a stale pose): stop where it is.
 FORWARD_JUMP_M = 0.15
 FORWARD_JUMP_DEG = 10.0
+#: ... with no more than this much of the time between two reads counted for that allowance: past the velocity session's
+#: watchdog (VelocitySession.RENEW_AFTER_S, ~1 s, then the brakes) the base stands, however long the read took. Since 25 Nov
+#: a gap past the watchdog is driven on from standstill (review: it was "taken away (B / the robot's screen)", a person's
+#: stop on the phone, after a lidar read that `_laser` now waits up to ~13 s for) -- uncapped, that one read's allowance
+#: was metres, and a relocalization in it would have counted as walked (the box's latch reads that distance).
+# 1.0 since the second review (25 Nov ~23:45): 0.15 + 0.25 x 1.2 = 0.45 m was past POSE_LOST_M (0.40)
+FORWARD_COAST_S = 1.0
 #: ... and since 24 Nov such a jump no longer stops a straight line (`forward`, `back_to`): it is
 #: measured by the WHEELS (`LineMeter`, `_OdoGuard`; app.slamware_sdk.odo_pose). 23 Nov, floor 1:
 #: the walk out of the box stopped at 0.24 of 1.0 m on "jumped 0.19 m / 1° in 0.1 s" (22:26, walk
@@ -330,6 +422,14 @@ FORWARD_JUMP_DEG = 10.0
 #: Odometry that does not move with the base (a reply that is not the wheels) is dropped for the
 #: pose once the pose has gone ODO_CHECK_M: ratio outside ODO_RATIO.
 FORWARD_ASIDE_STOP_M = 0.15
+#: `{"forward": m, "aside_stop_m": a}`: a line in the OPEN lobby stops past `a` aside instead (owner 30 Nov ~08:04, after
+#: card 1's way back to guest 1 stopped at 1.04 of 1.53 m "off its own line by the pose: 0.17 m aside, -3° turned":
+#: "หุ่นหยุดเดินเองรีบแก้เลย"). There the board's pose slides, not the base: that walk's frames read ~0.10 m aside after 0.9 m
+#: on a heading 1-2° off the line (that explains ~3 cm), then -6° in ONE second while driving straight -- the north lobby by
+#: the gate, where the map fits 0.15-0.30. Clamped to [FORWARD_ASIDE_STOP_M, this] -- under POSE_LOST_M, so the wrong map
+#: still stops -- and given only by event_tour's straight lines (out through the gate, to the guests, up to Khun Miki):
+#: never the walk out of the box, whose mouth leaves her arms 8-9 cm a side.
+FORWARD_ASIDE_STOP_MAX_M = 0.35
 ODO_TIMEOUT_S = 0.5
 ODO_CHECK_M = 0.15
 ODO_RATIO = (0.4, 2.5)
@@ -379,7 +479,9 @@ FORWARD_ASKED_OVER_M = 0.25
 #: ...or this share of the distance, if more: card 1's walk out of the box (1.30 m) keeps only ~82-85% of what is asked on
 #: the board's pose on every rehearsal (25 Nov: 1.28 for 1.56 asked; the runs that passed were >= 0.84) -- a flat 0.25
 #: put the trigger on that very ratio. A real slide (the review's pose keeping 60%) is still caught well short.
-FORWARD_ASKED_OVER_FRAC = 0.30
+#: 0.45 since 25 Nov 23:52 (the box walk out at 0.25 m/s, BOX_FORWARD_SPEED: "asked for 1.69 m and the pose says 1.20" = 71%
+#: kept -- the faster walk leaves the board's pose further behind what is asked; the review's 60% slide still stops)
+FORWARD_ASKED_OVER_FRAC = 0.45
 #: ...but the pose this near the end when it does: the step ends as done, where it stands (25 Nov 02:18 on the robot:
 #: card 1's walk out of the box, "asked for 1.56 m and the pose says 1.28 (1.28 of 1.30 m)" -- 2 cm short in the
 #: last creep at 0.06 m/s, after leaving the dock's contacts -- ended the whole opening). It stops all the same:
@@ -475,7 +577,11 @@ TURN_SWEEP_MIN_M = 0.03            # room left round the arms' rectangle while t
 #: the counter where people stand BEHIND her -- the lidar does not see behind and the sweep check passes there
 #: (second review: a guest 5-13 cm behind her back was touched in the simulator): slower, the arm's corner moves
 #: at ~0.15 m/s instead of ~0.26.
-TURN_W_SPIN_MIN, TURN_W_SPIN_MAX = 0.2, 0.5
+#: 0.5 -> 0.6 at the top on 26 Nov (owner: "เพิ่มความไวด้วยมันช้าไปหน่อย"): asked ONLY by the guests' turns on the spot
+#: (app/event_tour.TURN_ONLY_W_SPIN, a `look` turn: the arms' room ahead looked at every tick) -- 0.6 is NEW and has never
+#: turned this robot; every other turn asks what it did (GLIDE_W_SPIN 0.5, card 3's turn out at the globe 0.3: Khun
+#: Miki follows her there, behind her).
+TURN_W_SPIN_MIN, TURN_W_SPIN_MAX = 0.2, 0.6
 #: A turn on the spot larger than this (degrees) is two of half, the same way round, from the pose at the time
 #: (`_spot_turn`; app/event_tour.TURN_SPLIT_DEG splits the planned ones the same way).
 TURN_SPLIT_DEG = 150.0
@@ -487,10 +593,39 @@ CREEP_MAX_S = 120.0
 #: 7 s, beside the guest. A glide asks the board for nothing but its pose: turn to face the point, one straight line
 #: (robot_lanes.lane_command: ramps up, brakes into the point, no second look), turn to the heading. Pose jumps are
 #: eased in (`PoseFilter`), not chased. OPEN floor only -- no planner: what is ahead is stopped for, not gone round.
-GLIDE_SPEED, GLIDE_SPEED_MAX = 0.35, 0.50
+GLIDE_SPEED, GLIDE_SPEED_MAX = 0.35, 0.60
+#: 0.50 -> 0.60 on 26 Nov (owner: "เพิ่มความไวด้วยมันช้าไปหน่อย"; the event file's tour and card 3 ask it, nothing else). The
+#: stop it must make, from 0.6, in front of something that stands in her strip: the slow zone is GLIDE_SLOW_M - GLIDE_HOLD_M
+#: = 0.70 m, and at the base's worst braking seen (0.4 m/s^2, median 0.56: robot_lanes.DriveLimits' note) after the
+#: command's lag (0.25 s) it takes 0.6^2/0.8 + 0.6*0.25 = 0.60 m (0.47 at the median) -- inside it. Someone who steps in
+#: closer than that is met at 0.6 where 0.5 stopped 0.13 m sooner: the bumper, and the simulator's step-in check
+#: (tests/test_board_walk_speed.py). The board holds velocity control to its own top (BOARD_TOP_SPEED): a glide over it
+#: raises it for that glide (`_speed_cap_up`).
+#: The board's runtime top speed, base.max_moving_speed, as it is on the robot (25-26 Nov): what velocity control is held
+#: to. A glide that asks more raises it for itself and puts it back (Walker._speed_cap_up / _speed_cap_back); a run that
+#: finds it ABOVE this -- only a run killed inside such a glide leaves it there -- puts back this (`speed_to_restore`).
+BOARD_TOP_SPEED = 0.50
 #: Owner 24 Nov night ("เพิ่มความเร็วหุ่น"): the board's own top speed is 0.5. The ramps of a glide (m/s²) -- most of the
-#: round's lines are 0.7-1.4 m and never reach the top speed: the ramps are the time. The base brakes ~0.56 (logs).
-GLIDE_ACCEL, GLIDE_DECEL = 0.45, 0.45
+#: round's lines are 0.7-1.4 m: the ramps are much of their time.
+#: Braking 0.45 -> 0.50 on 28 Nov (owner chose "เร่ง/เบรกไวขึ้น (แนะนำ)"; the top speed as it was) -- speeding up NOT raised,
+#: see below. Measured first, on the 10 Hz velocity lanes drive_route logged on floor 2 (data/robot/runs, 6-20 Oct: 272
+#: lanes, ~18,500 ticks; pose = the board's with its localization off): commands land ~0.3 s late (best fit), lanes the
+#: board did not cap give 0.93-0.97 of a steady command, and the base kept up with every ramp it was asked -- no ceiling
+#: was ever reached, so the figures below are what it HAS done, floors of what it can:
+#: * braking: the least rate that reproduces each measured stop at that lag, median 0.60 (p90 0.85, 55 stops) -- a fit
+#:   that leans on the lag (at 0.25 s it gives 0.35); the steadier figure is 7-9 Oct's count where 0.5-0.6 was asked:
+#:   median 0.56, 0.4-0.8 (robot_lanes.DriveLimits' note; drive_route's STOP_DECEL 0.5). GLIDE_DECEL 0.50 = ~10% under
+#:   that median, and what the simulator's base brakes at (walk_sim.ACCEL). Not 0.55: 2% from it. On the simulator's
+#:   base a line ends <= 0.6 cm past its point (0.4 at 0.45); on a base braking only at the worst seen (0.4) <= 1.8 cm
+#:   (0.5 at 0.45; braking planned at 0.55 there: 4.2) -- tests/test_board_walk_speed.py. In the pre-flight's late base
+#:   (commands landing 0.8 s late) on card 3's glide to the globe, 20 seeds: the same gaps as at 0.45, to the millimetre;
+#: * speeding up stays 0.45: those lanes never asked more than 0.35 and it gave 0.30-0.41 held, over 0.3 s of its own
+#:   starts 0.50 (p90) / 0.53 (p95) / 0.67 -- the base could. But on that same late-base glide to the globe (past the
+#:   corner west of the cabinet, already touching at 0.45: base 5 of 20 seeds, least -0.7 cm; arms 10 of 20, -3.1 cm)
+#:   0.55 deepened it -- arms 14 of 20, least -5.1 cm; base -2.6 cm -- and the pre-flight (4 of those seeds) turned it
+#:   NEW. Not again before that corner has more room or the late base is measured.
+#: The simulator: braking alone gives 0-0.1 s a line (1.4 m at 0.6: 3.95 -> 3.85 s). Not yet walked on the robot at 0.50.
+GLIDE_ACCEL, GLIDE_DECEL = 0.45, 0.50
 #: Someone standing where she is going (owner 24 Nov night: "เช็คกรณีที่มีคนบังตำแหน่งนั้นจะทำยังไง"): held this near the point
 #: for GLIDE_NEAR_WAIT_S = there (the person on the spot is whom the hand is for). Held further: she waits for them to step
 #: aside (the walk's patience, the phone told), then the walk stops. NOT round them by the board's MoveTo: tried in the
@@ -510,15 +645,110 @@ GLIDE_MIN_M = 0.08
 GLIDE_BEHIND_M, GLIDE_BEHIND_DEG = 0.50, 60.0
 #: The turns' cruise: DriveLimits' validated 0.5 rad/s -- as fast as card 3's turns may be beside people (TURN_W_SPIN_MAX:
 #: nobody looks behind her). A turn that has been asked for this much more than its angle is not turning: it stops.
+#: (26 Nov: a `look` turn step may ask its own rate -- the guests' turns, 0.6 -- `glide_w_spin`; this stays every other's.)
 GLIDE_W_SPIN = 0.5
+
+
+def glide_limits(speed: float):
+    """A glide line's limits at `speed` (robot_lanes.lane_command): its ramps GLIDE_ACCEL / GLIDE_DECEL, the slow zone and
+    the hold in front of what stands in her strip (GLIDE_SLOW_M, GLIDE_HOLD_M off her front face), its re-align angle."""
+    from app import robot_lanes as rl
+
+    half = rl.ROBOT_BASE_LENGTH / 2.0
+    return replace(rl.DriveLimits(), v_max=speed, front_v=speed, front_stop=half + GLIDE_HOLD_M,
+                   front_slow=half + GLIDE_SLOW_M, align_deg=GLIDE_REALIGN_DEG, accel=GLIDE_ACCEL, decel=GLIDE_DECEL)
+
+
+def glide_w_spin(asked) -> float:
+    """The cruise rate of one of our looked-at turns: the step's own `w_spin` inside TURN_W_SPIN_MIN..MAX, or GLIDE_W_SPIN."""
+    if asked is None:
+        return GLIDE_W_SPIN
+    return min(TURN_W_SPIN_MAX, max(TURN_W_SPIN_MIN, float(asked)))
+
+
+def top_back_at_start(board, before, say) -> None:
+    """A run that finds the board's top above BOARD_TOP_SPEED (a run killed inside a 0.6 glide left it there) puts it
+    back NOW, before its first MoveTo (review 26 Nov): put back only at its end (`speed_to_restore`, main), every board
+    leg of THIS run with no speed of its own was planned at 0.6. Not taken = said; the run's end tries again."""
+    want = speed_to_restore(before)
+    if not before or want == before:
+        return
+    try:
+        board.set_speed(want)
+    except Exception as e:                               # noqa: BLE001 -- the run's end tries again
+        say("(the board's top speed was left at %s and could not be put back to %s now: %s -- the run's end tries "
+            "again)" % (before, want, str(e)[:120]))
+        return
+    say("the board's top speed was left at %s (a run killed in a glide) -- put back to %s before walking" % (before, want))
+
+
+def speed_to_restore(before):
+    """What a run puts back as the board's top speed at its end: what it found -- but BOARD_TOP_SPEED when it found it
+    above that (a run killed inside a glide that had raised it, 26 Nov: left there, the board's own MoveTo legs with no
+    speed of their own would plan at it). Not a number = as found."""
+    try:
+        if before is not None and before != "" and float(before) > BOARD_TOP_SPEED + 1e-9:
+            return str(BOARD_TOP_SPEED)
+    except (TypeError, ValueError):
+        pass
+    return before
 #: The slow end of a turn (0.15 rad/s, the slowest that turns this base) from this far off, not 15: ~0.6 s a turn, two a leg.
 GLIDE_SPIN_SLOW_DEG = 10.0
 GLIDE_OVERTURN_DEG = 60.0
 GLIDE_FACE_TOL_DEG, GLIDE_ALIGN_DEG = 3.0, 6.0
 #: A turn looks this far round ahead of itself for room, every tick; none = it waits (patience), then stops.
 GLIDE_SWEEP_DEG = 70.0
+#: A glide's holds that are not the lidar strip's (crowd review 26 Nov: on the day the lobby is full of guests). With a
+#: route's patience (event_walk's 45 s: guests step aside when asked) these are stood out instead of a stop at once:
+#: * the board's own PATH_OCCUPIED / ROBOT_BLOCKED (GLIDE_HOLD_EVENTS) -- a person, a leg or a bag in front of a sonar
+#:   outside the lidar's strip (this board's mapping.observation_map.ultra_obstacle_hold_in_front_dist is 0.5). Before,
+#:   any of them was "board event (bumper?)" at once, and card 1 ended there with the music. NOT VERIFIED that the base
+#:   says them in velocity control at all: said = she stands at 0 -- no creep -- until the front sonars (0/5/6, read on
+#:   the walk's own SDK connection: `front_sonars`) read GLIDE_SONAR_HOLD_M or more for GLIDE_SONAR_CLEAR_S AND the
+#:   lidar's strip (a turn: its sweep) is clear, then on at her speed (review 26 Nov round 6: it used to stand
+#:   GLIDE_BOARD_HOLD_S and creep on whatever the sonars said). Sonars that cannot be read = the stop before 26 Nov
+#:   ("board event (bumper?)"). Never said = nothing changes. BUMPER_TRIGGERED and DEVICE_ERROR stay a stop at once, always;
+#: * asked to go and not moving with the lidar strip clear: held and crept again ONLY while a front sonar reads nearer
+#:   than GLIDE_SONAR_HOLD_M at that moment (the base holding itself for what its sonar sees -- someone or something
+#:   below or beside the strip): stood GLIDE_BOARD_HOLD_S, then tried again at GLIDE_RETRY_SPEED at most,
+#:   GLIDE_STALL_TRIES times in one hold, then the stop it always was -- never a long push against what the lidar cannot
+#:   see. The sonars all clear, or not readable = the stop at once, as before 26 Nov: THE BOARD DOES NOT REPORT THE
+#:   ROBOT'S E-STOP, and an E-stop pressed mid-glide is exactly this stall (review 26 Nov round 6: with a creep for every
+#:   such stall, an E-stop let go within ~15 s drove her on by herself; before 26 Nov it was a Stop ~3 s after the press).
+#:   Caught on a chair's foot no sonar sees = the stop, as before.
+#: She is free of such a hold once she has gone GLIDE_FREED_M from where it began (a turn: GLIDE_TURN_FREED_DEG round);
+#: until then its clock runs on, the stall's creep and the way out of a board hold included: one patience for all of it
+#: (a hold that comes back each time she sets off is not a fresh clock), a hold that never ends is a stop after the
+#: route's patience_s as every hold. A route with no patience (every walk but event_walk's): a stop at once, as before.
+#: These say `held` with "by": "board" / "stall" -- the strip's own hold says "lidar" -- and `blocked` with its "by" just
+#: before the stop that spends the patience: app/event_tour.py pauses its 15 s still-wheels clock (an E-stop left in: the
+#: board does not report it) only while the LIDAR holds her, and tries a leg again only after a lidar hold. An E-stop
+#: looks exactly like a stall with the strip clear.
+GLIDE_HOLD_EVENTS = frozenset({"PATH_OCCUPIED", "ROBOT_BLOCKED"})
+GLIDE_BOARD_HOLD_S, GLIDE_RETRY_SPEED, GLIDE_FREED_M, GLIDE_STALL_TRIES = 3.0, 0.15, 0.15, 2
+GLIDE_TURN_FREED_DEG = 10.0
+#: A front sonar nearer than this (metres from her centre, as the board answers them) = the board's own hold: its
+#: config's ultra_obstacle_hold_in_front_dist. NOT measured whether the board counts its 0.5 from the centre or from her
+#: front (app/event_readiness_walk.py SONAR_HOLD_M): if from the front, a thing 0.15-0.5 m off her front reads 0.5 or more
+#: here and is the stop as before 26 Nov -- the safe side of the doubt.
+GLIDE_SONAR_HOLD_M = 0.5
+#: A board hold is over once the front sonars have read clear this long, the strip clear all that time.
+GLIDE_SONAR_CLEAR_S = 1.0
+#: One `getsensorvalues` on the walk's own connection: no answer in this = unreadable (she stands meanwhile; the board's
+#: velocity watchdog is ~1 s).
+SONAR_READ_S = 0.5
 #: A heading this far off the line is turned out on the spot; this far aside = the line laid again from where she is.
 GLIDE_REALIGN_DEG, GLIDE_REJOIN_M, GLIDE_REJOINS_MAX = 25.0, 0.25, 4
+#: A glide step marked `"steer_in": true` sets off STEERING into its first line when that line is up to GLIDE_STEER_IN_DEG
+#: off her heading -- the line's own pursuit, which turns out on the spot only past GLIDE_REALIGN_DEG -- not turned to on
+#: the spot first (GLIDE_ALIGN_DEG: every other glide, a turn on the spot for anything over 6 deg). Card 3's walk to the
+#: globe (owner 25 Nov ~21:45: "เดินตรงแบบไม่ต้องหมุนตัวได้เลยจะไวกว่า และเร็วกว่าดูสมูทกว่า"): card 1 leaves her at its end spot
+#: facing 45 deg (the counter) and the line to the point west of the cabinet lies at 68 -- 23 deg, a turn on the spot of
+#: ~2.5 s before every rehearsal's walk to the globe. Steered in, she turns those 23 deg in her first ~0.2 m, under way
+#: (the simulator: 47 -> 70 deg within 0.6 s of moving). Its other turns are as any glide's: the corner west of the cabinet
+#: (50 deg, between the cabinet and the floor bump: no room to round it under way) stands and turns. Only the step's first
+#: line: a line laid again after a stop, a jump or a miss is turned to as ever.
+GLIDE_STEER_IN_DEG = GLIDE_REALIGN_DEG
 #: The board's pose is lost (PoseFilter: one jump past POSE_LOST_M): she stands till it holds still this long, then
 #: goes on from where it says -- this often at most.
 GLIDE_STEADY_S, GLIDE_STEADY_M, GLIDE_STEADY_MAX_S, GLIDE_LOST_MAX = 0.8, 0.04, 6.0, 3
@@ -550,6 +780,18 @@ GLIDE_REYAW_MAX_DEG = 15.0
 GLIDE_SETTLE_M = 0.12
 #: Across the line a board pose that moves more than this between two reads is a jump: left out, never followed.
 GLIDE_ACROSS_STEP_M = 0.05
+#: Card 1's walk out of the box ROLLS ON into its after-box glide to the corner: one motion, no stand at the box's mouth
+#: (owner 25 Nov ~21:35, on the plan's point 1 = the mouth and point 2 = the corner: "ส่วนการเดินทำไมไม่เดินไปจุดที่สองเลย
+#: จะเดินสองรอบทำไม"). Until then they were two walks: the forward stopped at the mouth, the after-box gate read its three
+#: frames standing, and the glide waited for the wheels to stand GLIDE_ANCHOR_S before it set off (walk frames 21:10:
+#: ~3 s crawl, ~3.7 s stand). Now the walk out keeps its own line and every hold of its own to its very end (the box's
+#: latch reads that end: event_walk.walked_m), and the gate's question is asked of its own last ROLL_GATE_M: Q at the
+#: end and the lidar's fit at the board's pose, median of START_FIT_FRAMES frames -- what a stand at the mouth asked of
+#: the same view. Passed, the corner within GLIDE_ALIGN_DEG of her heading (a standing glide does not turn on the spot
+#: for that either) and at least GLIDE_BEHIND_M on: the same velocity session drives on into the glide at the speed she
+#: has, by the wheels from the frame of those the lidar fits best (`roll_anchor`). Anything else: she stops at the mouth
+#: and the gate and the glide are what they were.
+ROLL_GATE_M = 0.30
 #: A lidar frame with fewer returns than this is not a look at the room: a
 #: frame here has 1,200-1,600 (tests/data/robot), and drive_route met an empty
 #: one on 6 ต.ค. 13:58 (its number, 200). Read as it was, an empty frame is
@@ -670,6 +912,60 @@ def stop_on_signals() -> None:
         signal.signal(s, _stop)
 
 
+#: `--stop-with-parent` (app/event_walk.py `_spawn`): how often the walker asks whether the server that started it is
+#: still its parent.
+PARENT_CHECK_S = 0.5
+
+
+def stop_with_parent(every_s: float = PARENT_CHECK_S, *, getppid: Callable[[], int] | None = None,
+                     kill: Callable[[], None] | None = None, platform: str | None = None,
+                     sleep: Callable[[float], None] = time.sleep, quiet: Callable[[], None] | None = None):
+    """`--stop-with-parent`: the server that started this walk dies, the walk stops -- the SIGTERM way
+    (`stop_on_signals`: every open velocity session sends its zero, main's finally cancels a MoveTo). Walking review
+    29 Nov: a server killed hard (SIGKILL after the stop script's 10 s, the out-of-memory killer) left board_walk
+    driving -- its stdout a dead pipe it only noticed at its next print (a glide line says nothing for seconds), and no
+    one left to stop it but the next server's start (event_walk.recover_after_restart's cancel).
+
+    A thread asks os.getppid() every `every_s`; another parent than the one at the start (the dead server's child is
+    taken by init) = its stdout and stderr go to /dev/null (nobody reads them now: a print raising BrokenPipeError must
+    not cut the stop path short) and SIGTERM is sent to itself. Only when asked (the flag): a walker started by hand with
+    `nohup ... &` loses its shell's parent on purpose. Off on Windows (os.kill there is TerminateProcess -- no stop path at
+    all) and when the parent is init already. Returns the thread, or None when not watching. The arguments are the
+    tests' (no fork, no signal)."""
+    import os
+    import threading
+
+    plat = sys.platform if platform is None else platform
+    getppid = getppid if getppid is not None else getattr(os, "getppid", None)
+    if plat == "win32" or getppid is None:
+        return None
+    parent = getppid()
+    if parent <= 1:
+        return None
+
+    def _term() -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    def _quiet() -> None:
+        sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+    stop = kill if kill is not None else _term
+    hush = quiet if quiet is not None else _quiet
+
+    def watch() -> None:
+        while True:
+            sleep(every_s)
+            if getppid() != parent:
+                with contextlib.suppress(Exception):
+                    hush()
+                stop()
+                return
+
+    t = threading.Thread(target=watch, name="board_walk-parent", daemon=True)
+    t.start()
+    return t
+
+
 def load_path(route_file: str | Path, name: str) -> tuple[dict, list[dict]]:
     doc = json.loads(Path(route_file).read_text(encoding="utf-8"))
     paths = doc.get("paths") or {}
@@ -775,6 +1071,10 @@ def rolls_through(step: dict, nxt: dict | None) -> bool:
     reached (Walker.leg). Not when it sets a heading (that is a place to face
     something), nor before a creep line (which starts from where the robot
     stands) or any other kind of step."""
+    if "forward" in step and nxt is not None and "glide" in nxt and nxt.get("after_box") and nxt.get("do") is None:
+        # owner 25 Nov ~21:00 "1 กับ 2 รวมกันเลยไม่ต้องหยุด": card 1's walk out of the box rolls into its glide to the
+        # corner -- no ease-off at the box's mouth, no wait for the board to drop the action (Walker.forward `roll`)
+        return "roll"
     plain = "to" in step and step.get("face") is None and not step.get("fallback")
     if plain and nxt is not None and "glide" in nxt:
         # 25 Nov (card 3, the globe): the board's MoveTo hunted 6 s at its point -- handed over to our own glide before
@@ -1258,7 +1558,14 @@ class Board:
         return str(r.json()).strip('"') if r.status_code == 200 else None
 
     def set_speed(self, v) -> None:
-        self.c.put("/api/core/system/v1/parameter", json={"param": "base.max_moving_speed", "value": str(v)})
+        # the answer read (review 26 Nov): a refused PUT used to pass as done -- a glide said "the board's top speed
+        # 0.5 -> 0.60" and later "put back" a value the board never took. Every caller of a glide's raise and of the
+        # run's put-back catches this and says it (_speed_cap_up: glided under it; _speed_cap_back / main: the run's
+        # end tries again); the dock's own 0.25 / 0.35 were always taken (a board that refuses those stops the walk,
+        # said, where it used to walk on at whatever it had).
+        r = self.c.put("/api/core/system/v1/parameter", json={"param": "base.max_moving_speed", "value": str(v)})
+        if not 200 <= r.status_code < 300:
+            raise RuntimeError("the board refused base.max_moving_speed=%s: %s %s" % (v, r.status_code, r.text[:80]))
 
     def move_to(self, x: float, y: float, yaw: float | None) -> int:
         r = self.c.post("/api/core/motion/v1/actions", json={
@@ -1318,6 +1625,51 @@ def _compose(a: tuple[float, float, float], r: tuple[float, float, float]) -> tu
     return a[0] + r[0] * c - r[1] * s, a[1] + r[0] * s + r[1] * c, wrap_pi(a[2] + r[2])
 
 
+def roll_anchor(frames, q: int | None, min_quality: int, min_fit: float | None,
+                to) -> tuple[tuple | None, str]:
+    """At the end of the walk out (Walker.forward `roll_into`, ROLL_GATE_M above): ((anchor pose, the wheels' reading
+    beside it, the fit's median or None), "") to roll on into the glide from -- or (None, why not). `frames`: (the
+    board's pose, the wheels' reading or None, the lidar's fit there or None) of its last ROLL_GATE_M, oldest first;
+    `q`: the board's Q at the end, None = no gate (mapping on: `gate_on_map` is not asked either); `min_fit` None = no
+    fit asked (none set, or no gate); `to`: the glide's first point. The gate's own rules (`gate_on_map`): Q, and the
+    median of the last START_FIT_FRAMES frames."""
+    last = [f for f in frames if f[1] is not None][-START_FIT_FRAMES:]
+    if len(last) < START_FIT_FRAMES:
+        return None, "%d frame(s) with the wheels' reading in its last %.2f m" % (len(last), ROLL_GATE_M)
+    if q is not None and q < min_quality:
+        return None, "localization quality %d < %d" % (q, min_quality)
+    fit = None
+    best = len(last) - 1
+    if min_fit is not None:
+        scores = [f[2] for f in last]
+        if any(s is None for s in scores):
+            return None, "no map to lay the lidar on"
+        fit = sorted(scores)[len(scores) // 2]
+        if fit < min_fit:
+            return None, "the lidar does not lie on this map at the board's pose (fit %.2f < %.2f)" % (fit, min_fit)
+        # the anchor: of those frames, the board's pose the lidar fits best (the latest of equals) -- moving, one of them
+        # may be a flip of the board's along the line (23 Nov 22:26 in the box: 16-24 cm)
+        best = max(range(len(last)), key=lambda k: (scores[k], k))
+    pose, odo = last[best][0], last[best][1]
+    here = _compose(pose, _rel(odo, last[-1][1]))
+    d = math.hypot(float(to[0]) - here[0], float(to[1]) - here[1])
+    off = abs(math.degrees(wrap_pi(math.atan2(float(to[1]) - here[1], float(to[0]) - here[0]) - here[2])))
+    if d < GLIDE_BEHIND_M:
+        return None, "the point is %.2f m on" % d
+    if off > GLIDE_ALIGN_DEG:
+        return None, "the point is %.0f° off her heading (a turn on the spot first)" % off
+    return (pose, odo, fit), ""
+
+
+class _Roll:
+    """The walk out's velocity session, still driving, handed on to its after-box glide (Walker.forward `roll_into` ->
+    Walker.glide). `stack` holds the session's exit -- its zero and the board's drop of the action --: the glide's to
+    close, or `Walker._drop_roll`'s when nothing took it up (a stop between the two steps, the red stop)."""
+
+    def __init__(self, stack, v, vx: float, anchor, odo, fit, q):
+        self.stack, self.v, self.vx, self.anchor, self.odo, self.fit, self.q = stack, v, vx, anchor, odo, fit, q
+
+
 class LineMeter:
     """How far a straight line (`forward`) has gone from where it set out -- ahead, aside, turned, in
     the start's heading -- from the wheels' odometry when the board gives it (`app.slamware_sdk.odo_pose`),
@@ -1325,11 +1677,14 @@ class LineMeter:
     FORWARD_JUMP_M + vmax x dt (or turned past FORWARD_JUMP_DEG) counts what was ASKED that tick (vx x dt)
     instead. No I/O. See FORWARD_ASIDE_STOP_M above for why (23 Nov)."""
 
-    def __init__(self, pose: tuple[float, float, float], odo: tuple[float, float, float] | None = None):
-        self.p0, self.o0 = pose, odo
+    def __init__(self, pose: tuple[float, float, float], odo: tuple[float, float, float] | None = None, *, turned0: float = 0.0):
+        # `turned0` (FORWARD_LINE_DEG_MAX's `line_deg`): `pose` carries the LINE's heading, and she sets out turned this
+        # much from it -- ahead / aside / turned are the line's; 0 = the line is her own heading at the start, as ever
+        self.p0, self.o0, self.d0 = pose, odo, float(turned0)
         self.by = "odometry" if odo is not None else "pose"
-        self.ahead = self.aside = self.turned = 0.0
-        self.pose_way = [0.0, 0.0, 0.0]                  # the pose's own way, jumps out (always kept)
+        self.ahead = self.aside = 0.0
+        self.turned = self.d0
+        self.pose_way = [0.0, 0.0, self.d0]              # the pose's own way, jumps out (always kept)
         self.yaw_off = 0.0                               # the heading jumps taken out
         self.last = pose
         self.jumps, self.jump_max = 0, 0.0
@@ -1359,7 +1714,10 @@ class LineMeter:
             self.by = "pose"
             self.notes.append("the wheels' odometry stopped answering -- on by the pose from %.2f m" % self.ahead)
         if self.by == "odometry":
-            self.ahead, self.aside, self.turned = _rel(self.o0, odo)
+            ahead, aside, turned = _rel(self.o0, odo)   # the wheels' start frame: her heading then
+            c, s = math.cos(self.d0), math.sin(self.d0)
+            self.ahead, self.aside = ahead * c - aside * s, ahead * s + aside * c
+            self.turned = wrap_pi(turned + self.d0)
             went = math.hypot(self.pose_way[0], self.pose_way[1])
             off = abs(wrap_pi(self.turned - self.pose_way[2]))
             if off > math.radians(ODO_TURN_DISAGREE_DEG):
@@ -1483,6 +1841,96 @@ class _OdoGuard:
         return getattr(self._b, name)
 
 
+class _DockWheels(_OdoGuard):
+    """The board for the dock's long reverse (`_back_home`, DOCK_BY_WHEELS above): pose() is where the WHEELS put her
+    since `anchor` = (the board's pose where the start gate passed her, standing, facing out on the dock's line; the
+    wheels' odometry read there). `_OdoGuard`'s way with three differences, all of them the dock's:
+    * the wheels' travel is laid along the anchor's heading turned by `axis` (the dock's `axis_offset_deg`: the way
+      she ROLLS against the heading the board reads) and scaled as the glides scale it (`scale`: along/aside, turn);
+    * the odometry not answering is a Stop where she is -- not "on by the board's pose": the board's pose is the very
+      thing that jumps in the box (`_OdoGuard` falls back to it for `back_to`, out in the open);
+    * the board's jumps are never a stop once she backs (counted, said after: `jumps`, `notes`, `board_last`) -- but
+      the first read, before the wheels have turned, must find the board where the gate read it: a frame that moved
+      under a robot standing still is not one to lay 1.9 m of blind reverse in (`_Jumped`).
+    The odometry's turn is not checked against the board's (`_OdoGuard`'s ODO_TURN_DISAGREE_DEG): in the box the board's
+    heading is the suspect, and a yaw in degrees does not pass `Walker._glide_odo`'s |yaw| <= pi (a missing read)."""
+
+    def __init__(self, board: "Board", vmax: float, odo: Callable[[], tuple[float, float, float] | None],
+                 anchor: tuple[tuple[float, float, float], tuple[float, float, float]], axis: float = 0.0,
+                 scale: tuple[float, float] = (1.0, 1.0)):
+        super().__init__(board, vmax, odo, anchor)
+        self.axis, self.scale = axis, scale
+        self._given_t: float | None = None               # when `_given` was read (DOCK_ODO_STEP_SLACK_M)
+        self._hist: list[tuple[float, float, float, float, float]] = []   # (t, wheels x, y, board x, y): `slipping`
+
+    def slipping(self, now: float) -> tuple[float, float, float] | None:
+        """(the wheels' metres, the board's, seconds) over the last STALL_NET_S when the wheels say she backed
+        DOCK_SLIP_WHEELS_M or more and the board's pose, its jumps left out, moved under STALL_NET_M; None = no slip (or
+        not STALL_NET_S of reads yet)."""
+        ref = [k for k, h in enumerate(self._hist) if now - h[0] >= STALL_NET_S]
+        if not ref:
+            return None
+        seg = self._hist[ref[-1]:]
+        wheels = math.hypot(seg[-1][1] - seg[0][1], seg[-1][2] - seg[0][2])
+        sx = sy = 0.0
+        for a, b in zip(seg, seg[1:]):
+            dx, dy = b[3] - a[3], b[4] - a[4]
+            if math.hypot(dx, dy) < self._vmax * (b[0] - a[0]) + STALL_JUMP_M:
+                sx, sy = sx + dx, sy + dy
+        board = math.hypot(sx, sy)
+        if wheels >= DOCK_SLIP_WHEELS_M and board < STALL_NET_M:
+            return wheels, board, now - seg[0][0]
+        return None
+
+    def pose(self) -> tuple[float, float, float]:
+        p = self._b.pose()
+        now = time.monotonic()
+        o = self._odo()
+        # the read's answer is from somewhere between `now` and `after`: the step cap below spans the widest of that --
+        # from the last read's ask to this one's answer (review 26 Nov round 6: `now` alone made a 0.4 s answer right
+        # after a fast one read as a jump of the wheels, and stopped the reverse)
+        after = time.monotonic()
+        if o is None:
+            raise _OdoMissing("the wheels' odometry stopped answering while backing onto the dock -- stopped where it is")
+        if self._a is None:                              # the first read: she has not moved since the gate
+            self._a, self._o0 = self.anchor
+            moved = math.hypot(p[0] - self._a[0], p[1] - self._a[1])
+            turned = wrap_pi(p[2] - self._a[2])
+            if moved > FORWARD_JUMP_M or abs(turned) > math.radians(FORWARD_JUMP_DEG):
+                raise _Jumped("the board's pose jumped %.2f m / %.0f° before the reverse -- not backing on it"
+                              % (moved, abs(math.degrees(turned))))
+        elif self._last is not None:
+            lx, ly, lh, lt = self._last
+            moved = math.hypot(p[0] - lx, p[1] - ly)
+            turned = wrap_pi(p[2] - lh)
+            if moved > FORWARD_JUMP_M + self._vmax * (now - lt) or abs(turned) > math.radians(FORWARD_JUMP_DEG):
+                self.jumps += 1
+                self.jump_max = max(self.jump_max, moved)
+                self.notes.append("the board's pose jumped %.2f m / %.0f° while backing -- a relocalization: on by "
+                                  "the wheels" % (moved, abs(math.degrees(turned))))
+        self._last = (p[0], p[1], p[2], now)
+        self.board_last = p
+        ahead, left, turned = _rel(self._o0, o)
+        ahead, left, turned = ahead / self.scale[0], left / self.scale[0], turned / self.scale[1]
+        ax, ay, ah = self._a
+        c, s = math.cos(ah + self.axis), math.sin(ah + self.axis)
+        q = (ax + ahead * c - left * s, ay + ahead * s + left * c, wrap_pi(ah + turned))
+        if self._given is not None and self._given_t is not None:
+            step = math.hypot(q[0] - self._given[0], q[1] - self._given[1])
+            if step > self._vmax * (after - self._given_t) + DOCK_ODO_STEP_SLACK_M:
+                # more than this base can roll since the last read: not the wheels (review 26 Nov) -- no tick on it
+                raise Stop("the wheels' odometry jumped %.2f m in %.1f s while backing onto the dock -- not the wheels: "
+                           "stopped where it is" % (step, after - self._given_t))
+        self._given, self._given_t = q, now                 # this read's ASK: the next answer may be from any time after
+        self._hist = [h for h in self._hist if now - h[0] <= STALL_NET_S + 0.3] + [(now, q[0], q[1], p[0], p[1])]
+        return q
+
+
+class _OdoMissing(Stop):
+    """`_DockWheels`: no reading from the wheels' odometry this read -- `_back_in` stands and asks again
+    (DOCK_ODO_RETRIES) before it is the stop."""
+
+
 class _JumpGuard:
     """The board, with each pose read checked against the last (`back_to`): moved more than
     FORWARD_JUMP_M plus what `vmax` covers since, or turned past FORWARD_JUMP_DEG = the board
@@ -1586,6 +2034,8 @@ class Walker:
         self._map_fit: MapFit | None | bool = False      # False = not read yet (map_fit)
         self.go_line: GoLine | None = None               # --wait-go: drive only on its "go" (`hold_for_go`)
         self.go_wait_s = 0.0
+        self._roll: _Roll | None = None                  # the walk out rolling on into its glide (`forward` roll_into)
+        self._next_step: dict | None = None              # run(): the step after the one under way
         self.t0 = time.monotonic()
 
     def say(self, text: str) -> None:
@@ -1620,6 +2070,28 @@ class Walker:
             self.say("(no wheel odometry from the board -- %s; lines measured by its pose, relocalizations "
                      "taken out)" % self._odo_off)
             return None
+
+    def front_sonars(self) -> dict[int, float] | None:
+        """The front sonars now ({0/5/6: metres from her centre}, app.slamware_sdk.front_sonars -- the morning card's
+        reading of the 25 Nov reply), one `getsensorvalues` on the walk's own SDK connection; None = refused, not that
+        shape, no answer in SONAR_READ_S, the connection gone (said). Asked only while a hold the lidar does not see is
+        weighed (a glide's stall, the board's PATH_OCCUPIED / ROBOT_BLOCKED) -- not on the ticks of a walk."""
+        try:
+            from app.slamware_sdk import front_sonars
+
+            return front_sonars(self._sdk().call("getsensorvalues", None, SONAR_READ_S))
+        except Exception as e:                           # noqa: BLE001 -- unreadable = the stop before 26 Nov
+            self.say("(the front sonars could not be read: %s: %s)" % (type(e).__name__, str(e)[:100]))
+            return None
+
+    def _front_sonar_near(self):
+        """The nearest front sonar under GLIDE_SONAR_HOLD_M as (id, metres); False = all read that far or further;
+        None = not readable (`front_sonars`): never "clear" from a guess."""
+        r = self.front_sonars()
+        if not r:
+            return None
+        sid = min(r, key=r.get)
+        return (sid, r[sid]) if r[sid] < GLIDE_SONAR_HOLD_M else False
 
     # -- legs ---------------------------------------------------------------
     def leg(self, step: dict, i: int, through: bool = False) -> None:
@@ -1754,8 +2226,21 @@ class Walker:
         return o if all(math.isfinite(v) for v in o) and abs(o[2]) <= math.pi + 0.01 else None
 
     def glide(self, step: dict, i: int) -> None:
-        """`_glide`, by the wheels when they answer (GLIDE_ANCHOR_S): the board's pose, standing, is where it begins."""
-        board, first = self.b, self._glide_odo()
+        """`_glide`, by the wheels when they answer (GLIDE_ANCHOR_S): the board's pose, standing, is where it begins --
+        or, rolled on into from the walk out of the box (`forward` roll_into, ROLL_GATE_M), the pose of its last frames
+        the lidar fits best, in the walk out's own velocity session, still driving."""
+        board = self.b
+        roll = getattr(self, "_roll", None)
+        if roll is not None:
+            with roll.stack:                             # the walk out's session: its zero, however this ends
+                self._roll = None                        # inside the with: a SIGTERM between the two left it open
+                self.b = _GlideBoard(board, roll.anchor, roll.odo, self._glide_odo)
+                try:
+                    self._glide(step, i, True, v=roll.v, vx0=roll.vx)
+                finally:
+                    self.b = board
+            return
+        first = self._glide_odo()
         if first is None:
             return self._glide(step, i, False)
         t0 = since = time.monotonic()
@@ -1765,6 +2250,10 @@ class Walker:
             p = board.pose()
             if math.hypot(p[0] - steady[0], p[1] - steady[1]) > GLIDE_STEADY_M:
                 steady, since = p, time.monotonic()      # moved (or jumped): held still GLIDE_ANCHOR_S from here
+                # ... and the wheels' check from here too: entered moving (a walk out stopped at its end a moment ago,
+                # still braking), the entry's reading had moved on by the check and every such glide fell back to the
+                # board's pose -- 24 Nov's 0.3 m slide (review 25 Nov)
+                first = self._glide_odo() or first
             at = p
             if time.monotonic() - since >= GLIDE_ANCHOR_S:
                 break
@@ -1777,9 +2266,10 @@ class Walker:
         finally:
             self.b = board
 
-    def _glide(self, step: dict, i: int, wheels: bool) -> None:
-        """Straight lines over open floor and turns on the spot, velocity control end to end (GLIDE_* above)."""
-        from app import robot_lanes as rl
+    def _glide(self, step: dict, i: int, wheels: bool, v=None, vx0: float | None = None) -> None:
+        """Straight lines over open floor and turns on the spot, velocity control end to end (GLIDE_* above). `v`,
+        `vx0`: rolled on into, in that open session at that speed (`glide`: the walk out's -- its closing is the
+        caller's)."""
         from app.slamware_sdk import VelocitySession
 
         label = step.get("label") or ""
@@ -1787,32 +2277,32 @@ class Walker:
         pts = [(float(p[0]), float(p[1])) for p in step["glide"]]
         short_ok = min(max(float(step.get("short_ok") or 0.0), GLIDE_SHORT_OK_M), GLIDE_SHORT_MAX_M)
         self.map_fit()                                   # read before the wheels are taken: it is a pause
-        half = rl.ROBOT_BASE_LENGTH / 2.0
-        limits = replace(rl.DriveLimits(), v_max=speed, front_v=speed, front_stop=half + GLIDE_HOLD_M,
-                         front_slow=half + GLIDE_SLOW_M, align_deg=GLIDE_REALIGN_DEG, accel=GLIDE_ACCEL,
-                         decel=GLIDE_DECEL)
+        limits = glide_limits(speed)
         if self.mapping_on:
             self.b.mapping(False)
             self.mapping_on = False
-        self._drop_events("step %d" % i)
+        if vx0 is None:
+            # rolled on into: what the board says now is about this same drive (the walk out read its events every
+            # tick) -- a bumper at the box's mouth stops it, it is not read off as "before this drive"
+            self._drop_events("step %d" % i)
         t0 = time.monotonic()
-        note = {"jumps": 0, "short": None, "rejoins": 0, "lost": 0, "held_off": None}
-        with VelocitySession(self._sdk()) as v:
-            for k, (tx, ty) in enumerate(pts):
-                self._glide_to(v, i, label, (tx, ty), limits, note, short_ok if k == len(pts) - 1 else GLIDE_SHORT_OK_M)
-                if k == len(pts) - 1 and note["short"] is None and note["held_off"] is None and not wheels:
-                    x, y, _ = self._glide_steady(v)
-                    if math.hypot(x - tx, y - ty) > GLIDE_AGAIN_M:
-                        self.say("step %d %s: %.2f m from the point by the board -- once more" % (
-                            i, label, math.hypot(x - tx, y - ty)))
-                        self._glide_to(v, i, label, (tx, ty), limits, note, short_ok, again=True)
-            # `settle: false` (card 3's glide to the globe, 25 Nov ~05:10): the board's pose there jumps (Q66-73) and its
-            # settle moved her on again 0.16-0.40 m after she was there, 13 s more -- the owner: "ไปไว ไม่สะดุด ไม่รอนาน"
-            if wheels and note["short"] is None and hasattr(self.b, "reanchor") and step.get("settle", True) is not False:
-                self._glide_settle(v, i, label, pts[-1], limits, note, short_ok)
-            if step.get("face") is not None:
-                self._glide_turn(v, i, label, math.radians(float(step["face"])), GLIDE_FACE_TOL_DEG)
-            v.set(0.0, 0.0)
+        note = {"jumps": 0, "short": None, "rejoins": 0, "lost": 0, "held_off": None,
+                "rolled": None if vx0 is None else "on from the walk out at %.2f m/s" % vx0}
+        # over the board's own top (0.6, 26 Nov): raised for this glide, put back however it ends -- the run's own end
+        # puts back what it found as well (main)
+        cap = self._speed_cap_up(speed, i)
+        # put back ONCE: by the drive's own end, after its zero and BEFORE the session's wait for the board to drop the
+        # action (`_speed_back_first`) -- or here, when the drive never opened (velocitycontrol refused)
+        back = [cap] if cap is not None else []
+        # the glide's own turns (to each line, the settle's, its heading) at the step's `w_spin` when it asks one
+        # (`_glide_turn`; card 3's walk on after the invitation, event_host.after_invitation_steps)
+        self._glide_w = step.get("w_spin")
+        try:
+            self._glide_lines(step, i, wheels, v, vx0, label, pts, short_ok, limits, note, VelocitySession, back=back)
+        finally:
+            self._glide_w = None
+            if back:
+                self._speed_cap_back(back.pop(), i)
         x, y, h = self.b.pose()
         q = self.b.quality()
         if wheels:
@@ -1828,6 +2318,79 @@ class Walker:
             raise Stop("step %d: ended %.2f m from the point" % (i, miss))
         if q < 40:
             raise Stop("step %d: localization quality %d" % (i, q))
+
+    def _speed_cap_up(self, speed: float, i: int):
+        """The board's runtime top speed (base.max_moving_speed) raised to `speed` for a glide that asks more than
+        BOARD_TOP_SPEED and more than it is now: what was there (to put back), or None = nothing changed. A board with
+        no such call (the simulator's), or that does not answer: glided under it, said."""
+        if speed <= BOARD_TOP_SPEED + 1e-9:
+            return None                                  # 0.5 and under: as every glide before 26 Nov, no call at all
+        read = getattr(self.b, "speed", None)
+        if not callable(read):
+            return None
+        try:
+            was = read()
+            if was is not None and was != "" and float(was) >= speed - 1e-9:
+                return None
+            self.b.set_speed(round(float(speed), 2))
+        except Exception as e:                           # noqa: BLE001 -- slower, never stopped for it
+            self.say("step %d: the board's top speed could not be raised to %.2f (%s: %s) -- glided under it" % (
+                i, speed, type(e).__name__, str(e)[:120]))
+            return None
+        self.say("step %d: the board's top speed %s -> %.2f for this glide" % (i, was, speed))
+        return was if was not in (None, "") else str(BOARD_TOP_SPEED)
+
+    @contextlib.contextmanager
+    def _speed_back_first(self, v, back: list | None, i: int):
+        """On the way out of a glide's drive, however it ends: the zero, then the board's top speed put back -- and only
+        then the velocity session's own exit, which sends its zero and WAITS up to 3 s for the board to drop the action
+        (slamware_sdk.VelocitySession.stop). Review 26 Nov: put back after that wait, a red stop (SIGTERM, then SIGKILL
+        event_walk.KILL_AFTER_S = 3.0 s later) could kill the run inside it and leave the board at 0.6 -- every board
+        leg after it, with no speed of its own, planned at 0.6 until the next run's start (main) put it back."""
+        try:
+            yield
+        finally:
+            if back:
+                with contextlib.suppress(Exception):     # the session's own exit sends it again
+                    v.set(0.0, 0.0)
+                self._speed_cap_back(back.pop(), i)
+
+    def _speed_cap_back(self, was, i: int) -> None:
+        if was is None:
+            return
+        try:
+            self.b.set_speed(was)
+        except Exception as e:                           # noqa: BLE001 -- the run's end tries again (main)
+            self.say("step %d: (could not put the board's top speed back to %s: %s -- the run's end puts it back)" % (
+                i, was, type(e).__name__))
+
+    def _glide_lines(self, step: dict, i: int, wheels: bool, v, vx0, label: str, pts, short_ok: float, limits, note: dict,
+                     VelocitySession, back: list | None = None) -> None:
+        """`_glide`'s drive: its lines, the settle, its heading -- the wheels zeroed at the end whatever happens. `back`:
+        the board's top speed to put back (`_speed_back_first`: it exits before the session does)."""
+        with (contextlib.nullcontext(v) if v is not None else VelocitySession(self._sdk())) as v, \
+                self._speed_back_first(v, back, i):
+            for k, (tx, ty) in enumerate(pts):
+                self._glide_to(v, i, label, (tx, ty), limits, note, short_ok if k == len(pts) - 1 else GLIDE_SHORT_OK_M,
+                               vx0=vx0 if k == 0 else None,
+                               align_deg=GLIDE_STEER_IN_DEG if k == 0 and step.get("steer_in") is True else GLIDE_ALIGN_DEG)
+                if k == len(pts) - 1 and note["short"] is None and note["held_off"] is None and not wheels:
+                    x, y, _ = self._glide_steady(v)
+                    if math.hypot(x - tx, y - ty) > GLIDE_AGAIN_M:
+                        self.say("step %d %s: %.2f m from the point by the board -- once more" % (
+                            i, label, math.hypot(x - tx, y - ty)))
+                        self._glide_to(v, i, label, (tx, ty), limits, note, short_ok, again=True)
+            # `settle: false` (card 3's glide to the globe, 25 Nov ~05:10): the board's pose there jumps (Q66-73) and its
+            # settle moved her on again 0.16-0.40 m after she was there, 13 s more -- the owner: "ไปไว ไม่สะดุด ไม่รอนาน"
+            if wheels and note["short"] is None and hasattr(self.b, "reanchor") and step.get("settle", True) is not False:
+                self._glide_settle(v, i, label, pts[-1], limits, note, short_ok)
+            if step.get("face") is not None:
+                # `face_w_spin`: that last turn's own rate (card 3's turn out at the globe, 0.3: Khun Miki behind her) --
+                # one turn in this same session, the shorter way chosen once (28 Nov: as two `turn` steps of half it
+                # stood ~2 s between them, and the owner saw "หมุนไปมาช้า")
+                self._glide_turn(v, i, label, math.radians(float(step["face"])), GLIDE_FACE_TOL_DEG,
+                                 w_spin=step.get("face_w_spin"))
+            v.set(0.0, 0.0)
 
     def _glide_settle(self, v, i: int, label: str, to: tuple[float, float], limits, note: dict, short_ok: float) -> None:
         """At the point by the wheels: the board, standing (the lidar agrees with it there, 24 Nov), further than
@@ -1882,16 +2445,65 @@ class Walker:
                     or now - t0 > GLIDE_STEADY_MAX_S:
                 return seen[-1][1:]
 
-    def _glide_held(self, held: dict, i: int, p, what: str) -> None:
-        """Something in the way, this tick: the phone told once it lasts, a Stop when the patience is spent."""
+    def _glide_held(self, held: dict, i: int, p, what: str, by: str = "lidar") -> None:
+        """Something in the way, this tick: the phone told once it lasts, a Stop when the patience is spent. `by`: what
+        holds her -- "lidar" (the strip ahead, a turn's sweep), "board" (its PATH_OCCUPIED / ROBOT_BLOCKED) or "stall"
+        (not moving with the strip clear): on the `held` line (said again when it changes) and on the `blocked` line
+        just before the stop (GLIDE_HOLD_EVENTS above; app/event_walk.py Run.held_by / blocked_by)."""
         now = time.monotonic()
         if held.get("since") is None:
             held.update(since=now, said=False)
+        if held["said"] and held.get("by") != by:
+            self.event(held=i, at=[round(p[0], 2), round(p[1], 2)], by=by)
+        held["by"] = by
         if not held["said"] and now - held["since"] > HELD_NOTE_S:
             held["said"] = True
-            self.event(held=i, at=[round(p[0], 2), round(p[1], 2)])
+            self.event(held=i, at=[round(p[0], 2), round(p[1], 2)], by=by)
         if now - held["since"] > max(STUCK_S, self.patience_s):
+            self.event(blocked=i, by=by)
             raise Stop("step %d: %s for %.0f s" % (i, what, now - held["since"]))
+
+    def _board_kinds(self) -> set:
+        """The board's STOP_EVENTS since the last read, by type (`_board_event` as a set)."""
+        return {e.get("type") for e in self.b.events() if isinstance(e, dict) and e.get("type") in STOP_EVENTS}
+
+    def _glide_hold_on(self, held: dict, now: float, mark, why: str, by: str) -> None:
+        """A stall's hold (a front sonar near her, GLIDE_HOLD_EVENTS above): standing GLIDE_BOARD_HOLD_S from now -- the board's
+        own events stand by `_board_hold` since 26 Nov round 6. `mark`: where she is when it begins -- the FIRST of a hold is kept: free only past GLIDE_FREED_M / GLIDE_TURN_FREED_DEG from it."""
+        held["hold_until"] = now + GLIDE_BOARD_HOLD_S
+        if held.get("hold_mark") is None:
+            held["hold_mark"] = mark
+        held["hold_why"], held["hold_by"] = why, by
+
+    def _board_hold(self, held: dict, mark, kinds: set) -> None:
+        """The board said PATH_OCCUPIED / ROBOT_BLOCKED (GLIDE_HOLD_EVENTS above): she stands at 0 for it (`_board_held`
+        every tick; said again = its clear time counted afresh). `mark`: where she is (a turn: what is left of it) -- the
+        FIRST of a hold is kept: its clock runs on until she is GLIDE_FREED_M / GLIDE_TURN_FREED_DEG out of it, the way out
+        included. No creep after it (`creep` is the stall's alone)."""
+        why = "held by a board event (%s: something in the way?)" % ", ".join(sorted(kinds))
+        held.update(board=why, clear_since=None, hold_why=why, hold_by="board")
+        if held.get("hold_mark") is None:
+            held["hold_mark"] = mark
+
+    def _board_held(self, held: dict, i: int, p, what: str, room: bool) -> bool:
+        """One tick of a board hold, standing (the caller sent the zero). True = still held (its patience runs:
+        `_glide_held`). False = over: the front sonars have read GLIDE_SONAR_HOLD_M or more for GLIDE_SONAR_CLEAR_S with
+        `room` (the lidar's strip ahead / the turn's sweep) clear all that time. Sonars that cannot be read = the stop
+        "board event (bumper?)" it was before 26 Nov: nothing then says whether what the board held for is gone."""
+        near = self._front_sonar_near()
+        t = time.monotonic()
+        if near is None:
+            raise Stop("%s: board event (bumper?) -- %s and the front sonars could not be read" % (what, held["board"]))
+        if near or not room:
+            held["clear_since"] = None
+        elif held.get("clear_since") is None:
+            held["clear_since"] = t
+        if held.get("clear_since") is not None and t - held["clear_since"] >= GLIDE_SONAR_CLEAR_S:
+            held["board"] = held["clear_since"] = None
+            return False
+        self._glide_held(held, i, p, held["board"] + (" -- front sonar %d reads %.2f m" % near if near else ""),
+                         by="board")
+        return True
 
     def _glide_free(self, held: dict, i: int) -> None:
         if held.get("since") is not None:
@@ -1900,8 +2512,13 @@ class Walker:
             held["since"] = None
 
     def _glide_to(self, v, i: int, label: str, to: tuple[float, float], limits, note: dict,
-                  short_ok: float = GLIDE_SHORT_OK_M, again: bool = False) -> None:
-        """Face the point, then one straight line to it. `again`: she has driven this line already."""
+                  short_ok: float = GLIDE_SHORT_OK_M, again: bool = False, vx0: float | None = None,
+                  align_deg: float = GLIDE_ALIGN_DEG) -> None:
+        """Face the point, then one straight line to it. `again`: she has driven this line already. `vx0`: she is on her
+        way at it already, this fast (rolled on into: `roll_anchor` let it within GLIDE_ALIGN_DEG) -- no turn to face it
+        (that turn is on the spot, at speed it would be a swerve), the line from where she is, ramped on from that speed.
+        `align_deg`: standing, a line this far off her heading or less is steered into, not turned to first (a step's
+        `steer_in`, GLIDE_STEER_IN_DEG); the line laid again on the way is turned to past GLIDE_ALIGN_DEG as ever."""
         from app import robot_lanes as rl
 
         half = rl.ROBOT_BASE_LENGTH / 2.0
@@ -1911,7 +2528,7 @@ class Walker:
             return
         held: dict = {}
 
-        def lay(once: bool) -> tuple[float, float] | None:
+        def lay(once: bool, tol: float = GLIDE_ALIGN_DEG) -> tuple[float, float] | None:
             """Face the point from where she stands; the line starts there. None = this is the point (`once`: the line
             was driven before, and what is left of it lies beside or behind her)."""
             px, py, ph = self.b.pose()
@@ -1919,27 +2536,30 @@ class Walker:
             if d < GLIDE_MIN_M or (once and d < GLIDE_BEHIND_M
                                    and abs(wrap_pi(bearing - ph)) > math.radians(GLIDE_BEHIND_DEG)):
                 return None
-            self._glide_turn(v, i, label, bearing, GLIDE_ALIGN_DEG)
+            self._glide_turn(v, i, label, bearing, tol)
             if hasattr(self.b, "reyaw"):
                 self.b.reyaw()
             px, py, _h = self.b.pose()
             return (px, py) if math.hypot(to[0] - px, to[1] - py) >= GLIDE_MIN_M else None
 
-        a = lay(again)
+        a = (x, y) if vx0 is not None else lay(again, align_deg)
         if a is None:
             return
         filt = PoseFilter(self.map_fit(), GLIDE_HOLD_POSE_M)
         last_good: tuple[float, float, float] | None = None
         across = 0.0                                     # metres added across the line: where the board puts her
         short_since: float | None = None
-        prev, t_prev = (0.0, 0.0), time.monotonic()
+        prev, t_prev = (float(vx0 or 0.0), 0.0), time.monotonic()
         moving: list[tuple[float, float, float, float, float, float]] = []
         drove = 0.0
         cap = 15.0 + 4.0 * math.hypot(to[0] - a[0], to[1] - a[1]) / limits.v_max
         last_off: float | None = None
         jumped_off = 0.0                                 # the board's jumps across, left out
         while True:
-            raw, pts = self.b.pose(), self.scan()
+            # the lidar first, then the pose: a frame that stalls (`_laser` waits up to ~13 s) must not leave this tick
+            # steered by the pose from before it (review 25 Nov: in the simulator she ended 0.37 m from the point)
+            pts = self.scan()
+            raw = self.b.pose()
             now = time.monotonic()
             el = now - t_prev
             dt = max(0.05, min(0.3, el))
@@ -2015,10 +2635,30 @@ class Walker:
                 prev, t_prev, moving, last_good, across = (0.0, 0.0), time.monotonic(), [], None, 0.0
                 last_off, jumped_off = None, 0.0
                 continue
-            if self._board_event():
+            kinds = self._board_kinds()
+            if kinds and (not self.patience_s or kinds - GLIDE_HOLD_EVENTS):
                 self._glide_set(v, 0.0, 0.0, what)
                 raise Stop("%s: board event (bumper?)" % what)
+            # where she is for a hold's way out, as the stall check sees it: by the wheels AND by the board's own pose
+            # (wheels that go round against something move nothing on the board -- free only when both have moved)
+            here = filt.odometry(raw) + (tuple(board_raw[:2]) if board_raw is not None else filt.odometry(raw))
             gap = None if front is None else front - half
+            if kinds:
+                # the board's PATH_OCCUPIED / ROBOT_BLOCKED with a patience: stood at 0 till its front sonars and the strip
+                # are clear, then on at her speed -- no creep (GLIDE_HOLD_EVENTS above)
+                self._board_hold(held, here, kinds)
+            if held.get("board"):
+                self._glide_set(v, 0.0, 0.0, what)
+                prev, moving, short_since = (0.0, 0.0), [], None
+                if self._board_held(held, i, raw, what, gap is None or gap >= GLIDE_GO_M):
+                    time.sleep(0.1)
+                    continue
+            if held.get("hold_until") is not None and now < held["hold_until"]:
+                self._glide_set(v, 0.0, 0.0, what)
+                prev, moving, short_since = (0.0, 0.0), [], None
+                self._glide_held(held, i, raw, held["hold_why"], by=held["hold_by"])
+                time.sleep(0.1)
+                continue
             if gap is not None and gap < (GLIDE_GO_M if held.get("since") is not None else GLIDE_HOLD_M):
                 self._glide_set(v, 0.0, 0.0, what)
                 prev, moving = (0.0, 0.0), []
@@ -2031,7 +2671,14 @@ class Walker:
                 self._glide_held(held, i, raw, "something %.2f m ahead" % gap)
                 time.sleep(0.1)
                 continue
-            self._glide_free(held, i)
+            mark = held.get("hold_mark")
+            if mark is not None and min(math.hypot(here[0] - mark[0], here[1] - mark[1]),
+                                        math.hypot(here[2] - mark[2], here[3] - mark[3])) < GLIDE_FREED_M:
+                # a hold of the board's / a stall not got out of yet: on again at a creep, its clock running on
+                self._glide_held(held, i, raw, held["hold_why"], by=held["hold_by"])
+            else:
+                held.update(hold_until=None, hold_mark=None, stalls=0, creep=False)
+                self._glide_free(held, i)
             short_since = None
             drove += dt
             if drove > cap:
@@ -2045,10 +2692,32 @@ class Walker:
                     and (math.hypot(ox - moving[0][1], oy - moving[0][2]) < CREEP_STALL_M
                          or math.hypot(bx - moving[0][4], by - moving[0][5]) < CREEP_STALL_M):
                 self._glide_set(v, 0.0, 0.0, what)
-                raise Stop("%s: asked to go and not moving (caught on something below the lidar?)" % what)
-            prev = (0.0, 0.0) if self._glide_set(v, cmd.vx, cmd.omega, what) else (cmd.vx, cmd.omega)
+                # the sonars are asked here, standing, at the moment of the stall (the patience's tries left only)
+                near = (self._front_sonar_near() if self.patience_s and held.get("stalls", 0) < GLIDE_STALL_TRIES
+                        else "")
+                if near:
+                    # the strip clear, the wheels not going, and a front sonar seeing something near her: the base holding
+                    # for it -- stood, then a creep again (GLIDE_HOLD_EVENTS above)
+                    held["stalls"] = held.get("stalls", 0) + 1
+                    held["creep"] = True
+                    self._glide_hold_on(held, now, here, "asked to go and not moving with nothing in the strip ahead "
+                                        "(front sonar %d reads %.2f m: the board holding for it)" % near, "stall")
+                    prev, moving = (0.0, 0.0), []
+                    continue
+                # the sonars clear or unread (or the tries spent): the stop at once, as before 26 Nov -- an E-stop
+                # pressed mid-glide is this very stall, and the board does not report it (review 26 Nov round 6)
+                raise Stop("%s: asked to go and not moving (caught on something below the lidar?)%s%s" % (
+                    what, " -- %d tries" % (held["stalls"] + 1) if held.get("stalls") else "",
+                    " -- the front sonars read clear (an E-stop pressed?)" if near is False
+                    else " -- the front sonars could not be read" if near is None else ""))
+            # out of a stall's hold (a sonar's): no faster than a creep until she is free of it -- a board hold's way out
+            # is at her speed (its sonars and strip were clear for GLIDE_SONAR_CLEAR_S before it let her go)
+            vx = min(cmd.vx, GLIDE_RETRY_SPEED) if held.get("creep") else cmd.vx
+            prev = (0.0, 0.0) if self._glide_set(v, vx, cmd.omega, what) else (vx, cmd.omega)
             time.sleep(0.05)
         self._glide_set(v, 0.0, 0.0, what)
+        if held.get("hold_mark") is not None:
+            self._glide_free(held, i)                    # at the point with a hold still open: she is not held
         note["jumps"] += filt.jumps
         note["held_off"] = tuple(round(c, 3) for c in filt.corr) if filt.holding else None
 
@@ -2062,16 +2731,21 @@ class Walker:
         label = step.get("label") or "turn"
         self._drop_events("step %d" % i)
         with VelocitySession(self._sdk()) as v:
-            self._glide_turn(v, i, label, math.radians(float(step["face"])), 2.0)
+            # its own rate when it asks one (the guests' turns, 0.6 since 26 Nov: event_tour.TURN_ONLY_W_SPIN)
+            self._glide_turn(v, i, label, math.radians(float(step["face"])), 2.0, w_spin=step.get("w_spin"))
         x, y, h = self.b.pose()
         self.say("step %d %s: facing %.0f° at (%.2f, %.2f)" % (i, label, math.degrees(h), x, y))
 
-    def _glide_turn(self, v, i: int, label: str, yaw: float, tol_deg: float) -> None:
+    def _glide_turn(self, v, i: int, label: str, yaw: float, tol_deg: float, w_spin=None) -> None:
         """On the spot to `yaw`, the shorter way, one move: looked ahead of every tick (the arms' rectangle round the
-        turn still to come), waited for when someone stands in it. Behind her nobody looks: the bumper stops it."""
+        turn still to come), waited for when someone stands in it. Behind her nobody looks: the bumper stops it.
+        `w_spin`: a look turn step's own cruise rate (`glide_w_spin`); None = GLIDE_W_SPIN."""
         from app import robot_lanes as rl
 
-        limits = replace(rl.DriveLimits(), w_spin=GLIDE_W_SPIN, spin_slow_deg=GLIDE_SPIN_SLOW_DEG)
+        # no rate of its own: the glide's (`_glide`'s `_glide_w`, its step's `w_spin`), else GLIDE_W_SPIN
+        limits = replace(rl.DriveLimits(), w_spin=glide_w_spin(w_spin if w_spin is not None
+                                                                else getattr(self, "_glide_w", None)),
+                         spin_slow_deg=GLIDE_SPIN_SLOW_DEG)
         what = "step %d %s turn" % (i, label)
         # by the board's heading even when the line goes by the wheels: they under-read a turn (GLIDE_ODO_TURN)
         here = getattr(self.b, "raw", self.b.pose)
@@ -2097,13 +2771,28 @@ class Walker:
                     self._glide_set(v, 0.0, 0.0, what)
                     raise Stop("%s: asked for %.0f° and the board's heading says %.0f° of %.0f° -- stopped" % (
                         what, math.degrees(asked), math.degrees(abs(turn) - left), math.degrees(abs(turn))))
-            if self._board_event():
+            kinds = self._board_kinds()
+            if kinds and (not self.patience_s or kinds - GLIDE_HOLD_EVENTS):
                 self._glide_set(v, 0.0, 0.0, what)
                 raise Stop("%s: board event (bumper?)" % what)
+            if kinds:
+                # the board's PATH_OCCUPIED / ROBOT_BLOCKED with a patience: stood at 0 till its front sonars and the
+                # turn's sweep are clear (GLIDE_HOLD_EVENTS above)
+                self._board_hold(held, left, kinds)
+            if held.get("board"):
+                self._glide_set(v, 0.0, 0.0, what)
+                prev_w = 0.0
+                ahead = sign * min(abs(left), math.radians(GLIDE_SWEEP_DEG))
+                if self._board_held(held, i, p, what, rl.turn_sweep_gap(pts, ahead) >= TURN_SWEEP_MIN_M):
+                    time.sleep(0.1)
+                    continue
             # the target as turn_command sees it: never more than 140 deg off, so its "shorter way" is ours
             aim = wrap_pi(p[2] + sign * max(math.radians(-140.0), min(left, math.radians(140.0))))
             cmd = rl.turn_command(p[2], aim, prev_w, dt, limits=limits, tol_deg=tol_deg)
             if cmd.done:
+                if held.get("hold_mark") is not None:
+                    self._glide_free(held, i)            # turned with a hold still open: she is not held
+                    held.update(hold_until=None, hold_mark=None)
                 self._glide_set(v, 0.0, 0.0, what)
                 if prev_w == 0.0:
                     return
@@ -2122,7 +2811,12 @@ class Walker:
                     math.degrees(cmd.err), gap))
                 time.sleep(0.1)
                 continue
-            self._glide_free(held, i)
+            if held.get("hold_mark") is not None and held["hold_mark"] - left < math.radians(GLIDE_TURN_FREED_DEG):
+                # a hold of the board's not turned out of yet: on again, its clock running on
+                self._glide_held(held, i, p, held["hold_why"], by=held["hold_by"])
+            else:
+                held.update(hold_until=None, hold_mark=None)
+                self._glide_free(held, i)
             spun += dt
             if spun > 25.0:
                 self._glide_set(v, 0.0, 0.0, what)
@@ -2207,21 +2901,39 @@ class Walker:
         x, y, h = self.b.pose()
         self.say("%s: out at (%.2f, %.2f) %.0f°, %s" % (why, x, y, math.degrees(h), self.b.power().get("dockingStatus")))
 
-    def forward(self, step: dict, i: int) -> None:
+    def forward(self, step: dict, i: int, roll_into: dict | None = None) -> None:
         """`{"forward": m}`: straight ahead `m` metres from where it stands (FORWARD_* above),
         off the dock too (the drive out is this same straight line). Distance is the pose's
         progress along the heading it started on; the lidar strip ahead holds it for whoever
         stands there (for the route's `patience_s`, else STUCK_S), and a pose jump, a board
-        event, a stall or the time it may take stop it where it is."""
+        event, a stall or the time it may take stop it where it is.
+
+        `roll_into` (rolls_through "roll": the after-box glide that comes next, card 1's walk out of the box and on to the
+        corner -- owner 25 Nov ~21:00 "1 กับ 2 รวมกันเลยไม่ต้องหยุด", ~21:35 "ทำไมไม่เดินไปจุดที่สองเลยจะเดินสองรอบทำไม"): at its
+        speed to the end -- no ease-off over the last 15 cm (20:30: 3 s at 0.04 m/s) --, every hold of its own to that
+        end, and the after-box gate asked of its own last ROLL_GATE_M (`roll_anchor`). Passed: its velocity session is
+        not stopped but handed on, still driving, to that glide (`self._roll`); not: it stops at its end as ever (the
+        board's action left to the glide's session, no wait for it to go idle) and the gate is the run's, standing."""
         from app import robot_lanes as rl
         from app.slamware_sdk import VelocitySession
 
-        want = min(float(step["forward"]), FORWARD_MAX_M)
+        hold = step.get("hold_line") is True
+        want = min(float(step["forward"]), FORWARD_HOLD_LINE_MAX_M if hold else FORWARD_MAX_M)
         label = step.get("label") or "forward"
         if want <= 0.0:
             return
-        vmax = min(float(step.get("speed") or FORWARD_SPEED), FORWARD_SPEED_MAX)
+        vmax = min(float(step.get("speed") or FORWARD_SPEED), FORWARD_HOLD_LINE_SPEED_MAX if hold else FORWARD_SPEED_MAX)
+        # `meet_after_m`: the meet only once this far along (30 Nov: card 1's line to Khun Miki -- a person crossing in
+        # front of her at the gate is waited for, not given his hand)
+        meet_from = max(0.0, float(step.get("meet_after_m") or 0.0))
         right_clear = max(0.0, float(step.get("right_clear_m") or 0.0))
+        aside_stop = FORWARD_ASIDE_STOP_M                # `aside_stop_m`: an open-lobby line's own (FORWARD_ASIDE_STOP_MAX_M)
+        try:
+            asked_aside = float(step["aside_stop_m"]) if step.get("aside_stop_m") is not None else None
+        except (TypeError, ValueError):
+            asked_aside = None
+        if asked_aside is not None and math.isfinite(asked_aside):
+            aside_stop = min(FORWARD_ASIDE_STOP_MAX_M, max(FORWARD_ASIDE_STOP_M, asked_aside))
         # `"short_ok": false` (a walk out of the box, owner 23 Nov): no "near enough" -- something ahead within
         # FORWARD_SHORT_OK_M of the end holds it as anywhere else (review 23 Nov: 0.2 m short counted as out)
         short_ok = step.get("short_ok") is not False
@@ -2260,7 +2972,19 @@ class Walker:
                              % (i, label, off, meter.jumps))
                     self.event(pose_disagree=i, m=round(off, 3), jumps=meter.jumps)
 
-        meter = LineMeter((x0, y0, h0), self.odo())
+        ref = h0
+        if hold and step.get("line_deg") is not None:
+            try:
+                asked_line = math.radians(float(step["line_deg"]))
+            except (TypeError, ValueError):
+                asked_line = None
+            if asked_line is not None and math.isfinite(asked_line) and \
+                    abs(wrap_pi(asked_line - h0)) <= math.radians(FORWARD_LINE_DEG_MAX):
+                ref = asked_line                         # the plan's line, from where she sets out
+            else:
+                self.say("step %d %s: the line asked (%s°) is not within %.0f° of her heading %.1f° -- holding her own"
+                         % (i, label, step.get("line_deg"), FORWARD_LINE_DEG_MAX, math.degrees(h0)))
+        meter = LineMeter((x0, y0, ref), self.odo(), turned0=wrap_pi(h0 - ref))
         jumped = False
         line_note()                                      # the dock pose, before a wheel turns
         done, vx = 0.0, 0.0
@@ -2271,22 +2995,38 @@ class Walker:
         held_said = False
         still_since: float | None = None
         ended = "done"
+        roll = roll_into is not None
+        # `roll`: the after-box gate, asked as `run` asks it of that step (`gate_on_map`): none with mapping on
+        gated = roll and not self.mapping_on and needs_map([roll_into])
+        fit_gate = gated and self.min_fit > 0.0
+        frames: list = []                                # `roll`: (board pose, wheels, fit) of its last ROLL_GATE_M
+        handed: _Roll | None = None
         try:
-            with VelocitySession(self._sdk()) as v:
+            with contextlib.ExitStack() as stack:
+                # (review 25 Nov: opened with wait_idle_s 0 whenever it rolled, a stop by error left the board's action
+                # without the wait for it to drop -- now the default; 0 only on a normal end, below)
+                v = stack.enter_context(VelocitySession(self._sdk()))
+
                 def halt(why: str, kind: type = Stop) -> Stop:
                     v.set(0.0, 0.0)
                     return kind("step %d %s: %s (%.2f of %.2f m)" % (i, label, why, done, want))
 
                 while True:
                     p = self.b.pose()
+                    # the wheels beside the board's pose, read at once (the roll's anchor pairs the two), near the end
+                    wheels = self._glide_odo() if roll and want - done <= ROLL_GATE_M + 0.15 else None
                     now = time.monotonic()
                     dt, t_last = now - t_last, now
-                    asked += vx * dt                         # what was being asked since the last read
+                    # the same capped tick as the meter (second review: a slow read inflated these two into "a pose
+                    # that slides" / "N s of driving" right after a gap the walk now drives on from)
+                    coast = min(dt, FORWARD_COAST_S)
+                    asked += vx * coast                      # what was being asked since the last read
                     if held_since is None:
-                        moving_s += dt
+                        moving_s += coast
                     # the distance is the wheels' (LineMeter; FORWARD_ASIDE_STOP_M above): a relocalization is said,
                     # not stopped for -- unless there is no odometry and it is past POSE_LOST_M (the wrong map)
-                    moved, jump = meter.update(p, self.odo() if meter.by == "odometry" else None, vx, dt, vmax)
+                    moved, jump = meter.update(p, self.odo() if meter.by == "odometry" else None, vx,
+                                               min(dt, FORWARD_COAST_S), vmax)
                     for note in meter.pop_notes():
                         self.say("step %d %s: %s" % (i, label, note))
                     if jump is not None:
@@ -2297,7 +3037,7 @@ class Walker:
                                  "the %s" % (i, label, jump, dt, "wheels" if meter.by == "odometry" else "speed asked"))
                         self.event(pose_jump=i, m=round(jump, 3), by=meter.by)
                     done = meter.ahead
-                    if abs(meter.turned) > math.radians(FORWARD_JUMP_DEG) or abs(meter.aside) > FORWARD_ASIDE_STOP_M:
+                    if abs(meter.turned) > math.radians(FORWARD_JUMP_DEG) or abs(meter.aside) > aside_stop:
                         raise halt("off its own line by the %s: %.2f m aside, %.0f° turned" % (
                             meter.by, meter.aside, math.degrees(meter.turned)))
                     left = want - done
@@ -2317,9 +3057,12 @@ class Walker:
                     if moving_s > want / vmax * 2.0 + 10.0:
                         raise halt("%.0f s of driving and not there" % moving_s)
                     pts = self.scan()
+                    if roll and left <= ROLL_GATE_M:
+                        fit = self.map_fit() if fit_gate else None
+                        frames.append((p, wheels, fit.score(p, pts) if fit is not None else None))
                     front = rl.front_distance(pts, half_width=CREEP_HALF_WIDTH, max_range=2.5)
                     gap = None if front is None else front - rl.ROBOT_BASE_LENGTH / 2
-                    if meet is not None and gap is not None and gap < meet:
+                    if meet is not None and gap is not None and gap < meet and done >= meet_from:
                         vx = 0.0
                         v.set(0.0, 0.0)
                         ended = "met someone %.2f m ahead after %.2f m" % (gap, done)
@@ -2358,19 +3101,45 @@ class Walker:
                                        % (now - still_since))
                     else:
                         still_since = None
-                    # ease off over the last 15 cm: a stop where it was asked, not past it
-                    target = vmax if left > 0.15 else 0.06
+                    # ease off over the last 15 cm: a stop where it was asked, not past it -- unless it rolls on
+                    # into a glide (`roll`): where the box's mouth is passed matters to nobody
+                    target = vmax if (roll or left > 0.15) else 0.06
                     vx = min(target, vx + 0.03) if target > vx else target
-                    if v.set(vx, 0.0):
-                        # The action had to be taken up again: the board answered operation_fail (B or
-                        # the robot's own screen took it away -- they DELETE the board's action, no
-                        # signal reaches us) or a gap past the watchdog. Either way a person or the
-                        # board stopped it; driving on is what VelocitySession would do (review 10 Nov).
+                    w = 0.0
+                    if hold and vx > 0.0:
+                        # (HOLD_K_*: back onto its own line by the line meter's turned + aside -- left = positive)
+                        w = max(-HOLD_W_MAX, min(HOLD_W_MAX, -(HOLD_K_TURN * meter.turned + HOLD_K_ASIDE * meter.aside)))
+                    if v.set(vx, w):
                         vx = 0.0
-                        raise halt("the board's velocity action was taken away (B / the robot's screen, "
-                                   "or a gap past its watchdog) -- stopped")
+                        if _taken(v):
+                            # the board answered operation_fail: B or the robot's own screen took it away (they
+                            # DELETE the board's action, no signal reaches us) -- a person stopped it; driving on is
+                            # what VelocitySession would do (review 10 Nov)
+                            raise halt(TAKEN_AWAY)
+                        # a gap past the watchdog (a slow read -- `_laser` waits up to ~13 s): the board stood her and
+                        # the session took the action up with a zero -- on from standstill, as a glide goes on
+                        # (`_glide_set`). Review 25 Nov: this was "taken away (B / the robot's screen ...)", which the
+                        # phone reads as a person's stop (event_walk.kind_of), and the walk out of the box ended there.
+                        self.say("step %d %s: no command reached the board for over a second (a slow read) -- on "
+                                 "from standstill" % (i, label))
                     time.sleep(0.1)
-                v.set(0.0, 0.0)
+                if roll and ended == "done":
+                    q = self.b.quality() if gated else None
+                    anchor, why = roll_anchor(frames, q, self.min_quality, self.min_fit if fit_gate else None,
+                                              roll_into["glide"][0])
+                    if anchor is not None:
+                        # held by the walker at once: from here a stop anywhere is `_drop_roll`'s zero (run)
+                        self._roll = handed = _Roll(stack.pop_all(), v, vx, *anchor, q)
+                        ended = "done, rolling on into step %d at %.2f m/s (the after-box gate on the way: %s)" % (
+                            i + 1, vx, "not asked" if not gated else "Q%d%s" % (handed.q, "" if handed.fit is None
+                                                                                 else ", the lidar's fit %.2f" % handed.fit))
+                    else:
+                        self.say("step %d %s: not rolling on into step %d: %s -- it stops at its end" % (
+                            i, label, i + 1, why))
+                if handed is None:
+                    v.set(0.0, 0.0)
+                    if roll:
+                        v.wait_idle_s = 0.0                  # the glide's own session takes the action up
         except _Jumped:
             jumped = True
             raise
@@ -2451,18 +3220,48 @@ class Walker:
             i, label, x, y, math.degrees(yaw), power.get("isCharging")))
         self.event(docked=i)
 
+    def _laser(self) -> dict:
+        """One lidar frame over the SDK port. An SdkError on a connection that is still open (no answer in time, a
+        refused or torn answer) = the frame read once more ON THE SAME CONNECTION -- a second error is the walk's
+        (25 Nov ~20:00: three practice walks ended mid-glide on one SdkError; standing, 737 reads in 90 s had none).
+        Never a new connection: a glide's VelocitySession holds this one, and closing it under the session stopped
+        the walk "Bad file descriptor" (~20:40). Late answers are skipped by request_id (SlamwareSdk.call). A
+        connection the board closed, or a socket error, is the walk's at once."""
+        from app.slamware_sdk import SdkError, laser_scan
+
+        try:
+            return laser_scan(self._sdk())
+        except SdkError as e:
+            if "closed" in str(e):
+                raise
+            first = e
+        # 21:10 25 Nov: "no answer within 3.0 s" twice in a row ended card 1's walk to the corner -- an answer that is
+        # slow comes again up to twice more, LASER_RETRY_S each (her velocity session's watchdog holds her meanwhile);
+        # a refused or torn answer is read once more only
+        tries = 2 if "no answer" in str(first) else 1
+        self.say("(the lidar read failed: %s: %s -- read again on the same connection, %s)"
+                 % (type(first).__name__, str(first)[:120], "up to twice more" if tries == 2 else "once more"))
+        for k in range(tries):
+            time.sleep(0.05)
+            try:
+                return laser_scan(self._sdk(), LASER_RETRY_S)
+            except SdkError as e:
+                if "closed" in str(e) or k == tries - 1:
+                    raise
+                self.say("(the lidar read failed again: %s -- once more)" % str(e)[:120])
+        raise first
+
     def scan(self):
         """Robot-frame lidar points (x forward, y left) over the SDK port. A
         frame under SCAN_MIN_PTS is read again (drive_route: "a short frame is
         not 'no room': read again"), and a second one is a Stop -- not driven,
         and not turned, on "nothing there"."""
         from app import robot_lanes as rl
-        from app.slamware_sdk import laser_scan
 
-        pts = rl.scan_points(laser_scan(self._sdk()))
+        pts = rl.scan_points(self._laser())
         if len(pts) < SCAN_MIN_PTS:
             time.sleep(0.1)
-            again = rl.scan_points(laser_scan(self._sdk()))
+            again = rl.scan_points(self._laser())
             if len(again) < SCAN_MIN_PTS:
                 raise Stop("the lidar sent frames of %d and %d points (1,200-1,600 in one) -- not moving on that"
                            % (len(pts), len(again)))
@@ -2634,7 +3433,10 @@ class Walker:
         """`back_from_m`, before every long reverse (the first, and a second try's): the pose
         read after the last turn has settled must be ON the dock's line, facing out, about as
         far out as the file says (BACK_HOME_* above) -- or she does not reverse blind from
-        there. A Stop: the short way's "backing in from here" is not for 1.9 m."""
+        there. A Stop: the short way's "backing in from here" is not for 1.9 m. Passed: the pose
+        it judged and the wheels' odometry beside it are the reverse's anchor (`_reverse_from`,
+        DOCK_BY_WHEELS above)."""
+        self._reverse_from = None                        # never the anchor of a gate that did not pass
         time.sleep(BACK_HOME_SETTLE_S)
         x, y, yaw = self.b.pose()
         if abs(wrap_pi(yaw - dyaw)) > math.radians(1.5):
@@ -2660,21 +3462,82 @@ class Walker:
                 raise Stop(NOT_COME_AGAIN % (self._not_come_again, lat, out))
             raise Stop("dock: not on the dock's line to reverse from (%.2f m out for %.2f, %.2f m aside, %.1f° off) "
                        "-- not backing that far blind from there" % (out, far, lat, math.degrees(herr)))
+        # standing, the gate passed: the anchor of the reverse by the wheels -- the median of DOCK_ANCHOR_READS reads of
+        # the board's pose, the one it judged among them (the whole 1.9 m is laid from it: one read 1° off is 3 cm aside
+        # at the contacts), the heading's median taken about the dock's (tonight's dock read -179.8 and 180.5), and the
+        # wheels' reading beside them (no odometry = None: the board's pose, as before)
+        anchor = (x, y, yaw)
+        if DOCK_BY_WHEELS:
+            anchor = self._dock_anchor(anchor, dx, dy, dyaw, line, far)
+        self._reverse_from = (anchor, self._glide_odo() if DOCK_BY_WHEELS else None)
+
+    def _dock_anchor(self, first: tuple[float, float, float], dx: float, dy: float, dyaw: float, line: float,
+                     far: float) -> tuple[float, float, float]:
+        """`_ready_to_reverse`'s anchor: the median of DOCK_ANCHOR_READS reads (`first` the gate's own), read again once
+        when one lies further than DOCK_ANCHOR_SPREAD_M from it, and the median through the start gate's bars."""
+        reads: list = []
+        for attempt in (1, 2):
+            reads = [first] if attempt == 1 else [self.b.pose()]
+            for _ in range(DOCK_ANCHOR_READS - 1):
+                time.sleep(0.1)
+                reads.append(self.b.pose())
+            mid = len(reads) // 2
+            anchor = (sorted(r[0] for r in reads)[mid], sorted(r[1] for r in reads)[mid],
+                      wrap_pi(dyaw + sorted(wrap_pi(r[2] - dyaw) for r in reads)[mid]))
+            spread = max(math.hypot(r[0] - anchor[0], r[1] - anchor[1]) for r in reads)
+            if spread <= DOCK_ANCHOR_SPREAD_M:
+                break
+            self.say("dock: the board's pose, standing, read %.3f m apart in %d reads -- read again" % (spread, len(reads)))
+        else:
+            raise Stop("dock: the board's pose would not hold still standing (%.3f m apart in %d reads) -- not backing "
+                       "%.2f m blind from it" % (spread, len(reads), far))
+        ux, uy = math.cos(line), math.sin(line)
+        out, lat = (anchor[0] - dx) * ux + (anchor[1] - dy) * uy, (anchor[0] - dx) * -uy + (anchor[1] - dy) * ux
+        herr = wrap_pi(anchor[2] - dyaw)
+        if abs(lat) > BACK_HOME_START_ASIDE_M or abs(herr) > math.radians(BACK_HOME_START_YAW_DEG) \
+                or abs(out - far) > BACK_HOME_OUT_BAND_M:
+            raise Stop("dock: not on the dock's line to reverse from by the median of the standing reads (%.2f m out for "
+                       "%.2f, %.2f m aside, %.1f° off) -- not backing that far blind from there"
+                       % (out, far, lat, math.degrees(herr)))
+        return anchor
 
     def _back_home(self, dx: float, dy: float, dyaw: float, overshoot: float,
                    line: float | None = None) -> tuple[bool, str | None, bool]:
         """`back_from_m`: the long reverse onto the dock. `_back_in` with `back_to`'s two rules,
         for the same reason -- it backs further, blind: a stall counts from the first metre
         (`BACK_TO_STALL_FROM_M`: the wheels stopping anywhere out there is something behind her,
-        "blocked", and not tried again), and a jump of the board's pose under the line is a Stop
-        where she is (`_JumpGuard`). Square to the dock over the last BACK_STRAIGHT_M, and
-        stopped when it is not coming onto the line (BACK_HOME_ASIDE_STOP_M)."""
-        real, self.b = self.b, _JumpGuard(self.b, BACK_FAST_SPEED)
+        "blocked", and not tried again). Square to the dock over the last BACK_STRAIGHT_M, and
+        stopped when it is not coming onto the line (BACK_HOME_ASIDE_STOP_M). Measured by the
+        WHEELS from the start gate's pose (`_DockWheels`, DOCK_BY_WHEELS above): the board's pose
+        jumping in the box is said, not stopped for. With no odometry at the gate, by the board's
+        pose and a jump of it under the line is a Stop where she is (`_JumpGuard`), as before."""
+        start, self._reverse_from = getattr(self, "_reverse_from", None), None
+        if DOCK_BY_WHEELS and start is not None and start[1] is not None:
+            axis = wrap_pi(line - dyaw) if line is not None else 0.0
+            guard = _DockWheels(self.b, BACK_FAST_SPEED, self._glide_odo, start, axis=axis,
+                                scale=(GLIDE_ODO_SCALE, GLIDE_ODO_TURN))
+            self.say("dock: backing by the wheels from (%.2f, %.2f) %.1f° (the board's pose where it lined up)"
+                     % (start[0][0], start[0][1], math.degrees(start[0][2])))
+        else:
+            guard = _JumpGuard(self.b, BACK_FAST_SPEED)
+            if DOCK_BY_WHEELS:
+                self.say("dock: no wheel odometry from the board where it lined up -- backing by its pose (a jump "
+                         "of it stops her)")
+        real, self.b = self.b, guard
         try:
             return self._back_in(dx, dy, dyaw, overshoot, BACK_TO_STALL_FROM_M, BACK_STRAIGHT_M, line,
                                  BACK_HOME_LEAN_DEG, grace_s=BACK_STALL_GRACE_S, aside_stop_m=BACK_HOME_ASIDE_STOP_M)
         finally:
             self.b = real
+            if isinstance(guard, _DockWheels):
+                for note in guard.notes:                 # what the board's pose did meanwhile: said, after
+                    self.say("dock: %s" % note)
+                if guard.board_last is not None and guard._given is not None:
+                    bx, by_, _bh = guard.board_last
+                    gx, gy, _gh = guard._given
+                    self.say("dock: the wheels put her at (%.3f, %.3f), the board's pose reads (%.3f, %.3f) -- %.2f m "
+                             "apart, %d jump(s) of it while backing" % (gx, gy, bx, by_, math.hypot(bx - gx, by_ - gy),
+                                                                        guard.jumps))
 
     def _line_up(self, dx: float, dy: float, dyaw: float, line: float, far: float, spot: tuple[float, float],
                  tol: float) -> None:
@@ -2844,10 +3707,29 @@ class Walker:
         sought, prev = 0.0, None                           # metres ASKED since; the last tick (t, x, y, yaw)
         self._contact_past = 0.0                           # how far past the dock pose the contacts were met
         t0 = last_power = time.monotonic()
+        misses = 0                                         # the wheels' odometry not answering, in a row (DOCK_ODO_RETRIES)
         with VelocitySession(self._sdk()) as v:
             while True:
                 tick = time.monotonic()
-                x, y, yaw = self.b.pose()
+                try:
+                    x, y, yaw = self.b.pose()
+                except _OdoMissing:
+                    # one read of the wheels slower than ODO_TIMEOUT_S (review 26 Nov: it stopped the reverse mid-way):
+                    # the zero first -- she stands while it is asked again -- then the stop where she is, as before
+                    misses += 1
+                    if v.set(0.0, 0.0) and _taken(v):
+                        reason, blocked = TAKEN_AWAY, True
+                        break
+                    if misses > DOCK_ODO_RETRIES:
+                        raise
+                    self.say("dock: no reading from the wheels' odometry (%d of %d) -- standing, asking again"
+                             % (misses, DOCK_ODO_RETRIES))
+                    # on from standstill: the stand is not a stall (the stall's reads and its grace start again, as
+                    # after the watchdog's gap)
+                    vx, recent, asked_since = 0.0, [], None
+                    time.sleep(0.1)
+                    continue
+                misses = 0
                 out = (x - dx) * ux + (y - dy) * uy
                 lat = (x - dx) * nx + (y - dy) * ny
                 herr = wrap_pi(yaw - dyaw)
@@ -2863,6 +3745,8 @@ class Walker:
                 backed = math.hypot(x - x0, y - y0)
                 recent = [q for q in recent if tick - q[0] <= STALL_NET_S + 0.3] + [(tick, x, y)]
                 stopped = wheels_stopped(recent, tick)
+                # by the wheels, a slip or something giving way behind her is no stall: the board's pose beside them
+                slip = self.b.slipping(tick) if isinstance(self.b, _DockWheels) else None
                 started = grace_s <= 0.0 or (asked_since is not None and tick - asked_since >= grace_s)
                 jump = None if seeking is None or prev is None else (
                     math.hypot(x - prev[1], y - prev[2]) - BACK_FAST_SPEED * (tick - prev[0]),
@@ -2878,9 +3762,15 @@ class Walker:
                         no_seek = " (the wheels stopped once this run: not on blind)"
                     elif abs(lat) > DOCK_SEEK_ASIDE_M or abs(herr) > math.radians(DOCK_SEEK_YAW_DEG):
                         no_seek = " (%.2f m aside / %.1f° off its line: not on blind)" % (lat, math.degrees(herr))
-                if backed >= stall_from and started and stopped:
+                if backed >= stall_from and started and (stopped or slip):
                     self._dock_stalled = True                  # no seek after this, this run (DOCK_SEEK_M)
-                    if seeking is not None:
+                    if slip and not stopped:
+                        # (out is the wheels', which over-read a slip: past the dock's last BACK_SLOW_M by them, or
+                        # looking for the contacts, it is the stall's "something behind" -- not tried again)
+                        reason, blocked = ("the wheels turned %.2f m in %.1f s while the board's pose moved %.2f m "
+                                           "(the wheels slipping, or something behind giving way) after %.2f m"
+                                           % (slip[0], slip[2], slip[1], backed)), seeking is not None or out > BACK_SLOW_M
+                    elif seeking is not None:
                         # past the dock pose: the dock's body with no power, or something behind -- not pushed on
                         reason, blocked = ("the wheels stopped %.2f m past the dock pose, %.2f m into looking for the "
                                            "contacts (no contact: a dock with no power, or something behind)"
@@ -3069,7 +3959,9 @@ class Walker:
     def start_fit(self) -> float:
         """The lidar on the board's map at the board's pose, median of a few frames:
         one frame with somebody across the laser is not a lost robot."""
-        fit = MapFit(self.b.explore_map())
+        # the run's map, read once (map_fit; run() fetches it before an after-box gate) -- 20:30 25 Nov: a fresh
+        # download here was part of a 3.7 s stand at the box's mouth
+        fit = self.map_fit() or MapFit(self.b.explore_map())
         scores = []
         for _ in range(START_FIT_FRAMES):
             scores.append(fit.score(self.b.pose(), self.scan()))
@@ -3087,7 +3979,68 @@ class Walker:
                 raise Stop("the lidar does not lie on this map at the board's pose (fit %.2f < %.2f, Q%d) %s"
                            % (fit, self.min_fit, q, where))
 
+    def _turn_first(self, steps: list[dict], from_step: int) -> set[int]:
+        """`turn_first` (TURN_FIRST_MIN_M above): the walk's leading turns made now, before the gates -> the indices of
+        the steps already done (their `step` lines said); nothing to do = an empty set and the gates as ever. A Stop of
+        the turn (no room, B, the bumper, the patience) is the walk's end, as any step's."""
+        if self.mapping_on or self.go_line is not None:
+            return set()
+        pre: list[tuple[int, dict]] = []
+        glide = None
+        start = max(1, int(from_step))
+        for i, s in enumerate(steps[start - 1:], start):
+            if s.get("do") == "undock":
+                continue                                 # off the dock a no-op (on it: the gates as ever, below)
+            if s.get("do") == "turn" and s.get("turn_first") and _off_map(s) and s.get("face") is not None:
+                pre.append((i, s))
+                continue
+            if s.get("glide") and s.get("turn_first") and not s.get("after_box"):
+                glide = (i, s)
+            break
+        if not pre and glide is None:
+            return set()
+        try:
+            if self.b.current() is not None:
+                return set()                             # the gate's own Stop says it
+            if self.b.power().get("dockingStatus") == "on_dock":
+                return set()                             # the undock first, then the gates, as ever
+            # Q under the bar: no turn on a pose nobody believes -- the Q gate refuses first, as before turn_first
+            # (review 29 Nov: Q forced to 20 in the half room, the turn-first spun 178 deg and THEN said "quality 20 <
+            # 40"; the "Q < 40 at a leg's end = arrived" rules lean on the next leg's gate asking Q before any wheel turns)
+            if self.b.quality() < self.min_quality:
+                return set()
+        except Exception:                                # noqa: BLE001 -- the gates as ever
+            return set()
+        face = None
+        if glide is not None:
+            i, s = glide
+            x, y, h = self.b.pose()
+            tx, ty = float(s["glide"][0][0]), float(s["glide"][0][1])
+            if pre:
+                h = math.radians(float(pre[-1][1]["face"]))   # where the turns before it leave her
+            tol = GLIDE_STEER_IN_DEG if s.get("steer_in") is True else GLIDE_ALIGN_DEG
+            if math.hypot(tx - x, ty - y) >= TURN_FIRST_MIN_M:
+                bearing = math.atan2(ty - y, tx - x)
+                if abs(wrap_pi(bearing - h)) > math.radians(tol):
+                    face = bearing
+        if not pre and face is None:
+            return set()                                 # facing it already: nothing to turn, the gates as ever
+        self.event(turn_first=pre[0][0] if pre else glide[0])
+        self.say("turn first, then the map's gates (turn_first)")
+        done = set()
+        for i, s in pre:
+            self.step(s, i)
+            self.event(step=i)
+            done.add(i)
+        if face is not None:
+            i, s = glide
+            self.look_turn({"do": "turn", "face": round(math.degrees(face), 2), "look": True, "w_spin": s.get("w_spin"),
+                            "label": "%s (turn first)" % (s.get("label") or "glide")}, i)
+        return done
+
     def run(self, steps: list[dict], from_step: int) -> None:
+        # turn_first (TURN_FIRST_MIN_M): the leading turn now, the gates below facing the way she goes
+        skip = self._turn_first(steps, from_step)
         q = self.b.quality()
         # `after_box` steps (card 1's walk out and on to the corner in one walker, 25 Nov): not gated here, with her
         # still in the box (not on the board's map; the walk out itself never had these gates) -- at their first step
@@ -3106,6 +4059,9 @@ class Walker:
             at = [round(x0, 3), round(y0, 3)]
         except Exception:                                # noqa: BLE001 -- a staff hint, never a gate
             at = None
+        if any(s.get("after_box") for s in steps[max(0, from_step - 1):]) and needs_map(
+                [s for s in steps if s.get("after_box")]) and not self.mapping_on:
+            self.map_fit()                               # the after-box gate's map, read in the box (edit 25 Nov ~21:00)
         if self.go_line is not None:
             # --wait-go: every gate above passed, now ready and waiting -- `started` only after the go, so a walker
             # that never had it never said it set out (event_box: the walk-out's arm comes back)
@@ -3119,16 +4075,32 @@ class Walker:
         if self.mapping_on:
             self.b.mapping(True)
             self.say("mapping on (the lidar rewrites what it sees on the way)")
+        try:
+            self._run_steps(steps, from_step, skip)
+        finally:
+            self._drop_roll()
+
+    def _drop_roll(self) -> None:
+        """A walk out's session handed on and taken up by nobody (a stop, the red stop, between the two steps): its
+        zero and the wait for the board to drop it, now -- not the board's watchdog's ~1 s at speed."""
+        roll, self._roll = getattr(self, "_roll", None), None
+        if roll is not None:
+            roll.stack.close()
+
+    def _run_steps(self, steps: list[dict], from_step: int, skip=()) -> None:
         boxed_gate = False
         for i, step in enumerate(steps, 1):
-            if i < from_step:
-                continue
+            if i < from_step or i in skip:
+                continue                                 # (`skip`: turned before the gates, `_turn_first`)
             if step.get("after_box") and not boxed_gate:
                 boxed_gate = True
-                if not self.mapping_on and needs_map([step]):
+                if self._roll is not None:
+                    pass                                 # rolled on into: asked of the walk out's own last frames
+                elif not self.mapping_on and needs_map([step]):
                     self.gate_on_map("after the walk out (step %d)" % i)
             nxt = steps[i] if i < len(steps) else None
             through = rolls_through(step, nxt)
+            self._next_step = nxt                        # what a forward rolls on into ("roll": `step`)
             try:
                 try:
                     self.step(step, i, through)
@@ -3180,7 +4152,7 @@ class Walker:
         elif "creep" in step:
             self.creep(step, i)
         elif "forward" in step:
-            self.forward(step, i)
+            self.forward(step, i, roll_into=getattr(self, "_next_step", None) if through == "roll" else None)
         elif "back_to" in step:
             self.back_to(step, i)
         else:
@@ -3333,8 +4305,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--set", action="store_true", help="with --find-dock-pose: write the board's pose there when good")
     ap.add_argument("--wait-go", type=float, metavar="S",
                     help="after the gates: @@ ready, then drive only on a 'go' line on stdin within S s (NO_GO_EXIT)")
+    ap.add_argument("--stop-with-parent", action="store_true",
+                    help="stop the walk (as SIGTERM does) when the process that started it is gone (app/event_walk.py)")
     args = ap.parse_args(argv)
     stop_on_signals()                                    # before anything can move
+    if args.stop_with_parent:
+        stop_with_parent()                               # the signal handler above is what it raises
     doc, steps = load_path(args.route_file, args.path)
     board = Board()
     w = Walker(board, doc, args.map, args.register_dock)
@@ -3361,6 +4337,7 @@ def main(argv: list[str] | None = None) -> int:
     speed_before = board.speed()
     w.say("path %s: %d steps, speed was %s, Q%d, %s" % (
         args.path, len(steps), speed_before, board.quality(), board.power().get("dockingStatus")))
+    top_back_at_start(board, speed_before, w.say)
     code = 0
     try:
         w.run(steps, args.from_step)
@@ -3384,7 +4361,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:                               # noqa: BLE001
         # a board or SDK that stopped answering is a stop with a name: it used to be
         # a traceback on stdout and "exit 1" on the staff page (review 5 Nov)
-        w.say("STOP: the board stopped answering (%s)" % type(e).__name__)
+        w.say("STOP: the board stopped answering (%s: %s)" % (type(e).__name__, str(e)[:200]))
         code = 3
     finally:
         try:
@@ -3396,7 +4373,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.map:
                 board.mapping(False)
             if speed_before:
-                board.set_speed(speed_before)
+                # what it found -- unless a run killed inside a 0.6 glide left it over the board's own top (26 Nov)
+                board.set_speed(speed_to_restore(speed_before))
         except Exception as e:                           # noqa: BLE001
             w.say("(could not put the speed/mapping back: %s)" % e)
         if w.sdk is not None:

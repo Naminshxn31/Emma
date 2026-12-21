@@ -100,6 +100,7 @@ ERRORS_TH = {
     "no_package": "เครื่องนี้ไม่มีแพ็กเกจ broadlink — ไม่ได้ส่งอะไรออกไป",
     "no_hub": "ยังไม่ได้ตั้งกล่อง Broadlink (VENUE_BROADLINK_HOST / _MAC / _DEVTYPE ใน .env) — ไม่ได้ส่งอะไรออกไป",
     "hub_unreachable": "ติดต่อกล่อง Broadlink ไม่ได้ — ไม่ได้ส่งอะไรออกไป",
+    "hub_locked": "กล่อง Broadlink ถูกล็อกในแอป Broadlink (Lock device) — ปิดล็อกในแอป แล้วลองใหม่ · ไม่ได้ส่งอะไรออกไป",
     "no_ack": "ส่งสัญญาณออกไปแล้วแต่กล่องไม่ตอบ — ไม่รู้ว่าถึงอุปกรณ์ไหม: ดูห้องก่อนกดซ้ำ",
     "no_base": "VENUE_HTTP_BASE_URL ใน .env ยังไม่ได้ตั้ง หรือไม่ได้ขึ้นต้นด้วย http:// หรือ https:// — ไม่ได้ส่งอะไรออกไป",
     "timeout_before": "หมดเวลาก่อนส่ง — ไม่ได้ส่งอะไรออกไป",
@@ -530,17 +531,61 @@ def _left(deadline: float | None) -> float:
     return float("inf") if deadline is None else deadline - time.monotonic()
 
 
-def _hub(cfg: Config, deadline: float | None = None):
-    """The venue's Broadlink, authed -- None when it never answered (nothing was sent then). Never
-    starts an attempt it has no time left to finish (`deadline`, monotonic)."""
+#: The hub where it was last found by its MAC (`_rediscover`): the venue's router hands out addresses and nobody can
+#: reserve one there (owner 26 Nov). {"mac": bytes, "host": str} -- used before VENUE_BROADLINK_HOST while it answers.
+_FOUND: dict = {}
+#: Why the last `_hub` came back empty, when it knows better than "no answer" ("locked": the BroadLink app's lock).
+_HUB_WHY: dict = {"why": None}
+#: How long a look for the hub by its MAC may take (a UDP broadcast and its answers).
+DISCOVER_S = 2.5
+
+
+def _rediscover(cfg: Config, deadline: float | None = None):
+    """The hub by its MAC on this machine's network (its address changed, or it never answered): authed, or None.
+    Locked in the BroadLink app (`is_locked`, 26 Nov at the venue: auth refused) = None with _HUB_WHY "locked"."""
     import broadlink
 
+    mac = _mac(cfg.hub_mac)
+    if mac is None or _left(deadline) < DISCOVER_S + 0.5:
+        return None
+    try:
+        found = broadlink.discover(timeout=min(DISCOVER_S, max(0.5, _left(deadline) - 0.5)))
+    except Exception:                                    # noqa: BLE001 -- no broadcast here: the configured host only
+        return None
+    for dev in found:
+        if bytes(getattr(dev, "mac", b"") or b"") != mac:
+            continue
+        if getattr(dev, "is_locked", False):
+            _HUB_WHY["why"] = "locked"
+            return None
+        try:
+            dev.timeout = max(0.2, min(HUB_SOCKET_S, _left(deadline)))
+            dev.auth()
+        except Exception:                                # noqa: BLE001
+            return None
+        _FOUND.update(mac=mac, host=dev.host[0])
+        if dev.host[0] != cfg.hub_host:
+            logger.info("venue devices: the Broadlink hub answered at %s (VENUE_BROADLINK_HOST says %s) -- found by its MAC",
+                        dev.host[0], cfg.hub_host)
+        return dev
+    return None
+
+
+def _hub(cfg: Config, deadline: float | None = None):
+    """The venue's Broadlink, authed -- None when it never answered (nothing was sent then). Never
+    starts an attempt it has no time left to finish (`deadline`, monotonic). Where it was last found by its MAC
+    first, then VENUE_BROADLINK_HOST; neither answering = looked for by its MAC (`_rediscover`)."""
+    import broadlink
+
+    _HUB_WHY["why"] = None
     mac, devtype = _mac(cfg.hub_mac), _devtype(cfg.hub_devtype)
+    host = _FOUND.get("host") if (_FOUND.get("mac") == mac and mac is not None) else None
+    host = host or cfg.hub_host
     for attempt in range(HUB_ATTEMPTS):
         if _left(deadline) < 0.3:
             return None
         try:
-            hub = broadlink.gendevice(devtype, (cfg.hub_host, 80), mac)
+            hub = broadlink.gendevice(devtype, (host, 80), mac)
             # broadlink waits 10 s per UDP attempt by default: a voice turn, a press, frozen for a minute
             hub.timeout = max(0.2, min(HUB_SOCKET_S, _left(deadline)))
             hub.auth()
@@ -548,7 +593,7 @@ def _hub(cfg: Config, deadline: float | None = None):
         except Exception:                                # noqa: BLE001 -- a dropped packet, or no hub
             if attempt < HUB_ATTEMPTS - 1 and _left(deadline) > 0.5 + HUB_SOCKET_S:
                 _sleep(0.5)
-    return None
+    return _rediscover(cfg, deadline)
 
 
 def _send_broadlink(dev: Device, action: str, cfg: Config, deadline: float | None = None) -> dict:
@@ -564,6 +609,8 @@ def _send_broadlink(dev: Device, action: str, cfg: Config, deadline: float | Non
     except ImportError:
         return {"hardware": "failed", "error": "no_package"}
     if hub is None:
+        if _HUB_WHY.get("why") == "locked":
+            return {"hardware": "failed", "error": "hub_locked"}
         return {"hardware": "failed", "error": "hub_unreachable", "hint_th": route_hint(cfg.hub_host)}
     for k in range(dev.repeat):
         if k and _left(deadline) < 0.6 + HUB_SOCKET_S:

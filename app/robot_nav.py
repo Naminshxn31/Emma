@@ -527,6 +527,62 @@ async def go(session, request: str | None, *, dock: bool = False) -> dict:
     }
 
 
+# ---- a voice stop in the Emma Ceremony app's call (owner 25 Nov 2026) ----
+#
+# Rehearsal 25 Nov 20:27, card 1 of the ceremony: during her pageant wave somebody in the room
+# said "ไป ต่อ เกิน ไป แล้ว" (the mic is open while the robot moves, for exactly this), the model
+# took it for a stop -- stop_moving -> event_walk.stop_from("voice") -> the tour's stop counter
+# moved and card 1 ended "voice", cut in front of the room. The owner's order: "ไม่ฟังภาษาไทยกับ
+# คำว่าหยุด" -- in the ceremony app's call a stop from HER VOICE TOOLS is not honored at all.
+#
+# This is a DELIBERATE exception to "หยุดต้องไม่มีวันถูกตอบ busy" (CLAUDE.md), owner-ordered, for
+# the ceremony app only. The stops that stay are the ones that never pass through these tools:
+# staff's red stop (/event/stop, from either page), the robot's E-stop button, gamepad B and the
+# app's own stops, the desk STOP (main.py, which shares `stop` below). Outside the ceremony app
+# (the sales room, the Emma Event app -- card 1 pressed there too) a voice stop stops as before.
+#
+# "In the ceremony" is event_host.ceremony_now() -- the ceremony app's call is the active one --
+# the same probe the reply gate's Thai rule asks (transcript_filter `_ceremony_english_any`), so
+# the two halves of the owner's order agree on when they apply. A probe that fails is "not in
+# the ceremony": the stop goes (a broken check must never be why something did not stop).
+
+#: What the model is told. Nothing was sent, so no "sent" line; the words she must not say are
+#: quoted short (CLAUDE.md "คำสั่งกับโมเดล") -- never a whole sentence she could say instead.
+#: Say nothing: in a cue-only ceremony her reply is dropped anyway, and in the live window the
+#: room must not hear about stops, staff or buttons (ceremony.ADHOC_PROMPT_TH's own rule).
+CEREMONY_VOICE_STOP_SAY = ("ช่วงพิธีนี้ไม่รับคำสั่งหยุดจากเสียง ไม่ได้ส่งคำสั่งหยุดใดๆ หุ่นทำตามคิวของพิธีต่อ "
+                           "ห้ามพูดว่า 'หยุดแล้ว' 'ส่งคำสั่งหยุดแล้ว' หรือ 'เรียบร้อยค่ะ' "
+                           "ไม่ต้องพูดอะไรเรื่องนี้")
+
+
+def ceremony_refuses_voice_stop() -> bool:
+    """A stop from her voice (stop_moving, move_body stop, the offline stop) is not honored now:
+    the Emma Ceremony app's call is the active one. Never raises: a probe that fails is False."""
+    try:
+        from app import event_host
+
+        return bool(event_host.ceremony_now())
+    except Exception:                                    # noqa: BLE001 -- unknown = the stop goes
+        logger.exception("ceremony probe for a voice stop failed -- the stop goes")
+        return False
+
+
+def voice_stop_refused(tool: str, *, action: str | None = None) -> dict:
+    """The answer of a voice stop in the ceremony app's call: nothing stopped, nothing sent --
+    the walk, the tour, the arm, the board all as they were. One turnlog row, no words of anyone's."""
+    walking = None
+    try:
+        from app import event_walk
+
+        walking = bool(event_walk.walking())
+    except Exception:                                    # noqa: BLE001 -- the row without it
+        pass
+    _record("voice_stop_ignored", tool=tool, action=action, walking=walking)
+    logger.warning("voice stop (%s) not honored: the Emma Ceremony app's call", tool)
+    return {"ok": False, "hardware": "refused", "did": "not_stopped",
+            "error": "ceremony_voice_stop", "instruction": CEREMONY_VOICE_STOP_SAY}
+
+
 # ---- stop_moving ----
 
 
@@ -547,7 +603,9 @@ async def stop(session) -> dict:
     from app import event_walk, robot_face_link
     from app.config import settings
 
-    # the event host's own walk, if one is under way (a no-op otherwise)
+    # the event host's own walk, if one is under way (a no-op otherwise). No ceremony check HERE:
+    # the desk STOP (main.py) shares this function, and staff's stop must always go; the voice
+    # road is refused upstream, in stop_moving itself (`ceremony_refuses_voice_stop`).
     await event_walk.stop_from("voice")
     nav_ack, body_ack = await asyncio.gather(
         robot_face_link.request_stop(session, "nav", settings.robot_nav_ack_timeout_s),

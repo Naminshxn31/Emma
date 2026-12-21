@@ -11,6 +11,8 @@ What these hold down:
   gone), forgets it once docked along it or after a walk that set out on the map, never resumes
   a way back, and lets a way home past the battery floor;
 * event_host.go_home: the line = back along it (refused, in Thai, off it), none = the map's dock walk;
+  with the Emma Ceremony app on (26 Nov) only while nothing of the ceremony moves or is about to,
+  holding the order's press gate to its answer;
 * the page: the button whenever she stands off the dock, two taps, saying which way it will go.
 Nothing here moves a robot: fake bases and a fake walker.
 """
@@ -333,6 +335,33 @@ def test_home_after_a_walk_ahead_backs_along_it(event, monkeypatch):  # noqa: F8
     assert event_walk.back_line() is None                 # docked along it
 
 
+@pytest.mark.parametrize("flag", [True, False])
+def test_home_along_the_line_plays_the_catwalk_music_too(event, monkeypatch, flag):  # noqa: F811
+    """Review 27 Nov: the owner's "ตอนหุ่นกลับก็อยากให้เปิดเพลง catwalk" was the dock spot's flag, which only the map's way
+    home read (event_walk._catwalk) -- "กลับแท่น" back along the line came home in silence. Now the same flag plays it
+    there too, and ends it the same way: its hit on the dock. No flag = no music."""
+    doc = json.loads(event.read_text(encoding="utf-8"))
+    if flag:
+        doc["spots"]["dock"]["catwalk"] = True
+    event.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    event_host.reset()
+    music = []
+    monkeypatch.setattr(event_host, "_music", lambda op: music.append(op))
+    _walker(monkeypatch, FORWARD_OFF_DOCK)
+    event_walk._note_forward_line({"from": [0.0, 0.0, 90.0], "to": [0.0, 1.0, 90.0], "on_dock": True})
+    _walker(monkeypatch, DOCKS)
+
+    async def go():
+        out = await event_host.go_home()
+        assert await _settle(lambda: event_walk.current() is not None and event_walk.current().state == "arrived")
+        await asyncio.sleep(0.05)
+        return out
+
+    out = asyncio.run(go())
+    assert out["ok"] and out["way"] == "back", out
+    assert music == (["walk", "hit"] if flag else []), music
+
+
 def test_home_with_no_line_is_the_maps_dock_walk(event, monkeypatch):  # noqa: F811
     _walker(monkeypatch, DOCKS)
     routes = _routes(monkeypatch)
@@ -361,10 +390,223 @@ def test_home_off_the_line_says_why_in_thai_and_moves_nothing(event, monkeypatch
     assert asyncio.run(event_host.go_home())["way"] == "map"
 
 
-def test_home_while_the_ceremony_app_is_on_is_refused(event, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(event_host, "ceremony_now", lambda: True)
-    out = asyncio.run(event_host.go_home())
-    assert out["ok"] is False and out["error"] == event_host.CEREMONY_ERROR
+# ---- with the Emma Ceremony app on (owner 26 Nov 2026, the cards page: "มีปุ่มพัก กลับแท่นหรือปุ่มที่จำเป็น") ----------
+# Until 26 Nov "กลับแท่น" was refused in the ceremony whatever. Now it goes -- only while nothing of the ceremony moves or
+# is about to (event_host._ceremony_home_busy): pressed over a walk, card 1, a press of the order, a line, the wave, the
+# walk home would have BEEN the ceremony's stop (it stops the walk under way and puts the hand down first). And it holds
+# the order's one press gate to its answer: a step pressed in its awaits answers "busy".
+
+def _ceremony_busy(what: str):
+    """Each thing of the ceremony that moves, or is about to, as its own module keeps it. Returns what to look at after."""
+    from app import ceremony, event_order, event_pageant, event_tour
+
+    if what in ("walking", "starting"):
+        run = event_walk.Run("beside_globe", "ข้างลูกโลก")       # card 3's walk, out or in its arm's rest
+        run.state = what
+        event_walk.STATE["run"] = run
+        return run
+    if what == "tour":                                    # card 1 / the ceremony's opening between its legs
+        event_tour.STATE.update(phase="settling", ended=None, until=time.monotonic() + 60.0, owner="ceremony", seq=1)
+    elif what == "order_pressing":                        # a press of the order in flight (a walk's arm rest)
+        token = event_order.STATE["pressing"] = object()
+        return token
+    elif what == "script_press":                          # the staff page's press of the script, before the order's gate
+        ceremony.STATE["script_presses"] = 1
+    elif what == "order_running":                         # a line of the order still being said / heard
+        event_order.STATE["marks"]["1.3"] = {"state": "running", "at": time.time(), "since": time.monotonic(),
+                                             "at_step": (1, 3), "cue": "s1_greet", "error_th": None}
+    elif what in ("pageant", "pageant_asking"):           # the hand up (or its start asked)
+        if what == "pageant":
+            event_pageant.STATE.update(on=True, since=time.time(), ended_at=0.0)
+        else:
+            event_pageant.STATE["asking"] = True
+    elif what == "line":                                  # review 26 Nov: a line outside the order's marks (a spot's
+        from app import event_cues                       # reveal at the globe, a cue pressed by hand), still heard
+
+        event_cues.STATE["entering"] = 1
+    elif what == "show":                                  # a spot's reveal being started: its gesture asked, no line yet
+        event_host._SHOWING["n"] = 1
+    elif what == "arm":                                   # the globe's right hand up: "started", not yet down
+        from app import robot_body
+
+        robot_body.STATE.update(last_action="raise_right_arm", state="started", reason=None, at=time.time())
+    return None
+
+
+BUSY = {"walking": "walking", "starting": "walking", "tour": "tour", "order_pressing": "order_pressing",
+        "script_press": "order_pressing", "order_running": "order_running", "pageant": "pageant",
+        "pageant_asking": "pageant", "line": "line", "show": "show", "arm": "arm"}
+
+
+@pytest.mark.parametrize("way", ["map", "back"])
+def test_home_in_the_ceremony_goes_when_nothing_of_it_moves(event, monkeypatch, way):  # noqa: F811
+    from app import event_order
+    from tests.ceremony_app import ceremony_on
+
+    ceremony_on()
+    _walker(monkeypatch, DOCKS)
+    if way == "back":
+        event_walk._note_forward_line({"from": [0.0, 0.0, 90.0], "to": [0.0, 1.0, 90.0], "on_dock": True})
+    gate = []
+    spawn = event_walk._spawn
+
+    async def spawned(route):
+        gate.append(event_order.STATE["pressing"] is not None)   # the order's gate held up to the walk's start
+        return await spawn(route)
+
+    monkeypatch.setattr(event_walk, "_spawn", spawned)
+    routes = _routes(monkeypatch)
+    out = asyncio.run(event_host.go_home(way=way))
+    assert out["ok"] is True and out["way"] == way, out
+    assert len(routes) == 1 and (routes[0][-1].get("do") == "dock" if way == "map" else "back_to" in routes[0][0])
+    assert gate == [True]
+    assert event_order.STATE["pressing"] is None, "given back once it answered"
+
+
+@pytest.mark.parametrize("what", list(BUSY))
+def test_home_in_the_ceremony_is_refused_while_anything_of_it_moves_or_is_about_to(event, monkeypatch, what):  # noqa: F811
+    from app import event_order, event_pageant
+    from tests.ceremony_app import ceremony_on
+
+    ceremony_on()
+    _walker(monkeypatch, DOCKS)
+    routes = _routes(monkeypatch)
+    ended = []
+
+    async def end(why):
+        ended.append(why)
+
+    monkeypatch.setattr(event_pageant, "end", end)
+    kept = _ceremony_busy(what)
+    pressing = event_order.STATE["pressing"]
+    out = asyncio.run(event_host.go_home(way="map"))
+    key = BUSY[what]
+    assert out == {"ok": False, "error": "ceremony_busy", "busy": key,
+                   "error_th": event_host.CEREMONY_HOME_BUSY_TH[key]}, out
+    assert "รอ" in out["error_th"] and "หยุด" in out["error_th"]
+    # nothing of the ceremony touched: no walk spawned, the walk under way not stopped, the hand not brought down,
+    # the order's gate as it was
+    assert routes == [] and ended == []
+    if isinstance(kept, event_walk.Run):
+        assert kept.state == what and event_walk.STATE["run"] is kept
+    assert event_order.STATE["pressing"] is pressing
+
+
+def test_a_running_mark_the_order_itself_would_call_done_does_not_refuse(event, monkeypatch, tmp_path):  # noqa: F811
+    """The order's marks are settled lazily (its press, its page's poll): a walk of the order that has arrived is still
+    "running" until then. go_home reads them the order's way first -- not refused "the card is still on" for a walk
+    that is over."""
+    from app import event_order, event_script
+    from tests.ceremony_app import ceremony_on
+    from tests.test_event_order import SCRIPT
+
+    (tmp_path / "floor1_ceremony.json").write_text(json.dumps(SCRIPT, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(settings, "ceremony_file", str(tmp_path / "floor1_ceremony.json"))
+    event_script.reset()
+    ceremony_on()
+    _walker(monkeypatch, DOCKS)
+    arrived = event_walk.Run("stage_centre", "กลางเวที")
+    arrived.state = "arrived"
+    event_walk.STATE["run"] = arrived
+    event_order.STATE["marks"]["1.0"] = {"state": "running", "at": time.time(), "since": time.monotonic(),
+                                         "at_step": (1, 0), "run": arrived.id, "error_th": None}
+    out = asyncio.run(event_host.go_home(way="map"))
+    assert out["ok"] is True, out
+    assert event_order.STATE["marks"]["1.0"]["state"] == "done"
+
+
+def test_a_step_of_the_order_pressed_while_the_walk_home_sets_out_answers_busy(event, monkeypatch, tmp_path):  # noqa: F811
+    """go_home holds the order's press gate from before its first await to its answer: a walk step pressed in its awaits
+    is refused "busy" by the order itself -- never its go_spot stopping the walk home as "replaced" (or the other way)."""
+    from app import event_order, event_roam, event_script
+    from tests.ceremony_app import ceremony_on
+    from tests.test_event_order import SCRIPT
+
+    (tmp_path / "floor1_ceremony.json").write_text(json.dumps(SCRIPT, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(settings, "ceremony_file", str(tmp_path / "floor1_ceremony.json"))
+    event_script.reset()
+    ceremony_on()
+    _walker(monkeypatch, DOCKS)
+    routes = _routes(monkeypatch)
+    pressed = []
+    roam_stop = event_roam.stop
+
+    async def stop(why):                                  # go_spot's first await on the way to the dock walk
+        pressed.append(await event_order.press(1, 0))      # SCRIPT's step 1.0: walk to stage_centre
+        return await roam_stop(why)
+
+    monkeypatch.setattr(event_roam, "stop", stop)
+    out = asyncio.run(event_host.go_home(way="map"))
+    assert out["ok"] is True, out
+    assert len(pressed) == 1 and pressed[0]["ok"] is False and pressed[0]["error"] == "busy", pressed
+    assert len(routes) == 1 and routes[0][-1].get("do") == "dock"
+    assert event_order.STATE["pressing"] is None
+
+
+def test_the_order_gate_comes_back_when_the_walk_home_raises(event, monkeypatch):  # noqa: F811
+    from app import event_order, event_roam
+    from tests.ceremony_app import ceremony_on
+
+    ceremony_on()
+    _walker(monkeypatch, DOCKS)
+
+    async def boom(why):
+        assert event_order.STATE["pressing"] is not None
+        raise RuntimeError("the roam would not stop")
+
+    monkeypatch.setattr(event_roam, "stop", boom)
+    with pytest.raises(RuntimeError):
+        asyncio.run(event_host.go_home(way="map"))
+    assert event_order.STATE["pressing"] is None, "a gate held for good = every step of the order 'busy' for good"
+
+
+def test_home_outside_the_ceremony_is_as_it_was(event, monkeypatch):  # noqa: F811
+    """No ceremony app: none of the ceremony's probes is asked and the order's gate is neither read nor taken -- the walk
+    home stops what walks and puts the hand down, as since 11 Nov."""
+    from app import event_order
+
+    _walker(monkeypatch, DOCKS)
+    routes = _routes(monkeypatch)
+    token = _ceremony_busy("order_pressing")
+
+    def asked():
+        raise AssertionError("the ceremony's probes are not asked outside it")
+
+    monkeypatch.setattr(event_host, "_ceremony_home_busy", asked)
+    out = asyncio.run(event_host.go_home(way="map"))
+    assert out["ok"] is True and out["way"] == "map", out
+    assert len(routes) == 1 and event_order.STATE["pressing"] is token
+
+
+def test_the_endpoint_leaves_the_ceremony_to_go_home(event, monkeypatch):  # noqa: F811
+    """/event/home (both pages): no `ceremony_app` refusal of its own -- the way is still checked first, and go_home
+    decides; busy, its words reach the phone as they are."""
+    from fastapi.testclient import TestClient
+
+    from app import event_control_server as server
+    from tests.ceremony_app import ceremony_off, ceremony_on
+
+    walked = []
+
+    async def home(*, stops_seen, way):
+        walked.append(way)
+        return {"ok": True, "way": way, "walk": {"ok": True, "run": {"id": "r"}}}
+
+    monkeypatch.setattr(event_host, "_home", home)
+    monkeypatch.setattr(settings, "event_control_key", "staff-secret")
+    ceremony_on()
+    with TestClient(server.app) as client:
+        client.get("/ceremony-control?key=staff-secret")
+        assert client.post("/event/home", json={}).status_code == 400
+        doc = client.post("/event/home", json={"way": "map"}).json()
+        assert doc["ok"] is True and walked == ["map"], doc
+        _ceremony_busy("pageant")
+        doc = client.post("/event/home", json={"way": "back"}).json()
+        assert doc == {"ok": False, "error": "ceremony_busy", "busy": "pageant",
+                       "error_th": event_host.CEREMONY_HOME_BUSY_TH["pageant"]} and walked == ["map"]
+        ceremony_off()
+        doc = client.post("/event/home", json={"way": "back"}).json()       # out of the ceremony: as before
+        assert doc["ok"] is True and walked == ["map", "back"]
 
 
 def test_a_way_back_is_a_way_home_past_the_battery_floor(event, monkeypatch):  # noqa: F811
@@ -567,6 +809,197 @@ def test_an_unpowered_dock_is_backed_into_by_no_more_than_the_docks_own_overshoo
     assert (base.x - dx) * math.cos(h) + (base.y - dy) * math.sin(h) > -(bw.OVERSHOOT_M + bw.DOCK_SEEK_M + 0.04)
 
 
+# ---- review 26 Nov: an arm that is not the ceremony's moving; the walk home is the ceremony's own --------------------
+
+@pytest.mark.parametrize("row", ["rest", "done", "stale", "speech", "stop"])
+def test_an_arm_row_that_is_not_a_gesture_under_way_does_not_refuse(event, monkeypatch, row):  # noqa: F811
+    from app import robot_body, speech_gestures
+    from tests.ceremony_app import ceremony_on
+
+    ceremony_on()
+    _walker(monkeypatch, DOCKS)
+    _routes(monkeypatch)
+    now = time.time()
+    st = {"last_action": "raise_right_arm", "state": "started", "reason": None, "at": now}
+    if row == "rest":
+        st["last_action"] = "rest"                        # group 99 bringing it down
+    elif row == "stop":
+        st["last_action"] = "stop"
+    elif row == "done":
+        st["state"] = "done"
+    elif row == "stale":                                  # a "done" that never came: not refused for good
+        st["at"] = now - event_host.CEREMONY_HOME_ARM_S - 1.0
+    elif row == "speech":                                 # her explaining hand while she talked (speech_gestures.owns)
+        monkeypatch.setitem(speech_gestures.LAST, "action", "raise_right_arm")
+        monkeypatch.setitem(speech_gestures.LAST, "at", now - 0.2)
+    robot_body.STATE.update(st)
+    assert event_host._ceremony_home_busy() is None, row
+    out = asyncio.run(event_host.go_home(way="map"))
+    assert out["ok"] is True, out
+
+
+def test_a_reveal_at_a_spot_holds_the_walk_home_from_its_arrival_to_its_line_s_end(event, monkeypatch):  # noqa: F811
+    """_arrived_show runs once the walk is over (event_walk.walking() False): its gesture asked, its line not yet
+    playing -- "กลับแท่น" pressed in that gap would have walked her off as the hand went up. "show" until it is over,
+    and never left set (a gesture that raises)."""
+    from types import SimpleNamespace
+
+    from tests.ceremony_app import ceremony_on
+
+    ceremony_on()
+    seen = []
+
+    async def counted(run):
+        return None
+
+    async def gesture(action, **k):
+        seen.append(("gesture", event_host._ceremony_home_busy()))
+        if action == "boom":
+            raise RuntimeError("the app went away")
+        return {"ok": True}
+
+    async def line(spot_id, rec, seen_, what):
+        seen.append(("line", event_host._ceremony_home_busy()))
+        return True
+
+    monkeypatch.setattr(event_host, "_count_only", counted)
+    monkeypatch.setattr(event_host, "_gesture", gesture)
+    monkeypatch.setattr(event_host, "_spot_line", line)
+    monkeypatch.setattr(event_host, "_music", lambda *a, **k: None)
+    show = {"gesture": "raise_right_arm", "arrive": {"file": "x"}}
+    asyncio.run(event_host._arrived_show("beside_globe", show, event_walk.stops())(SimpleNamespace(state="arrived")))
+    assert seen == [("gesture", "show"), ("line", "show")], seen
+    assert event_host._SHOWING["n"] == 0 and event_host._ceremony_home_busy() is None
+    with pytest.raises(RuntimeError):
+        asyncio.run(event_host._arrived_show("x", dict(show, gesture="boom"), event_walk.stops())(
+            SimpleNamespace(state="arrived")))
+    assert event_host._SHOWING["n"] == 0
+
+
+@pytest.mark.parametrize("state,lights", [("arrived", True), ("stopped", False)])
+def test_the_globe_arrival_puts_every_light_out(event, monkeypatch, state, lights):  # noqa: F811
+    """Owner 27 Nov: "ตอนหุ่นไปถึงลูกโลก แล้วหุ่นหันแล้วก็ให้ดับไฟทั้งหมด" -- CEREMONY_LIGHTS arrive.<spot>, sent when the walk
+    to the spot ends there (its last step the turn). A walk that did not get there sends nothing."""
+    from types import SimpleNamespace
+
+    from app import event_tour
+
+    sent = []
+    monkeypatch.setattr(event_tour, "lights_moment", lambda name: sent.append(name) or True)
+
+    async def counted(run):
+        return None
+
+    async def ok(*a, **k):
+        return {"ok": True}
+
+    monkeypatch.setattr(event_host, "_count_only", counted)
+    monkeypatch.setattr(event_host, "_gesture", ok)
+    monkeypatch.setattr(event_host, "_spot_line", ok)
+    monkeypatch.setattr(event_host, "_reached_but_the_turn", lambda run, pose: False)
+    monkeypatch.setattr(event_host, "_music", lambda *a, **k: None)
+    show = {"gesture": "raise_right_arm", "arrive": {"file": "x"}}
+    asyncio.run(event_host._arrived_show("beside_globe", show, event_walk.stops())(SimpleNamespace(state=state)))
+    assert sent == (["arrive.beside_globe"] if lights else []), sent
+    # the robot's own setting: all three switches off at that moment
+    plan = event_tour.lights_plan(
+        "arrive.beside_globe:off:192.168.79.61/0,192.168.79.61/1,192.168.79.62/0;spot.beside_globe:on:192.168.79.62/0")
+    assert plan["arrive.beside_globe"] == [(False, [("192.168.79.61", 0), ("192.168.79.61", 1), ("192.168.79.62", 0)])]
+
+
+def test_the_robot_env_puts_every_light_out_at_the_globe():
+    from pathlib import Path
+
+    env = (Path(__file__).resolve().parents[1] / "data" / "robot-server" / "robot.env").read_text(encoding="utf-8")
+    line = next(l for l in env.splitlines() if l.startswith("CEREMONY_LIGHTS="))
+    from app import event_tour
+
+    plan = event_tour.lights_plan(line.split("=", 1)[1])
+    every = {t for entries in plan.values() for _on, ts in entries for t in ts}
+    assert plan["arrive.beside_globe"] == [(False, sorted(every))] or (
+        len(plan["arrive.beside_globe"]) == 1 and not plan["arrive.beside_globe"][0][0]
+        and set(plan["arrive.beside_globe"][0][1]) == every), plan["arrive.beside_globe"]
+
+
+def test_the_walk_home_plays_the_catwalk_music():
+    """Owner 27 Nov after the rehearsal: "ตอนหุ่นกลับก็อยากให้เปิดเพลง catwalk" -- the dock spot carries the flag, so
+    event_walk._catwalk plays the music as she sets out and its hit as she arrives."""
+    import json
+    from pathlib import Path
+
+    from app import event_walk, face_mirror
+
+    raw = json.loads((Path(__file__).resolve().parents[1] / "data" / "events" / "floor1_event.json").read_text(encoding="utf-8"))
+    spots = event_host._normalise(raw, {})["spots"]
+    assert spots["dock"].get("catwalk") is True
+    sent = []
+    orig = face_mirror.catwalk
+    face_mirror.catwalk = lambda op, **kw: sent.append((op, kw.get("track"))) or True
+    orig_load = event_host.load
+    event_host.load = lambda: {"spots": spots}
+    try:
+        run = event_walk.Run("dock", "แท่นชาร์จ")
+        event_walk._catwalk(run, "start")
+        run.state = "arrived"
+        event_walk._catwalk(run, "end")
+    finally:
+        face_mirror.catwalk = orig
+        event_host.load = orig_load
+    assert sent == [("walk", "walk"), ("hit", None)], sent
+
+
+WALKS_HOME = "import json, time; print('@@ ' + json.dumps({'started': True}), flush=True); time.sleep(30)"
+
+
+def test_the_walk_home_in_the_ceremony_is_named_while_it_walks(event, monkeypatch):  # noqa: F811
+    """event_host.ceremony_home_run_id -- for app/ceremony.py `_ceremony_walk`: a ceremony call that re-dials mid-walk
+    must not stop the walk home "กลับแท่น" started from the cards page as the Event's ("replaced"). Its id from the moment
+    the walk exists (go_home still on its way to its answer) to the walk's end; None after it, and for any other walk."""
+    from tests.ceremony_app import ceremony_on
+
+    ceremony_on()
+    _walker(monkeypatch, WALKS_HOME)
+    start = event_walk.start
+    inside = []
+
+    async def started(*a, **k):
+        out = await start(*a, **k)
+        inside.append(event_host.ceremony_home_run_id())  # go_home has not answered yet
+        return out
+
+    monkeypatch.setattr(event_walk, "start", started)
+
+    async def go():
+        out = await event_host.go_home(way="map")
+        rid = out["walk"]["run"]["id"]
+        during = event_host.ceremony_home_run_id()
+        await event_walk.stop("staff")
+        assert await _settle(lambda: not event_walk.walking())
+        return rid, during, event_host.ceremony_home_run_id()
+
+    rid, during, after = asyncio.run(go())
+    assert inside == [rid] and during == rid and after is None, (inside, rid, during, after)
+    # another walk of hers (the order's, card 3's) is not it
+    other = event_walk.Run("beside_globe", "ข้างลูกโลก")
+    other.state = "walking"
+    event_walk.STATE["run"] = other
+    assert event_host.ceremony_home_run_id() is None
+
+
+def test_the_walk_home_outside_the_ceremony_is_nobodys(event, monkeypatch):  # noqa: F811
+    _walker(monkeypatch, WALKS_HOME)
+
+    async def go():
+        out = await event_host.go_home(way="map")
+        during = event_host.ceremony_home_run_id()
+        await event_walk.stop("staff")
+        assert await _settle(lambda: not event_walk.walking())
+        return out, during
+
+    out, during = asyncio.run(go())
+    assert out["ok"] is True and during is None, (out, during)
+
+
 # ---- the page (last: its browser fixture holds an event loop that asyncio.run cannot share) ------------------------------------------------------------------------
 
 def _off_dock(back=None, docking="not_on_dock"):
@@ -638,4 +1071,3 @@ def test_a_back_in_that_missed_the_contacts_says_push_it_in(monkeypatch, tmp_pat
     view = run.view()
     assert view["reason_th"] == "เข้าแท่นไม่สำเร็จ" and "ไม่แน่ใจตำแหน่ง" not in view["reason_th"]
     assert "เข็นหุ่นเข้าแท่นเอง" in view["next_th"] and "เดินต่อ" not in view["next_th"]
-

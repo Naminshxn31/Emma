@@ -1,5 +1,5 @@
 {
- "_comment": "English for the Thai questions of the approved project report's FAQ (19_faq.md). Each English question is tied to its Thai question by exact text and can only bring back THAT question's approved answer -- no answer text lives here. A Thai question edited in the report no longer matches and its English drops out (logged). Robot 20 Oct: English questions could not match the Thai FAQ by words (app/project_report.py).",
+ "_comment": "English for the Thai questions of the approved project report's FAQ (19_faq.md). Each English question is tied to its Thai question by exact text and can only bring back THAT question's approved answer -- no answer text lives here. A Thai question edited in the report no longer matches and its English drops out (logged). Robot 20 Oct: English questions could not match the Thai FAQ by words (app/project_report.py). \"ask\" (11 Dec): other ways guests put the same question, any language -- robot logs and eval misses; \"chapter\" when the question is not in 19_faq.md.",
  "source_id": "project_report",
  "chapter": "19_faq.md",
  "aliases": [
@@ -13,6 +13,18 @@
    "th": "โครงการมีกี่อาคาร กี่ชั้น และกี่ยูนิต",
    "en": [
     "How many buildings, floors and units does the project have?"
+   ],
+   "ask": [
+    "How many residences does the project have?",
+    "โครงการนี้มีกี่ยูนิต",
+    "โครงการนี้มีอาคารทั้งหมดกี่หลัง",
+    "มีห้องทั้งหมดกี่ห้อง",
+    "number of buildings",
+    "number of floors",
+    "how many units in total",
+    "How many units are there?",
+    "How many unit are there?",
+    "how many condos in total"
    ]
   },
   {
@@ -70,12 +82,23 @@
    "th": "ใครเป็นผู้พัฒนาโครงการ Embassy World",
    "en": [
     "Who is the developer of Embassy World?"
+   ],
+   "ask": [
+    "Who is the developer of this project?",
+    "developer",
+    "这个项目的开发商是哪家公司？"
    ]
   },
   {
    "th": "Empire Group มีประสบการณ์และผลงานแค่ไหน",
    "en": [
     "How much experience and how many past projects does Empire Group have?"
+   ],
+   "ask": [
+    "Empire Group",
+    "Empire Group เคยทำโครงการอะไรมาบ้าง",
+    "ขอข้อมูลเพิ่มเติมเกี่ยวกับ Empire Group",
+    "Which condos has your company built in Pattaya before?"
    ]
   },
   {
@@ -88,6 +111,9 @@
    "th": "Embassy World ได้รับรางวัลอะไรบ้าง",
    "en": [
     "What awards has Embassy World won?"
+   ],
+   "ask": [
+    "awards"
    ]
   },
   {
@@ -120,12 +146,21 @@
    "th": "ใครเป็นผู้ออกแบบโครงการ",
    "en": [
     "Who designed the project? Who is the architect?"
+   ],
+   "ask": [
+    "who is the architect",
+    "architect",
+    "สถาปนิกคือใคร"
    ]
   },
   {
    "th": "Embassy One และ Embassy Life คืออะไร เกี่ยวกับ Embassy World อย่างไร",
    "en": [
     "What are Embassy One and Embassy Life, and how are they related to Embassy World?"
+   ],
+   "ask": [
+    "Embassy Life",
+    "Embassy One"
    ]
   },
   {
@@ -176,12 +211,21 @@
    "en": [
     "How close are shopping malls, supermarkets and convenience stores?",
     "Where is the nearest 7-Eleven?"
+   ],
+   "ask": [
+    "closest convenience store",
+    "nearest supermarket",
+    "nearest shopping mall"
    ]
   },
   {
    "th": "ใกล้โรงพยาบาลไหม",
    "en": [
     "Is there a hospital nearby?"
+   ],
+   "ask": [
+    "hospitals near the project",
+    "closest hospital"
    ]
   },
   {
@@ -285,6 +329,10 @@
    "th": "อาคารสูงกี่เมตร",
    "en": [
     "How tall are the buildings in metres?"
+   ],
+   "ask": [
+    "How tall are the towers?",
+    "ตึกสูงกี่เมตร"
    ]
   },
   {
@@ -316,6 +364,9 @@
    "en": [
     "How many lifts does each building have?",
     "How many elevators are there?"
+   ],
+   "ask": [
+    "how many elevators"
    ]
   },
   {
@@ -340,6 +391,11 @@
    "th": "Studio ขนาดเท่าไร มีกี่ห้อง อยู่อาคารไหน",
    "en": [
     "How big is the studio, how many are there, and which buildings are they in?"
+   ],
+   "ask": [
+    "สตูดิโอกี่ตารางเมตร",
+    "ห้องสตูดิโอใหญ่แค่ไหน",
+    "studio size"
    ]
   },
   {
@@ -347,6 +403,10 @@
    "en": [
     "How big is the 1-bedroom, and how many are there?",
     "How big is a one bedroom unit?"
+   ],
+   "ask": [
+    "ห้องหนึ่งห้องนอนขนาดเท่าไหร่",
+    "1 bedroom size"
    ]
   },
   {
@@ -354,6 +414,11 @@
    "en": [
     "How big is the 2-bedroom, how many are there, and which buildings are they in?",
     "How big is a two bedroom unit?"
+   ],
+   "ask": [
+    "ห้องสองห้องนอนขนาดเท่าไหร่",
+    "2 bedroom size",
+    "size of a 2 bedroom"
    ]
   },
   {
@@ -409,6 +474,10 @@
    "th": "ห้องมีเฟอร์นิเจอร์ให้ไหม ได้อะไรบ้าง",
    "en": [
     "Do the units come with furniture? What is included?"
+   ],
+   "ask": [
+    "furniture",
+    "เฟอร์นิเจอร์"
    ]
   },
   {
@@ -463,6 +532,10 @@
    "th": "ห้องมีแอร์กี่เครื่อง ห้องน้ำกี่ห้อง มีอ่างอาบน้ำไหม",
    "en": [
     "How many air conditioners and bathrooms does a unit have? Is there a bathtub?"
+   ],
+   "ask": [
+    "how many air conditioners",
+    "แอร์กี่ตัว"
    ]
   },
   {
@@ -483,6 +556,10 @@
     "How high is the ceiling in the room?",
     "What is the ceiling height of the units?",
     "How high is the ceiling of a unit, from floor to ceiling?"
+   ],
+   "ask": [
+    "天花板有多高？",
+    "ceiling height"
    ]
   },
   {
@@ -506,7 +583,17 @@
   {
    "th": "ห้องมุม (Corner) มีกี่ห้อง อยู่อาคารไหน",
    "en": [
-    "How many corner units are there, and in which buildings?"
+    "How many corner units are there, and in which buildings?",
+    "Do you have corner units?",
+    "Are there any corner rooms?"
+   ]
+  },
+  {
+   "th": "ห้องมุมดีกว่าห้องธรรมดาอย่างไร",
+   "en": [
+    "What is better about a corner unit?",
+    "What's special about a corner room?",
+    "Why choose a corner unit?"
    ]
   },
   {
@@ -629,6 +716,9 @@
    "th": "ล็อบบี้เป็นอย่างไร มี รปภ. หรือห้องรับพัสดุไหม",
    "en": [
     "What is the lobby like? Is there security or a parcel room?"
+   ],
+   "ask": [
+    "lobby size"
    ]
   },
   {
@@ -667,6 +757,10 @@
    "th": "มีที่เล่นสำหรับเด็กไหม ใช้ฟรีหรือเปล่า",
    "en": [
     "Is there a play area for children? Is it free?"
+   ],
+   "ask": [
+    "kids play room",
+    "Junior World อยู่ตรงไหน"
    ]
   },
   {
@@ -721,6 +815,13 @@
    "th": "มีซาวน่ากี่ห้อง ร้อนเท่าไร",
    "en": [
     "How many saunas are there, and how hot are they?"
+   ],
+   "ask": [
+    "ซาวน่ามีกี่แบบ",
+    "มีห้องซาวน่ากี่แบบ",
+    "How many saunas are there?",
+    "sauna temperature",
+    "ซาวน่าร้อนกี่องศา"
    ]
   },
   {
@@ -793,12 +894,20 @@
    "th": "สระหลักของโครงการยาวเท่าไร ลึกเท่าไร ใหญ่เท่าไร",
    "en": [
     "How long, how deep and how big is the main pool?"
+   ],
+   "ask": [
+    "pool depth",
+    "สระลึกเท่าไหร่",
+    "สระว่ายน้ำลึกเท่าไหร่"
    ]
   },
   {
    "th": "โครงการมีสระว่ายน้ำกี่สระ",
    "en": [
     "How many swimming pools does the project have?"
+   ],
+   "ask": [
+    "how many swimming pools"
    ]
   },
   {
@@ -901,6 +1010,13 @@
    "th": "โครงการมีที่จอดรถกี่คัน",
    "en": [
     "How many car parking spaces does the project have?"
+   ],
+   "ask": [
+    "停车场有多少个车位？",
+    "number of parking spaces",
+    "Is there parking?",
+    "มีที่จอดรถไหม",
+    "ที่จอดรถพอไหม"
    ]
   },
   {
@@ -913,12 +1029,22 @@
    "th": "มีที่จอดมอเตอร์ไซค์ไหม",
    "en": [
     "Is there motorbike parking?"
+   ],
+   "ask": [
+    "motorbike parking"
    ]
   },
   {
    "th": "มีที่ชาร์จรถไฟฟ้า (EV) ไหม มีกี่หัว คิดค่าบริการอย่างไร",
    "en": [
     "Is there EV charging? How many chargers, and how much does it cost?"
+   ],
+   "ask": [
+    "มี EV Charger กี่ตัว",
+    "เครื่องชาร์จ EV มีกี่เครื่อง",
+    "number of EV chargers",
+    "EV charging time",
+    "electric car charging"
    ]
   },
   {
@@ -937,12 +1063,19 @@
    "th": "ที่จอดรถอยู่ที่ไหน ชั้นใต้ดินกี่ชั้น มีที่จอดบนพื้นดินไหม",
    "en": [
     "Where is the car park? How many basement levels? Is there parking above ground?"
+   ],
+   "ask": [
+    "จอดรถตรงไหน",
+    "停车场在哪里？"
    ]
   },
   {
    "th": "ทางเข้า–ออกที่จอดรถอยู่ตรงไหน ระบบเข้าออกเป็นอย่างไร",
    "en": [
     "Where is the car park entrance and exit, and how does the access system work?"
+   ],
+   "ask": [
+    "รถเข้าที่จอดทางไหน"
    ]
   },
   {
@@ -997,6 +1130,9 @@
    "th": "Smart Home ในห้องคืออะไร มีอะไรบ้าง",
    "en": [
     "What is the smart home in the unit, and what does it include?"
+   ],
+   "ask": [
+    "smart home"
    ]
   },
   {
@@ -1057,6 +1193,9 @@
    "th": "โครงการมีระบบรักษาความปลอดภัยอะไรบ้าง มี รปภ. และกล้องวงจรปิดไหม",
    "en": [
     "What security does the project have? Are there guards and CCTV?"
+   ],
+   "ask": [
+    "security system"
    ]
   },
   {
@@ -1072,6 +1211,14 @@
     "When will construction be finished?",
     "What is the expected completion date?",
     "What is the completion date of the project?"
+   ],
+   "ask": [
+    "completion date",
+    "When is the project finishing?",
+    "completion year",
+    "project completion timeline",
+    "โครงการเสร็จปีอะไร",
+    "completion year of the project"
    ]
   },
   {
@@ -1102,6 +1249,10 @@
    "th": "ดูห้องตัวอย่างได้เมื่อไร",
    "en": [
     "When can I see a show unit?"
+   ],
+   "ask": [
+    "Can you take me to the show unit?",
+    "พาไปดูห้องตัวอย่างหน่อย"
    ]
   },
   {
@@ -1127,6 +1278,10 @@
    "en": [
     "Who are the contractor and the engineer, and what is the construction permit?",
     "Who is the contractor of this project?"
+   ],
+   "ask": [
+    "Who is the contractor",
+    "ใครเป็นคนรับเหมาก่อสร้าง"
    ]
   },
   {
@@ -1170,6 +1325,10 @@
    "en": [
     "Can I rent out daily (for example on Airbnb) or keep pets? What are the juristic person's rules?",
     "Is the project pet friendly?"
+   ],
+   "ask": [
+    "pet policy",
+    "เลี้ยงสัตว์ได้ไหม"
    ]
   },
   {
@@ -1466,6 +1625,56 @@
    "th": "อุปกรณ์และจำนวนเครื่องใน facility จะเป็นไปตามผังนี้จริงไหม",
    "en": [
     "Will the equipment and number of machines in the facilities really follow this layout?"
+   ]
+  },
+  {
+   "th": "ห้องมีกี่แบบ มีแบบแปลนอะไรบ้าง",
+   "chapter": "23_owner_review_2026-10-22.md",
+   "ask": [
+    "ห้องกี่ตารางเมตร",
+    "มีห้องแบบไหนบ้าง",
+    "มีแบบห้องอะไรบ้าง",
+    "有几种户型？"
+   ]
+  },
+  {
+   "th": "มีโรงเรียนนานาชาติใกล้โครงการไหม",
+   "chapter": "23_owner_review_2026-10-22.md",
+   "ask": [
+    "nearby schools",
+    "school nearby",
+    "nearest international school",
+    "Are there international schools nearby?",
+    "โรงเรียนใกล้โครงการ"
+   ]
+  },
+  {
+   "th": "ห้องวิวทะเลอยู่ชั้นไหน อาคารไหน",
+   "chapter": "23_owner_review_2026-10-22.md",
+   "ask": [
+    "อยากได้ห้องที่เห็นทะเลต้องเลือกชั้นไหน"
+   ]
+  },
+  {
+   "th": "มีคลินิกใกล้โครงการไหม",
+   "chapter": "22_nearby_clinics.md",
+   "ask": [
+    "nearest clinic",
+    "are there any clinics around here?"
+   ]
+  },
+  {
+   "th": "ไปกรุงเทพฯ ใช้เวลากี่ชั่วโมง",
+   "chapter": "23_owner_review_2026-10-22.md",
+   "ask": [
+    "distance to Bangkok"
+   ]
+  },
+  {
+   "th": "ระเบียงใหญ่แค่ไหน แต่ละแบบเท่ากันไหม",
+   "chapter": "23_owner_review_2026-10-22.md",
+   "ask": [
+    "balcony size"
    ]
   }
  ]

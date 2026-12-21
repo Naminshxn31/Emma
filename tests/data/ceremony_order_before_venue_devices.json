@@ -1,5 +1,5 @@
 {
- "about": "The ceremony running order as it was on 20 Nov 2026, before the venue-device steps (app/venue_devices.py) went into data/ceremony/floor1_ceremony.json. tests/test_venue_ceremony.py holds the real order, with its device steps taken out, to this byte for byte: with VENUE_DEVICES off the ceremony runs exactly as before. Edits to the order that are not device steps move this copy with them, by hand, and say so here: 23 Nov 2026, the two jokes said straight through (`chain` on s04_l09 and s06_l05, and their four notes -- owner: 'พูดต่อเนื่องเลย'). 23 Nov 2026, the opening as card 1 (owner: 'ช่วงพิธีอยู่แอปพิธีทั้งหมด'): scene 1's box tick, walk to stage_centre and greet_arm replaced by the tick 'ไฟห้องปิด ม่านปิด หุ่นพร้อมในกล่อง' and the `opening` step (scene debut); scene 2's three handshakes and its walk to beside_host taken out (the opening does them). 23 Nov 2026 evening, the owner took the countdown out of the screen's debut: the opening's note says its build, black and hit instead. 23 Nov 2026 night (second review): the box tick carries `in_box` -- it arms the opening's one walk out (app/event_box.py). 24 Nov 2026, the owner's one-answer questions: `chain` on s02_l03 (question 1), s04_l11 (the swimming joke's end), s05_l06 (question 9) and s05_l11 (question 10); s05_l07 (no demo room number) out of the order; the quotation's tick last in scene 5, with its new words.",
+ "about": "The ceremony running order as it was on 20 Nov 2026, before the venue-device steps (app/venue_devices.py) went into data/ceremony/floor1_ceremony.json. tests/test_venue_ceremony.py holds the real order, with its device steps taken out, to this byte for byte: with VENUE_DEVICES off the ceremony runs exactly as before. Edits to the order that are not device steps move this copy with them, by hand, and say so here: 23 Nov 2026, the two jokes said straight through (`chain` on s04_l09 and s06_l05, and their four notes -- owner: 'พูดต่อเนื่องเลย'). 23 Nov 2026, the opening as card 1 (owner: 'ช่วงพิธีอยู่แอปพิธีทั้งหมด'): scene 1's box tick, walk to stage_centre and greet_arm replaced by the tick 'ไฟห้องปิด ม่านปิด หุ่นพร้อมในกล่อง' and the `opening` step (scene debut); scene 2's three handshakes and its walk to beside_host taken out (the opening does them). 23 Nov 2026 evening, the owner took the countdown out of the screen's debut: the opening's note says its build, black and hit instead. 23 Nov 2026 night (second review): the box tick carries `in_box` -- it arms the opening's one walk out (app/event_box.py). 24 Nov 2026, the owner's one-answer questions: `chain` on s02_l03 (question 1), s04_l11 (the swimming joke's end), s05_l06 (question 9) and s05_l11 (question 10); s05_l07 (no demo room number) out of the order; the quotation's tick last in scene 5, with its new words. 26 Nov 2026 ~21:20: scene 7's LED-film tick relabelled -- the technology video plays by itself on the hall screen after s07_l02 (owner: 'ให้มันเปิดดูจนกว่าจะหุ่นถึงจะตอบได้'). 29 Nov 2026: scene 7's LED-page tick ('หน้าถัดไป: แดชบอร์ดคุณภาพน้ำ', Khun Miki's 'เอ็มม่า เปิดหน้าถัดไปครับ') taken out of the order (owner on the scene-flow page: 'เอาออก'); s07_l07 now follows the video tick directly. 29-30 Nov 2026 (owner: 'มีการปรับซีนให้เอาลูกโลกเริ่มกัน การ์ด 3 จะไม่มีเดินแล้ว'): the globe's clip moved to scene 1 before card 1's opening; scene 10's walk beside the globe (card 3) and its globe step out -- scene 10 is the thank-you and the hand-over. 30 Nov 2026 (owner via the iPad chat: 'บทนั้นบอกให้เอาออกแล้ว หุ่นจะไม่มีเป็นอันขาด'): s07_l07, the water-quality dashboard, out of scene 7 (and back to draft).",
  "order": [
   {
    "n": 1,
@@ -12,10 +12,15 @@
      "note_th": "ทีมไฟ/ม่านทำเอง (หุ่นยังไม่ได้คุมไฟ) · ติ๊กเมื่อห้องมืด ม่านปิด และหุ่นอยู่ในกล่อง หันออกทางประตูกล่อง แขนลง · ประตูกล่องเปิดตอนเสียงกระแทก (ทีมเวที) · ติ๊กนี้ = บอกระบบว่าหุ่นอยู่ในกล่อง: ขั้นเปิดตัวเดินออกได้ครั้งเดียว และแขนล็อกตั้งแต่ติ๊ก (ติ๊กซ้ำเมื่อหุ่นกลับเข้ากล่องจริงเท่านั้น)"
     },
     {
+     "do": "globe",
+     "label_th": "คุณมิกิวางมือบนลูกโลก → เล่นคลิปลูกโลก + เสียงในห้อง",
+     "note_th": "30 พ.ย. (เจ้าของ ~00:10: 'มีการปรับซีนให้เอาลูกโลกเริ่มกัน การ์ด 3 จะไม่มีเดินแล้ว'): ขั้นแรกของพิธีหลังห้องพร้อม — กดตอนมือคุณมิกิอยู่บนลูกโลก คลิปเล่นบนลูกโลก (app/globe_clip.py) เสียงออกจอห้อง · หุ่นยังอยู่ในกล่อง ไม่พูด · ต่อด้วยการ์ด 1 (หุ่นออกจากกล่องเดินตรงมาจับมือคุณมิกิข้างลูกโลก) · เดิม (26 พ.ย.) อยู่ฉาก 10 หลังการ์ด 3 · เครื่องลูกโลกยังไม่ตั้ง/ไม่ตอบ = ข้ามขั้นนี้ ทีมจอเล่นเองแบบเดิม"
+    },
+    {
      "do": "opening",
      "scene": "debut",
      "label_th": "เปิดตัว (การ์ด 1)",
-     "note_th": "กดครั้งเดียว (แตะสองครั้ง): จอเปิดตัว ดนตรีขึ้น → จอมืด → เสียงกระแทก → หุ่นเดินออกจากกล่อง แขนลง → หยุดนิ่งแล้วยกมือโบก + พูดประโยคเปิดตัว มือลง → ไปจับมือคุณมิกิ → แขก 3 จุด → กลับข้างคุณมิกิ · ทีมเวทีเปิดประตูกล่องตอนเสียงกระแทก (ประตูเปิดไม่สุด = หุ่นรอ 45 วิแล้วหยุด ไม่โบก ไม่ไปต่อ) · มีอะไรผิดกดหยุดสีแดง แล้วทำส่วนที่เหลือเองจากปุ่มในขั้นนี้ · Emma ไม่พูดอะไรนอกจากประโยคเปิดตัว"
+     "note_th": "30 พ.ย. (เจ้าของ): กดครั้งเดียว (แตะสองครั้ง): จอเปิดตัว ดนตรีขึ้น → จอมืด → เสียงกระแทก → หุ่นเดินออกจากกล่อง แขนลง → หมุนช้าซ้ายเข้าแนวช่องเสา → เดินตรงไปลูกโลก พร้อมยกมือโบก + พูดประโยคเปิดตัว มือลงก่อนถึง → หันขวาเล็กน้อย เดินเข้าหาคุณมิกิ (ยืนข้างลูกโลก ฝั่งขวาของหุ่น) → จับมือ + 'Hello, Khun Miki! Thank you for welcoming me ...' → ออกทางช่องเสาเดิม → แขก 2 จุด (จับมือ + ทักชื่อ) → จบหน้ากล่อง (จุดการ์ด 2) · ไม่มีการ์ด 3 แล้ว · เดิม: กดครั้งเดียว (แตะสองครั้ง): จอเปิดตัว ดนตรีขึ้น → จอมืด → เสียงกระแทก → หุ่นเดินออกจากกล่อง แขนลง → หยุดนิ่งแล้วยกมือโบก + พูดประโยคเปิดตัว มือลง → ไปจับมือคุณมิกิ → แขก 3 จุด → กลับข้างคุณมิกิ · ทีมเวทีเปิดประตูกล่องตอนเสียงกระแทก (ประตูเปิดไม่สุด = หุ่นรอ 45 วิแล้วหยุด ไม่โบก ไม่ไปต่อ) · มีอะไรผิดกดหยุดสีแดง แล้วทำส่วนที่เหลือเองจากปุ่มในขั้นนี้ · Emma ไม่พูดอะไรนอกจากประโยคเปิดตัว"
     }
    ]
   },
@@ -156,17 +161,8 @@
     },
     {
      "do": "manual",
-     "label_th": "วิดีโอเทคโนโลยี (ทีมจอ LED เล่น)",
-     "note_th": "คู่มือภาพบนจอ S07-C02: เล่นหลัง Emma พูดจบ ค้างเฟรมสรุปเมื่อจบ"
-    },
-    {
-     "do": "manual",
-     "label_th": "หน้าถัดไป: แดชบอร์ดคุณภาพน้ำ (ทีมจอ LED เปลี่ยน)",
-     "note_th": "คุณมิกิพูด 'เอ็มม่า เปิดหน้าถัดไปครับ' — หุ่นไม่ได้คุมจอ LED"
-    },
-    {
-     "do": "cue",
-     "cue": "s07_l07"
+     "label_th": "วิดีโอเทคโนโลยี — เล่นเองบนจอห้องหลังบท (ไม่ต้องให้ทีมจอ LED เล่น)",
+     "note_th": "26 พ.ย. ~21:20 (เจ้าของ): จอห้องเล่นวิดีโอเองหลัง Emma พูดจบ ระหว่างนั้น Emma ไม่ตอบ จนวิดีโอจบ · ไม่ขึ้น = แถวบทของ s07_l02 บอกว่าวิดีโอไม่ขึ้นเพราะอะไร → ทีมจอเล่นเองแบบเดิม · เดิม: คู่มือภาพบนจอ S07-C02"
     }
    ]
   },
@@ -212,6 +208,10 @@
     {
      "do": "cue",
      "cue": "s08_l16"
+    },
+    {
+     "do": "cue",
+     "cue": "s08_curtain_close"
     }
    ]
   },
@@ -225,8 +225,8 @@
     },
     {
      "do": "manual",
-     "label_th": "วิดีโอ Embassy World Story (ทีมจอ LED เล่น)",
-     "note_th": "คู่มือภาพบนจอ S09-C02: เล่นหลัง Emma พูดจบ · ต่อด้วยคำขอบคุณของคุณมิกิ (Emma ไม่มีบท)"
+     "label_th": "วิดีโอ Embassy World Story — เล่นเองบนจอห้องหลังบท (ไม่ต้องให้ทีมจอ LED เล่น)",
+     "note_th": "29 พ.ย. ~11:45 (เจ้าของ): จอห้องเล่นวิดีโอเองหลัง Emma พูดจบ (~3 นาที) ระหว่างนั้น Emma ไม่ตอบ จนวิดีโอจบ · ต่อด้วยคำขอบคุณของคุณมิกิ (Emma ไม่มีบท) · ไม่ขึ้น = แถวบทของ s09_l02 บอกว่าวิดีโอไม่ขึ้นเพราะอะไร → ทีมจอเล่นเองแบบเดิม · เดิม: คู่มือภาพบนจอ S09-C02"
     }
    ]
   },
@@ -234,17 +234,6 @@
    "n": 10,
    "title_th": "เปิดพรีวิวอย่างเป็นทางการ",
    "steps": [
-    {
-     "do": "walk",
-     "spot": "beside_globe",
-     "label_th": "ไปยืนข้างลูกโลก LED",
-     "note_th": "จุด 'ข้างลูกโลก LED' คนละจุดกับ 'ข้างคุณมิกิ' (ฉาก 2) — บันทึกที่หน้างานหลังตั้งลูกโลก"
-    },
-    {
-     "do": "manual",
-     "label_th": "คุณมิกิแตะลูกโลก → Fantasy + ไฮไลต์โครงการ (ทีมจอ LED เล่น)",
-     "note_th": "Emma ไม่พูดระหว่างวิดีโอ"
-    },
     {
      "do": "cue",
      "cue": "s10_l05"

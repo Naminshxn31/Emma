@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import ssl
 import threading
 import time
@@ -13,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app import booth as booth_module, consent, enrollment, face_scan, faces, guests
+from app import booth as booth_module, booth_photos, consent, enrollment, face_scan, faces, guests
 from app.booth import Booth, Link, Outbox
 from app.config import settings
 
@@ -68,6 +69,8 @@ def make(monkeypatch, tmp_path, policy):
     monkeypatch.setattr(settings, "face_threshold", settings.face_threshold)
     monkeypatch.setattr(settings, "face_scan_pin", "4321")
     monkeypatch.setattr(settings, "face_scan_enabled", True)
+    # ...and its souvenir photos' folder (Booth._configure points app.booth_photos at the store too).
+    monkeypatch.setattr(booth_photos, "_folder", booth_photos._folder)
     face_scan.reset()
 
     def build(link=None) -> Booth:
@@ -221,22 +224,31 @@ def test_a_guest_never_lands_in_this_machines_own_gallery(make, tmp_path):
     assert consent.people_path().parent == b.store
 
 
-def test_a_taken_name_is_refused_and_the_scan_kept(make):
+def test_a_name_the_booth_already_holds_is_kept_as_a_second_person(make):
+    """Owner 28 Nov: "เวลาแสกนไม่ต้องมาเช็คว่ามีหรือไม่มี จะได้เก็บทุกคน". The second "คุณแขก" used to be refused
+    ("ชื่อนี้มีอยู่แล้ว"); now kept as "คุณแขก -2" -- two people, two records -- and "คุณแขก -3" after."""
     b = make(FakeLink())
     scanned(b)
-    b.save("คุณแขก")
+    assert b.save("คุณแขก")["ok"]
     scanned(b, seed=2)
     r = b.save("คุณแขก")
-    assert r["ok"] is False and b._scan is not None and b._scan.pending_count == 5
+    assert r["ok"] is True and r["name"] == "คุณแขก -2" and b._scan is None
+    scanned(b, seed=3)
+    assert b.save("คุณแขก")["name"] == "คุณแขก -3"
+    people = consent.load()
+    assert {"คุณแขก", "คุณแขก -2", "คุณแขก -3"} <= set(people)
+    assert all(people[n]["consent_by"] == n for n in ("คุณแขก", "คุณแขก -2", "คุณแขก -3"))
 
 
-def test_a_face_filed_under_another_name_never_shows_that_name(make):
+def test_a_face_already_here_under_another_name_is_kept_not_turned_away(make):
+    """The booth's own "this face is already in the gallery under another name" no longer refuses (owner 28 Nov):
+    the robot keeps such a scan for the staff (app/guests.py HELD_FILE). The batch-link check still stands."""
     b = make(FakeLink())
     scanned(b, seed=1)
     b.save("คนแรก")
     scanned(b, seed=1)
     r = b.save("คนที่สอง")
-    assert r["ok"] is False and "คนแรก" not in r["reason"]
+    assert r["ok"] is True and r["name"] == "คนที่สอง"
 
 
 def test_the_booths_same_face_check_is_at_the_events_bar(make):
@@ -357,6 +369,9 @@ def _ok_body(**over):
     (StatusLink(body=_ok_body(model_tag="other")), "model"),
     (StatusLink(body=_ok_body(max_days=None)), "old"),        # a robot from before 23 Nov
     (StatusLink(body=_ok_body(max_days=1.0)), "old"),
+    # A robot that says its notices (30 Nov) and does not know the booth's: every guest would be "bad_consent".
+    (StatusLink(body=_ok_body(versions=["event-guest-v1", "event-guest-v2", "event-guest-v3"])), "old"),
+    (StatusLink(body=_ok_body(versions=sorted(consent.GUEST_VERSIONS))), "ok"),
     (StatusLink(status=401, body={"ok": False, "error": "key"}), "key"),
     (StatusLink(status=429, body={"ok": False, "error": "locked"}), "locked"),
     (StatusLink(error=ssl.SSLError("pin")), "certificate"),
@@ -483,7 +498,9 @@ def test_withdrawing_takes_it_all_off_the_booth(make):
     assert consent.status("คุณแขก") == consent.REVOKED
     assert "คุณแขก" not in faces.Gallery.load(settings.face_gallery).names
     assert not (enrollment.ENROLLED / "คุณแขก").exists()
-    assert link.sent[-1] == ("/guests/revoke", {"name": "คุณแขก"})
+    # with which guest under that name (28 Nov: one name can be two people on the robot now)
+    assert link.sent[-1] == ("/guests/revoke", {"name": "คุณแขก", "consent_at": link.sent[-1][1].get("consent_at")})
+    assert link.sent[-1][1]["consent_at"] == [d for p, d in link.sent if p == "/guests/add"][-1]["consent"]["consent_at"]
 
 
 # ---- the link -------------------------------------------------------------------------------------
@@ -573,7 +590,16 @@ def test_another_sites_page_cannot_post_to_it():
 
 def test_the_page_holds_no_rule_and_keeps_nothing():
     page = (ROOT / "client" / "booth.html").read_text(encoding="utf-8")
-    assert "localStorage" not in page and "sessionStorage" not in page
+    assert "sessionStorage" not in page and "indexedDB" not in page and "document.cookie" not in page
+    # The one thing it keeps (owner 27 Nov, the floating keyboard: "แล้วมันก็จะขึ้นแบบนั้นทุกครั้ง"): where the
+    # keyboard is and how big -- the booth's setting under one key, never anything of a guest's.
+    uses = re.findall(r"localStorage\.(\w+)\(([^,)]*)", page)
+    assert uses and all(arg.strip() == "STORE" for _, arg in uses), uses
+    assert {m for m, _ in uses} <= {"getItem", "setItem", "removeItem"}
+    assert page.count("localStorage") == len(uses)
+    assert "var STORE = 'emma-booth-keyboard';" in page
+    written = re.search(r"localStorage\.setItem\(STORE, JSON\.stringify\(\{(.*?)\}\)\)", page, re.S).group(1)
+    assert set(re.findall(r"(\w+):", written)) == {"v", "cx", "cy", "s"}
     assert "FRONTAL" not in page and "threshold" not in page.lower()
 
 
@@ -685,9 +711,13 @@ def test_wipe_leaves_nothing_of_the_guests_and_waits_for_the_queue(make):
     b = make(link)
     scanned(b)
     b.save("คุณแขก")
-    assert b.wipe() == {"ok": False, "pending": 1}
+    # v3 (29 Nov): the project computer's copy waits too -- no GUEST_ARCHIVE_URL here, so in the booth's own queue
+    assert b.wipe() == {"ok": False, "pending": 2, "archive_pending": 1}
     link.down = False
     b.flush()
+    assert b.wipe() == {"ok": False, "pending": 1, "archive_pending": 1}
+    b.archive.link = FakeLink()
+    b.flush_archive(force=True)
     assert b.wipe()["ok"] is True
     assert consent.load() == {}
     assert not Path(settings.face_gallery).exists() and not enrollment.ENROLLED.exists()
@@ -754,7 +784,8 @@ def test_the_way_back_comes_from_the_booths_setting_not_the_link(make):
 def test_a_handed_over_name_is_only_a_prefill_and_never_in_a_url(make):
     page = (ROOT / "client" / "booth.html").read_text(encoding="utf-8")
     # review 23 Nov: a #guest=<name> link sat in the browser's history; now a form body, asked for once
-    assert "get('guest')" not in page and "location.hash === '#handoff'" in page and "post('/claim')" in page
+    assert "get('guest')" not in page and "post('/claim')" in page
+    assert "var hand = /^#handoff(?:-(th|en))?$/.exec(location.hash);" in page   # and its language, nothing else
     # the guest still reads the notice and presses "ยินยอม": the hand-over only opens the notice
     assert "$('begin').onclick();" in page and "agree: true" in page
     assert "window.top !== window.self" in page        # never from inside somebody else's frame
@@ -806,6 +837,14 @@ def test_the_hand_over_door_takes_a_form_from_any_page_but_only_on_this_machines
     mod.Handler._hand_over(r, len(body))
     assert r.sent[0] == 303 and ("Location", "/#handoff") in r.sent      # the name stays out of the URL
     assert b.claim_hand_over() == "Anan Wongsa"
+    # The guest's language from check-in (owner 27 Nov night: the booth opens on the notice in it): only "th" says
+    # anything, and it rides in the fragment -- not personal, never sent to a server by the browser.
+    for lang, where in (("th", "/#handoff-th"), ("en", "/#handoff"), ("de", "/#handoff"), ("th%22%3E", "/#handoff")):
+        body = ("guest=Anan+Wongsa&lang=%s" % lang).encode()
+        r = Req("127.0.0.1:8771", body)
+        mod.Handler._hand_over(r, len(body))
+        assert ("Location", where) in r.sent, lang
+        assert b.claim_hand_over() == "Anan Wongsa"
 
 
 def test_the_picked_camera_outlives_the_page(make):
@@ -939,7 +978,8 @@ def test_the_door_answers_each_screen_in_its_own_language_and_staff_in_theirs(ma
 
 def test_the_page_starts_every_guest_in_english():
     page = (ROOT / "client" / "booth.html").read_text(encoding="utf-8")
-    assert "var lang = 'en';" in page and "lang = 'en'; applyLang();" in page
+    # English unless check-in handed the guest over in Thai (#handoff-th, owner 27 Nov night)
+    assert "var lang = (hand && hand[1]) || 'en';" in page and "lang = 'en'; applyLang();" in page
     assert "post('/start', { lang: lang })" in page and "post('/lang', { lang: lang })" in page
     assert "speechSynthesis" in page                   # English is the browser's voice; the clips are Thai
 
@@ -952,3 +992,185 @@ def test_the_language_switch_brings_the_notice_in_that_language(make, policy):
     assert "ให้ Emma จำคุณได้" in b.set_lang("th")["consent_text"]
     assert b.set_lang("fr")["lang"] == "th"                               # only en / th
 
+
+
+def test_a_withdrawal_tells_the_robot_which_guest_under_that_name(make):
+    """Review 28 Nov: every scan is kept now, so the robot may hold a second person by this name from another booth.
+    The booth's withdrawal carries its own record's consent_at -- the robot acts on that guest only."""
+    link = FakeLink()
+    b = make(link)
+    scanned(b)
+    assert b.save("คุณแขก")["ok"]
+    at = consent.load()["คุณแขก"]["consent_at"]
+    assert b.revoke("คุณแขก", "4321")["ok"]
+    assert link.sent[-1] == ("/guests/revoke", {"name": "คุณแขก", "consent_at": at})
+    # A name this booth never had: no consent_at (the robot withdraws everyone under it, as before).
+    assert b.revoke("ไม่เคยมี", "4321")["ok"]
+    assert link.sent[-1] == ("/guests/revoke", {"name": "ไม่เคยมี"})
+
+
+def test_a_scan_the_robot_holds_for_the_staff_is_said_as_held_not_greeted(make):
+    b = make(FakeLink(body={"ok": True, "state": "held", "why": "same_face"}))
+    scanned(b)
+    r = b.save("คุณแขก")
+    assert r["ok"] is True and r["robot"] == "held" and r["renamed"] is False
+
+
+# ---- owner 28 Nov: "บางทีแสกนไวบ้างช้าบ้าง" -- how a scan went, said, not guessed -----------------------------------
+
+def test_the_scan_clock_says_how_long_and_why_the_slowest_pose_was_slow(make, monkeypatch, capsys):
+    b = make(FakeLink())
+    assert b.start()["ok"] and b.answer(True)["ok"]
+    scan = b._scan
+    now = [1000.0]
+    monkeypatch.setattr(booth_module.time, "monotonic", lambda: now[0])
+
+    def frame(what, step, ok=True, why="", secs=0.5, judge=120, net=400):
+        now[0] += secs
+        reply = {"step": step, "ok": ok}
+        if why:
+            reply["reason"] = why
+        b._note(scan, "phone", what, reply, judge, net)
+
+    frame("look", "front", False, "เข้ามาใกล้อีกนิด")
+    frame("look", "front")
+    frame("capture", "side_a")
+    for _ in range(8):
+        frame("look", "side_a", False, "หันอีกนิด", secs=0.7)
+    frame("look", "side_a")
+    frame("capture", "side_b")
+    frame("look", "side_b")
+    frame("capture", "far")
+    frame("look", "far")
+    frame("capture", "front2")
+    frame("look", "front2")
+    frame("capture", None)                                               # every pose: the scan is complete
+    timing = b.status()["scan_timing"]
+    assert timing["done"] is True and timing["source"] == "phone"
+    assert timing["judge_ms"] == 120 and timing["net_ms"] == 400
+    side_a = next(r for r in timing["steps"] if r["step"] == "side_a")
+    assert side_a["looks"] == 9 and side_a["passed"] == 1 and side_a["why"] == [{"reason": "หันอีกนิด", "times": 8}]
+    line = timing["line"]
+    assert line.startswith("สแกนล่าสุด (โทรศัพท์): ครบใน") and "ช้าสุด หันขวา" in line and "'หันอีกนิด' ×8" in line
+    assert "ตัดสินภาพ ~120 ms" in line and "รับส่งภาพกับโทรศัพท์ ~400 ms" in line
+    assert line in capsys.readouterr().out                               # said in the booth's terminal too
+    frame("look", None)                                                  # a frame after it: no second summary
+    assert b.status()["scan_timing"]["line"] == line
+
+
+def test_a_scan_let_go_is_summed_up_where_it_stopped(make, monkeypatch):
+    b = make(FakeLink())
+    assert b.start()["ok"] and b.answer(True)["ok"]
+    scan = b._scan
+    now = [50.0]
+    monkeypatch.setattr(booth_module.time, "monotonic", lambda: now[0])
+    for _ in range(3):
+        now[0] += 2
+        b._note(scan, "booth", "look", {"step": "far", "ok": False, "reason": "ถอยออกไปอีก"}, 90)
+    b.cancel()
+    timing = b.status()["scan_timing"]
+    assert timing["done"] is False and timing["stuck"] == "ถอยห่าง" and timing["net_ms"] is None
+    assert timing["line"].startswith("สแกนล่าสุด (กล้องตู้): ไม่ครบ — หยุดที่ท่า ถอยห่าง")
+    assert "'ถอยออกไปอีก' ×3" in timing["line"] and "โทรศัพท์" not in timing["line"]
+    # A frame of a scan already let go starts no clock.
+    b._note(scan, "booth", "look", {"step": "far", "ok": False}, 90)
+    assert b._clock is None
+
+
+# ---- owner 28 Nov: two colleagues, each alone, refused as "someone else came into the pictures" --------------------
+
+def _stranger(seed=777) -> np.ndarray:
+    v = np.random.default_rng(seed).normal(size=512).astype(np.float32)
+    return (v / np.linalg.norm(v)).astype(np.float32)
+
+
+def test_one_shot_unlike_the_rest_is_left_out_not_the_scan_refused(make, capsys):
+    link = FakeLink()
+    b = make(link)
+    assert b.start()["ok"] and b.answer(True)["ok"]
+    shots = batch(1)
+    far = next(i for i, s in enumerate(shots) if s["step"] == "far")
+    shots[far]["vec"] = _stranger()                                      # the step-back shot looks like nobody
+    b._scan = enrollment.Session(pending=shots)
+    r = b.save("คุณแขก")
+    assert r["ok"] is True
+    sent = [d for p, d in link.sent if p == "/guests/add"][-1]
+    assert len(sent["vectors"]) == 2                                     # front + front2: "far" was left out for the robot too
+    out = capsys.readouterr().out
+    assert "ตัดภาพท่า ถอยห่าง" in out and "ความเหมือน" in out
+    assert len([n for n in faces.Gallery.load(settings.face_gallery).names if n == "คุณแขก"]) == 4
+
+
+def test_a_scan_with_too_few_shots_alike_is_still_refused(make, capsys):
+    b = make(FakeLink())
+    assert b.start()["ok"] and b.answer(True)["ok"]
+    shots = batch(1)
+    for i, s in enumerate(shots):
+        if s["step"] != "front":
+            s["vec"] = _stranger(900 + i)                                 # four strangers: nothing hangs together
+    b._scan = enrollment.Session(pending=shots)
+    r = b.save("คุณแขก")
+    assert r["ok"] is False and "คนอื่น" in r["reason"]
+    assert "ไม่บันทึก — ภาพที่เข้ากันเหลือไม่พอ" in capsys.readouterr().out
+    assert b._scan is not None and b._scan.pending_count == 5             # the batch kept, as before
+
+
+def test_the_booth_window_stays_quiet_when_the_page_lets_go_of_a_request(capsys):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("booth_app_quiet_test", ROOT / "scripts" / "booth_app.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    server = mod.BoothServer.__new__(mod.BoothServer)
+    for gone in (ConnectionAbortedError(10053, "aborted"), ConnectionResetError(), BrokenPipeError()):
+        try:
+            raise gone
+        except OSError:
+            server.handle_error(None, ("127.0.0.1", 1))
+    assert capsys.readouterr().err == ""
+    try:
+        raise ValueError("a real fault")
+    except ValueError:
+        server.handle_error(None, ("127.0.0.1", 1))                  # anything else: printed as before
+    assert "a real fault" in capsys.readouterr().err
+
+
+def test_the_booths_scan_follows_its_guest(make):
+    """Owner 28 Nov "ทำไมให้มันโฟกัสคนหน้าพอ": every scan the booth opens has the guest lock (enrollment.LOCK_FLOOR)."""
+    b = make(FakeLink())
+    assert b.start()["ok"] and b._scan.guest_lock is True
+
+
+@pytest.mark.parametrize("body,state", [
+    ({"ok": True, "guests": 0, "versions": ["event-guest-v3"]}, "old"),      # the archive window started on v3's code
+    ({"ok": True, "guests": 0, "versions": sorted(consent.ARCHIVE_VERSIONS)}, "ok"),
+    ({"ok": True, "guests": 0}, "ok"),                                         # one that does not say: as before
+])
+def test_check_says_a_project_computer_behind_the_booths_notice(make, body, state):
+    """Review 30 Nov: a computer still on the code of before the booth's notice answers "not_agreed" to every copy, and
+    that ends the copy for good (ARCHIVE_REFUSALS) -- --check says so before a guest scans."""
+    b = make(FakeLink())
+    b.archive.link = StatusLink(body=body)
+    assert b.check_archive() == state
+
+
+def test_the_robots_status_says_its_notices():
+    """What the booth's check reads (guest_sync_server.status): the notices this robot takes guests under."""
+    import asyncio
+
+    from app import guest_sync_server
+    doc = json.loads(asyncio.run(guest_sync_server.status()).body)
+    assert doc["versions"] == sorted(consent.GUEST_VERSIONS) and consent.EVENT_GUEST in doc["versions"]
+
+
+@pytest.mark.parametrize("value,far", [(None, False), ("off", False), ("on", True), ("1", True)])
+def test_the_booths_scan_asks_for_the_step_back_only_when_set(make, monkeypatch, value, far):
+    """Owner 30 Nov ("พวกเดินถอยหลังเอาออกได้ไหม"): BOOTH_STEP_BACK unset or off = four poses; on = the five of before."""
+    if value is None:
+        monkeypatch.delenv("BOOTH_STEP_BACK", raising=False)
+    else:
+        monkeypatch.setenv("BOOTH_STEP_BACK", value)
+    b = make(FakeLink())
+    assert b.start()["ok"] and b.answer(True)["ok"]
+    keys = [s["key"] for s in b._scan.state()["steps"]]
+    assert keys == ["front", "side_a", "side_b"] + (["far"] if far else []) + ["front2"]

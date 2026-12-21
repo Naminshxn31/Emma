@@ -1131,3 +1131,406 @@ def test_a_human_stop_on_a_scene_walk_is_seen_once_its_walk_has_ended(world, mon
 
 def test_b_on_the_robot_is_a_persons_stop():
     assert "app_stop" in fa.HUMAN_STOPS and event_walk.kind_of("app_stop") == "person"
+
+
+# ---- stationed at the lobby's front (owner 3 Dec 2026): nobody holds the page, and she walks back to her post ----
+
+class _TurningProc(FakeProc):
+    """board_walk for walks whose first step may be a spot turn: rolls to the `to` step and ends facing its `face`."""
+
+    def __init__(self, world, goal, face):
+        self.face = face
+        super().__init__(world, goal)
+
+    async def _roll(self):
+        if self.face is not None:
+            self.world.pose["yaw"] = math.radians(self.face)
+        await super()._roll()
+
+
+@pytest.fixture
+def stationed(world, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "face_approach_unattended", True)
+    monkeypatch.setattr(settings, "face_approach_armed_file", str(tmp_path / "armed.json"))
+    monkeypatch.setattr(settings, "face_approach_return", True)
+    monkeypatch.setattr(settings, "face_approach_return_after_s", 20.0)
+    walks: list[list[dict]] = []
+
+    async def spawn(route):
+        doc = json.loads(route.read_text(encoding="utf-8"))
+        steps = doc["paths"][event_walk.PATH_NAME]["steps"]
+        walks.append(steps)
+        to = next((s for s in steps if "to" in s), None)
+        world.walk_to = to or steps[0]
+        goal = to["to"] if to else [world.pose["x"], world.pose["y"]]
+        return _TurningProc(world, goal, steps[-1].get("face"))
+
+    monkeypatch.setattr(event_walk, "_spawn", spawn)
+    world.walks = walks
+    world.armed_file = tmp_path / "armed.json"
+    fa.STATE["staff_on"] = False
+    return world
+
+
+def test_unattended_the_page_going_quiet_neither_turns_it_off_nor_stops_it(stationed, monkeypatch):
+    _no_candidates(monkeypatch)
+    assert asyncio.run(fa.arm(True))["on"] is True
+    event_walk.STATE["heartbeat"] = time.monotonic() - 600
+    asyncio.run(fa.tick())
+    assert fa.STATE["staff_on"] is True and fa.armed() is True
+
+
+def test_unattended_its_walk_goes_on_with_the_page_quiet_and_a_pressed_off_still_stops(stationed):
+    """event_walk's dead man's switch reads Run.unattended: only the walk-up's own walks, and only that switch."""
+    stationed.arrive = False                             # a walk that takes a while
+
+    async def scenario(unattended):
+        out = await event_walk.start(fa.SPOT, "เข้าหาแขก", [{"to": [1.0, 0.0], "face": 0, "speed": 0.2}],
+                                     dock=None, autonomous=True, unattended=unattended)
+        assert out["ok"], out
+        run = event_walk.current()
+        event_walk.STATE["heartbeat"] = time.monotonic() - 600
+        await asyncio.sleep(1.2)                         # _watch looks every 0.5 s
+        stopped = run.stop_requested
+        await event_walk.stop("staff")
+        for _ in range(100):
+            if run.state not in ("starting", "walking"):
+                break
+            await asyncio.sleep(0.02)
+        return stopped, run.state
+
+    stopped, _ = asyncio.run(scenario(True))
+    assert stopped is None, "the quiet page stopped an unattended walk"
+    event_walk.reset()
+    stopped, _ = asyncio.run(scenario(False))
+    assert stopped == "control_lost"                     # a walk nobody marked keeps the switch
+
+
+def test_unattended_the_robot_face_gone_pauses_it_and_its_return_resumes_it(stationed, monkeypatch):
+    _no_candidates(monkeypatch)
+    asyncio.run(fa.arm(True))
+    faces = {"up": []}
+    monkeypatch.setattr(robot_face_link, "live_faces", lambda: faces["up"])
+    monkeypatch.setattr(event_walk, "FACE_GRACE_S", 0.01)
+    asyncio.run(fa.tick())
+    time.sleep(0.05)
+    asyncio.run(fa.tick())
+    assert fa.STATE["staff_on"] is True                  # paused, not off
+    faces["up"] = ["face"]
+    asyncio.run(fa.tick())
+    assert fa.armed() is True
+
+
+def test_unattended_a_persons_stop_still_turns_it_off_and_forgets_it(stationed, monkeypatch):
+    _no_candidates(monkeypatch)
+    asyncio.run(fa.arm(True))
+    assert stationed.armed_file.is_file()
+    run = event_walk.Run("spot", "ที่")
+    run.stop_requested, run.state, run.ended = "voice", "stopped", time.monotonic()
+    event_walk.STATE["run"] = run
+    fa.STATE["armed_at"] = run.ended - 5
+    asyncio.run(fa.tick())
+    assert fa.STATE["staff_on"] is False and not stationed.armed_file.exists()
+
+
+def test_the_switch_and_her_post_survive_a_restart_through_every_check(stationed, monkeypatch):
+    asyncio.run(fa.arm(True))
+    kept = json.loads(stationed.armed_file.read_text(encoding="utf-8"))
+    assert kept["on"] is True and kept["post"] == [0.0, 0.0, 0.0]
+    fa.reset()                                           # the restart
+    assert fa.STATE["staff_on"] is False and fa.STATE["post"] is None
+    fa._restore_armed()
+    assert fa.STATE["staff_on"] is True and fa.STATE["post"] == (0.0, 0.0, 0.0)
+    assert fa.STATE["away"] is False                     # where she is after a restart is not vouched for
+    fa.reset()
+    fa._save_area([])                                    # a check that no longer passes: stays off, says so
+    fa._restore_armed()
+    assert fa.STATE["staff_on"] is False
+
+
+def test_nothing_is_kept_on_disk_unless_unattended(stationed, monkeypatch):
+    monkeypatch.setattr(settings, "face_approach_unattended", False)
+    assert fa.set_enabled(True)["on"] is True
+    assert not stationed.armed_file.exists()
+    fa.reset()
+    stationed.armed_file.write_text(json.dumps({"on": True, "post": None}), encoding="utf-8")
+    fa._restore_armed()
+    assert fa.STATE["staff_on"] is False
+
+
+def test_switching_on_takes_her_post_only_where_she_may_walk_back_to(stationed, monkeypatch):
+    stationed.docking = "on_dock"
+    assert asyncio.run(fa.arm(True))["error"] == "docked"
+    stationed.docking = "not_on_dock"
+    stationed.quality = 40
+    assert asyncio.run(fa.arm(True))["error"] == "low_quality"
+    stationed.quality = 80
+    stationed.pose.update(x=19.8, y=0.0)                 # off the marked area's edge
+    out = asyncio.run(fa.arm(True))
+    assert out["error"] == "post_outside" and "จุดประจำ" in out["error_th"] and fa.STATE["staff_on"] is False
+    stationed.pose.update(x=1.0, y=2.0, yaw=math.radians(90))
+    assert asyncio.run(fa.arm(True))["on"] is True
+    assert fa.STATE["post"] == pytest.approx((1.0, 2.0, 90.0))
+
+
+def test_a_scenes_switch_on_has_no_post_of_an_earlier_press(stationed):
+    asyncio.run(fa.arm(True))
+    assert fa.STATE["post"] is not None
+    fa.set_enabled(True)                                 # event_host's scene road
+    assert fa.STATE["post"] is None and fa.STATE["away"] is False
+
+
+def test_after_a_walk_up_she_walks_back_to_her_post_once_it_is_quiet(stationed, monkeypatch):
+    asyncio.run(fa.arm(True))                            # post (0, 0) facing 0
+    go()
+    assert stationed.said and fa.STATE["away"] is True
+    here = (stationed.pose["x"], stationed.pose["y"])
+    assert here[0] > 1.5
+    _no_candidates(monkeypatch)
+    monkeypatch.setattr(fa, "RETURN_RETRY_S", 0.0)
+    fa.STATE["retry_at"] = -math.inf
+    fa.STATE["busy_at"] = time.monotonic()               # somebody just talked with her
+    asyncio.run(fa.tick())
+    assert fa.STATE["task"] is None and len(stationed.walks) == 1       # not yet: no walk back started
+    fa.STATE["busy_at"] = -math.inf                      # quiet for long enough
+
+    async def back():
+        await fa.tick()
+        await fa.STATE["task"]
+
+    asyncio.run(back())
+    walk = stationed.walks[-1]
+    assert walk[0]["do"] == "turn"                       # she faces her post before the step (it is behind her)
+    # arrives facing the way she walked (no arms-room check in MoveTo's end rotation), then a turn of its own
+    assert walk[1]["to"] == [0.0, 0.0] and abs(walk[1]["face"]) == 180.0
+    assert walk[2] == {"do": "turn", "face": 0.0, "label": "หันกลับทางเดิม"}
+    assert (stationed.pose["x"], stationed.pose["y"]) == pytest.approx((0.0, 0.0), abs=1e-6)
+    assert fa.STATE["away"] is False and fa.STATE["last"]["what"] == "back"
+
+
+def test_while_away_nobody_new_is_walked_up_to(stationed, monkeypatch):
+    asyncio.run(fa.arm(True))
+    fa.STATE["away"] = True
+    fa.STATE["busy_at"] = time.monotonic()
+    called = []
+
+    def candidate_(now, name=None):
+        called.append(now)
+        return candidate()
+
+    monkeypatch.setattr(fa, "_candidate", candidate_)
+    asyncio.run(fa.tick())
+    assert called == [] and fa.STATE["task"] is None
+
+
+def test_a_blocked_way_back_is_tried_again_later_and_nothing_moves(stationed, monkeypatch):
+    asyncio.run(fa.arm(True))
+    stationed.pose.update(x=2.0, y=0.0, yaw=math.pi)     # facing her post 2 m off
+    fa.STATE["away"] = True
+    stationed.people = [(1.0, 0.0)]                       # somebody standing between
+    asyncio.run(fa._go_back())
+    assert fa.STATE["last"]["what"] == "return_refused" and fa.STATE["last"]["why"] == "path_blocked"
+    assert stationed.walks == [] and fa.STATE["away"] is True
+    stationed.people = [(1.0, 3.0)]                       # they moved on
+    asyncio.run(fa._go_back())
+    assert fa.STATE["away"] is False and [s_["to"] for s_ in stationed.walks[-1] if "to" in s_] == [[0.0, 0.0]]
+
+
+def test_somebody_standing_on_her_post_keeps_her_where_she_is(stationed):
+    asyncio.run(fa.arm(True))
+    stationed.pose.update(x=2.0, y=0.0, yaw=math.pi)
+    fa.STATE["away"] = True
+    stationed.things = [(0.0, 0.62, 0.04)]               # beside the corridor (0.54), on the post's room (0.60)
+    asyncio.run(fa._go_back())
+    assert fa.STATE["last"]["why"] == "post_taken" and stationed.walks == []
+
+
+def test_home_already_is_no_walk_and_a_turn_only_when_she_faces_away(stationed):
+    asyncio.run(fa.arm(True))
+    points_ = points(stationed)
+    assert fa.plan_back(points_, {"x": 0.1, "y": 0.0, "yaw": 0.1}, (0.0, 0.0, 0.0), SQUARE)["home"] is True
+    p = fa.plan_back(points_, {"x": 0.1, "y": 0.0, "yaw": math.pi / 2}, (0.0, 0.0, 0.0), SQUARE)
+    assert p["steps"] == [{"do": "turn", "face": 0.0, "label": "หันกลับทางเดิม"}]
+    far = fa.plan_back(points_, {"x": 0.0, "y": 0.0, "yaw": 0.0}, (5.0, 0.0, 0.0), SQUARE)
+    assert far["why"] == "too_far"
+
+
+def test_a_dry_run_never_walks_back(stationed, monkeypatch):
+    monkeypatch.setattr(settings, "face_approach_dry_run", True)
+    asyncio.run(fa.arm(True))
+    fa.STATE["away"] = True
+    assert fa._returning_wanted() is False
+
+
+def test_return_off_she_stays_where_she_greeted(stationed, monkeypatch):
+    monkeypatch.setattr(settings, "face_approach_return", False)
+    asyncio.run(fa.arm(True))
+    assert fa.STATE["post"] is None                      # the plain switch, as before
+    go()
+    assert fa._returning_wanted() is False
+
+
+def test_a_persons_stop_on_the_way_back_turns_it_off(stationed, monkeypatch):
+    asyncio.run(fa.arm(True))
+    stationed.pose.update(x=2.0, y=0.0, yaw=math.pi)
+    fa.STATE["away"] = True
+    stationed.arrive = False
+
+    async def scenario():
+        task = asyncio.create_task(fa._go_back())
+        for _ in range(200):
+            if event_walk.walking() and event_walk.current() is not None and event_walk.current().state == "walking":
+                break
+            await asyncio.sleep(0.01)
+        await event_walk.stop("voice")
+        await task
+
+    asyncio.run(scenario())
+    assert fa.STATE["staff_on"] is False and fa.STATE["last"]["what"] == "return_aborted"
+
+
+def test_a_stop_during_the_last_board_read_means_no_walk_back(stationed, monkeypatch):
+    """Review 3 Dec: armed() was asked before the board's reads and never again; she set out after a red stop."""
+    asyncio.run(fa.arm(True))
+    stationed.pose.update(x=2.0, y=0.0, yaw=math.pi)
+    fa.STATE["away"] = True
+    real = fa._board_refusal
+    calls = {"n": 0}
+
+    async def board():
+        calls["n"] += 1
+        if calls["n"] == 2:                               # the last gate's read, after the dial
+            fa._turn_off("staff")
+        return await real()
+
+    monkeypatch.setattr(fa, "_board_refusal", board)
+    asyncio.run(fa._go_back())
+    assert stationed.walks == [] and fa.STATE["staff_on"] is False
+
+
+def test_a_persons_stop_since_the_walk_back_began_is_no_walk(stationed, monkeypatch):
+    asyncio.run(fa.arm(True))
+    stationed.pose.update(x=2.0, y=0.0, yaw=math.pi)
+    fa.STATE["away"] = True
+    real = fa._line_up
+
+    async def line_up():
+        event_walk.STATE["stops"] = event_walk.stops() + 1   # a voice stop with nothing walking, during the dial
+        return await real()
+
+    monkeypatch.setattr(fa, "_line_up", line_up)
+    asyncio.run(fa._go_back())
+    assert stationed.walks == []
+
+
+def test_the_way_back_is_judged_again_after_the_dial(stationed, monkeypatch):
+    """Review 3 Dec: the plan was made before a dial of up to 8 s and walked on as it was."""
+    asyncio.run(fa.arm(True))
+    stationed.pose.update(x=2.0, y=0.0, yaw=math.pi)
+    fa.STATE["away"] = True
+    real = fa._line_up
+
+    async def line_up():
+        stationed.people = [(1.0, 0.0)]                   # somebody steps into the line meanwhile
+        return await real()
+
+    monkeypatch.setattr(fa, "_line_up", line_up)
+    stationed.people = [(1.0, 3.0)]
+    asyncio.run(fa._go_back())
+    assert stationed.walks == [] and fa.STATE["last"]["why"] == "path_blocked"
+
+
+def test_something_past_her_post_does_not_break_the_walk_back(stationed):
+    """Review 3 Dec: a counter base 0.9 m past the post entered the 1.3 m strip near the end, every time."""
+    asyncio.run(fa.arm(True))
+    stationed.pose.update(x=2.0, y=0.0, yaw=math.pi)
+    fa.STATE["away"] = True
+    stationed.people = [(5.0, 5.0)]
+    stationed.things = [(-0.9, 0.0, 0.1)]
+    asyncio.run(fa._go_back())
+    assert fa.STATE["away"] is False and fa.STATE["last"]["what"] == "back"
+
+
+def test_the_turn_at_the_post_needs_room_from_the_way_she_arrives(stationed):
+    """Review 3 Dec: the room check compared the post's heading with how she faced at the guest, so the ~180 deg turn
+    she makes at the post after walking straight back was the one never checked."""
+    pts = points(stationed)
+    edge = [(-0.45, -20.0), (20.0, -20.0), (20.0, 20.0), (-0.45, 20.0)]   # the post 0.45 m off an edge
+    out = fa.plan_back(pts, {"x": 2.0, "y": 0.0, "yaw": 0.0}, (0.0, 0.0, 0.0), edge)
+    assert out["why"] == "outside_area"                   # facing the guest or not, she turns ~180 at the post
+    out = fa.plan_back(pts, {"x": 2.0, "y": 0.0, "yaw": math.pi}, (0.0, 0.0, 0.0), edge)
+    assert out["why"] == "outside_area"
+
+
+def test_a_post_with_no_room_to_turn_on_is_refused(stationed):
+    stationed.pose.update(x=19.5, y=0.0)                  # 0.5 m off the edge: room for the line, not for a turn
+    assert asyncio.run(fa.arm(True))["error"] == "post_outside"
+
+
+def test_switching_on_mid_walk_takes_no_post(stationed, monkeypatch):
+    fa.STATE["phase"] = "walking"
+    assert asyncio.run(fa.arm(True))["error"] == "walking"
+    fa.STATE["phase"] = "idle"
+
+
+def test_a_stop_in_the_restore_wait_is_not_undone_by_the_restore(stationed):
+    asyncio.run(fa.arm(True))
+    fa.reset()                                            # the restart
+    stops = event_walk.stops()
+    fa._turn_off("staff")                                 # the red stop, the switch not back yet
+    assert not stationed.armed_file.exists()
+    fa._restore_armed(stops)
+    assert fa.STATE["staff_on"] is False
+
+
+def test_a_voice_stop_since_boot_forgets_the_kept_switch(stationed):
+    asyncio.run(fa.arm(True))
+    fa.reset()
+    stops = event_walk.stops()
+    event_walk.STATE["stops"] = stops + 1
+    fa._restore_armed(stops)
+    assert fa.STATE["staff_on"] is False and not stationed.armed_file.exists()
+
+
+def test_a_refused_restore_forgets_the_file_and_a_dry_run_is_never_restored(stationed, monkeypatch):
+    asyncio.run(fa.arm(True))
+    fa.reset()
+    fa._save_area([])
+    fa._restore_armed()
+    assert fa.STATE["staff_on"] is False and not stationed.armed_file.exists()
+    fa._save_area([list(c) for c in SQUARE])
+    asyncio.run(fa.arm(True))
+    fa.reset()
+    monkeypatch.setattr(settings, "face_approach_dry_run", True)
+    fa._restore_armed()
+    assert fa.STATE["staff_on"] is False and not stationed.armed_file.exists()
+
+
+def test_unattended_the_face_gone_mid_walk_pauses_rather_than_turns_off(stationed, monkeypatch):
+    assert fa._human_stop("face_gone") is False and fa._human_stop("voice") is True
+    monkeypatch.setattr(settings, "face_approach_unattended", False)
+    assert fa._human_stop("face_gone") is True
+
+
+def test_a_post_out_of_reach_turns_it_off_rather_than_never_walking_up_again(stationed):
+    asyncio.run(fa.arm(True))
+    stationed.pose.update(x=6.0, y=0.0, yaw=math.pi)
+    fa.STATE["away"] = True
+    asyncio.run(fa._go_back())
+    assert fa.STATE["staff_on"] is False and fa.STATE["last"]["why"] == "post_too_far"
+
+
+def test_an_ordinary_restart_keeps_the_switch_and_a_persons_stop_does_not(stationed, caplog):
+    """Robot 4 Dec 11:35: main's shutdown hook stops walks through the same road as a person's stop, so every restart
+    forgot the kept switch -- and with nothing kept it logged an error with a traceback at every stop."""
+    asyncio.run(fa.arm(True))
+    asyncio.run(event_walk.stop_from("shutdown"))         # app/main.py _stop_event_control
+    assert fa.STATE["staff_on"] is False and stationed.armed_file.is_file()
+    fa.reset()
+    fa._restore_armed(event_walk.stops())
+    assert fa.STATE["staff_on"] is True and fa.STATE["post"] == (0.0, 0.0, 0.0)
+    asyncio.run(event_walk.stop_from("voice"))
+    assert fa.STATE["staff_on"] is False and not stationed.armed_file.exists()
+    with caplog.at_level("ERROR"):
+        asyncio.run(event_walk.stop_from("voice"))        # nothing kept: an ordinary stop, no error
+    assert "could not forget" not in caplog.text

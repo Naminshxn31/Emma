@@ -197,7 +197,7 @@ def test_the_greeting_gesture_returns_the_arm_to_rest_and_a_stop_voids_it():
     # MainActivity only relays the framed event.
     assert "if (body != null) body.onArmFinished();" in code_only(method(text, "@Override public void onArmFinished()"))
     assert 'data.contains("AGF")' not in code_only(text)
-    play = code_only(method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech)"))
+    play = code_only(method(body, "private void play(String id, int gen, List<BodyGestures.Frame> frames, boolean speech, boolean armOut)"))
     assert "later(gen, () -> restReturn(gen, \"no #AGF heard\"), BodyGestures.GROUP_FALLBACK_MS);" in play
     finished = code_only(method(body, "void onArmFinished()"))
     assert "later(gen, () -> restReturn(gen, \"#AGF\"), groupHoldMs);" in finished

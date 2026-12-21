@@ -12,12 +12,13 @@
  },
  "pictures": {
   "pool_pic": {"asset": "fin_pool_v4b"},
-  "above_pic": {"asset": "fin_pool_v2_hd"}
+  "above_pic": {"asset": "fin_pool_v2_hd"},
+  "sea_pic": {"asset": "c_sea_view_ai"}
  },
  "beats": [
   {"at_en": "what kind of view", "do": "ask", "key": "title"},
   {"at_en": "Would you enjoy", "do": "lean"},
-  {"at_en": "a view of the sea", "do": "sea", "key": ["sea", "seaplate"]},
+  {"at_en": "a view of the sea", "do": "sea", "key": ["sea", "seaplate", "sea_pic"]},
   {"at_en": "interested in", "do": "out"},
   {"at_en": "a ground-floor unit", "do": "pool", "key": "poolplate"},
   {"at_en": "on the side facing the pool", "do": "pool2", "key": "poolplate2"},

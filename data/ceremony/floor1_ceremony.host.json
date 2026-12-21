@@ -9,12 +9,21 @@
       "ask_en": [
         "how can you help us",
         "what can you help us with",
-        "what can you do to help"
+        "what can you do to help",
+        "introduce yourself",
+        "tell us about yourself",
+        "what are your abilities",
+        "what are you capable of",
+        "in what ways can you help",
+        "what kind of things can you do"
       ],
       "ask_say": [
         "you help",
         "can you do",
-        "you can do"
+        "you can do",
+        "yourself",
+        "your abilit",
+        "you capable"
       ],
       "means": [
         "\\b(?:what|how) (?:else )?(?:you can|can you|could you|do you|will you|would you|are you able to|you could|are you going to|you are able to|you will)\\b(?: \\w+){0,2} (?:do|help|assist|support|offer)\\b",
@@ -34,7 +43,28 @@
         "\\b(?:what|how)\\b.{0,25}\\byou\\b.{0,12}\\b(?:helpful|useful|of help)\\b",
         "\\bwhat (?:is|are) your (?:abilit\\w+|functions?)\\b",
         "\\bwhat your (?:abilit\\w+|functions?)\\b",
-        "\\bwhat (?:can|could|do|will|would) you (?:do|offer|bring)\\b"
+        "\\bwhat (?:can|could|do|will|would) you (?:do|offer|bring)\\b",
+        "\\b(?:how|our|can|could)\\b.{0,12}\\bheal us\\b",
+        "\\bwhat (?:you're|you are|you'?re) able to do\\b",
+        "\\byour (?:talents?|strengths?)\\b",
+        "\\bher (?:abilities|ability|capabilit\\w+|skills|talents?)\\b",
+        "\\b(?:what|how) (?:she|you) (?:is|are|can|could)\\b.{0,20}\\b(?:do|help|assist|support|capable|able)\\b",
+        "\\bways?\\b.{0,20}\\b(?:you|she) (?:can|could)\\b.{0,10}\\b(?:help|assist|support|serve)\\b",
+        "\\b(?:lend us a hand|help us how)\\b",
+        "\\bwhat (?:kind of |sort of )?(?:tasks|things|jobs)\\b.{0,15}\\b(?:you|she) can\\b",
+        "\\b(?:what|how) (?:exactly|actually|really|precisely) (?:can you|could you|do you|will you|would you|are you able to)\\b(?: \\w+){0,2} (?:do|help|assist|support|offer)\\b",
+        "\\bwhat'?s your (?:role|job|duty|duties|abilities|ability|skills?|functions?|capabilit\\w+|purpose|work|tasks?|mission|speciality|specialty)\\b",
+        "\\b(?:share|explain|show|describe|tell)\\b.{0,25}\\b(?:what you (?:do|can do|are able to do|are here for|offer)|who you are|how you (?:can |could |will |would )?help)\\b",
+        "\\bwhat (?:services?|help|support|assistance|features?|functions?)\\b.{0,15}\\b(?:can|could|do|will|would) you (?:offer|provide|give|do|bring)\\b",
+        "\\bwhat (?:you are|you're) here (?:for|to do)\\b",
+        "\\bwhat are you here to do\\b",
+        "\\bwhy are you here\\b(?! (?:so|this) (?:late|early))",
+        "\\bwhat (?:is it|exactly is it) (?:that )?you (?:do|can do)\\b",
+        "\\btell (?:us|me|everyone|our guests)\\b.{0,15}\\babout you\\b(?! (?:think|like|want|feel))",
+        "\\b(?:explain|describe|tell us|tell everyone|share)\\b.{0,15}\\byour (?:role|job|duties|work|purpose|functions?)\\b",
+        "\\bwhat (?:exactly |actually |precisely |really )is your (?:role|job|duty|duties|purpose|function|task|mission|work)\\b",
+        "\\bhow (?:will|would|can|could|are) you (?:be )?(?:helping|supporting|assisting)\\b",
+        "\\bwhat (?:kind|sort|type)s? of (?:help|support|assistance|services?)\\b.{0,25}\\b(?:you|emma)\\b"
       ],
       "means_not": [
         "\\b(?:family|customer|wife|children|kids|recommend|suggest|quotation|swim|dance|sing|cook)\\b",
@@ -43,7 +73,12 @@
         "n't do\\b",
         "\\b(?:want|like|love) to do\\b",
         "\\b(?:tomorrow|weekend|for fun|at night|after work)\\b",
-        "\\b(?:stay|stays|staying)\\b"
+        "\\b(?:stay|stays|staying)\\b",
+        "\\b(?:assist|help|serve|advise) (?:him|her|them)\\b",
+        "\\b(?:price|prices|pricing|priced|cost|costs|costing|how much|baht|expensive|cheap|cheaper|discount|discounts|promotion|promotions|promo|rent|rental|renting|yield|invest\\w*|loan|mortgage|deposit|pay|paying|payment)\\b",
+        "\\b(?:lights?|lighting|lamps?|curtains?|blinds?|video|videos|film|movie|music)\\b",
+        "\\b(?:residents?|owners?|tenants?|homeowners?)\\b",
+        "\\bparking\\b"
       ],
       "means_not_all": [
         "\\b(?:customer|buyer|client|family|wife|husband|children|kids|recommend|suggest|pretend|imagine)\\b"
@@ -61,7 +96,21 @@
         "how is our project different",
         "what makes our project different",
         "what makes Embassy World different",
-        "how is it different from other places"
+        "how is it different from other places",
+        "what makes our project special",
+        "what is special about our project",
+        "what is unique about Embassy World",
+        "why is Embassy World different",
+        "project different from others",
+        "Embassy World different from other projects",
+        "difference between our project and others",
+        "what sets Embassy World apart",
+        "how does our project stand out",
+        "what are the highlights of the project",
+        "what are the selling points",
+        "why is our project special",
+        "what is the concept of Embassy World",
+        "what makes our project unique"
       ],
       "means": [
         "\\b(?:different|difference|differs?|differen\\w+|unique|uniqueness|special|distinctive|distinct|stands? out|stand out|one of a kind|set(?:s)? (?:us|it|our project) apart)\\b.{0,60}\\b(?:(?:project|embassy(?: world)?|development|condo(?:minium)?|building|property|place|site|r project|protect)|we|us|it|our|others?|other places)\\b",
@@ -73,11 +122,35 @@
         "\\b(?:what|watch|which|what's) ma(?:ke|kes|de)\\b.{0,25}\\b(?:different|differen\\w+|special|unique)\\b",
         "\\bbetter than other\\b",
         "\\bwhy is\\b.{0,25}\\b(?:special|unique|different)\\b",
-        "\\bnot (?:the )?(?:same as|like|similar to) (?:the )?others?(?: places?| projects?)?\\b"
+        "\\bnot (?:the )?(?:same as|like|similar to) (?:the )?others?(?: places?| projects?)?\\b",
+        "^(?:(?:and|so|ok|okay|now|then|what about|how about|the|our|your|what's|what is|tell us|tell me|about|please) )*(?:(?:project's|project) )?(?:difference|differences|different|unique|uniqueness|highlights?|selling points?)(?: please)?$",
+        "\\bdistinguish(?:es|ing)?\\b",
+        "\\bnot like (?:everyone|anyone|anybody|everybody) else\\b",
+        "\\b(?:concept|idea|vision|philosophy)\\b.{0,15}\\b(?:of|behind|for)\\b.{0,12}\\b(?:the |our |this )?(?:project|embassy(?: world)?|development|condo\\w*|place)\\b",
+        "^(?:(?:and|so|ok|okay|now|then|tell us|tell me|please) )*what(?: is|'s) (?:the |our |its )?(?:main |overall |big |key |whole )?(?:concept|idea)(?: please)?$",
+        "\\bwhat(?: is|'s) (?:the |our )?(?:main |overall |big |key |whole )?(?:concept|idea) (?:here|of (?:it|this))\\b",
+        "\\bwhy (?:should|would|do|will) (?:i|we|people|anyone|someone|customers|buyers|our guests|families|you) (?:want to )?(?:live|move|stay) (?:at|in|to|here)\\b",
+        "\\b(?:give|tell|share|show) (?:us|me|everyone|our guests)\\b.{0,12}\\b(?:the |some |your )?(?:main |key |big )?(?:highlights|selling points)\\b",
+        "^(?:(?:so|and|ok|okay|now|then|but) )*why (?:embassy world|this project|our project|this place|us)(?: please)?$",
+        "\\bwhat(?:'s| is) (?:so )?new (?:about|in|at) (?:the |our |this )?(?:project|embassy(?: world)?|development|condo\\w*|place)\\b",
+        "\\b(?:how|why) (?:is|are) (?:our |the |this )?(?:project|development|embassy world|condo\\w*|we)\\b.{0,12}\\bbetter\\b",
+        "\\b(?:distinguish\\w*|differ\\w*|stands? out|apart|unique|special|better)\\b.{0,40}\\b(?:from|than|compared (?:to|with)) (?:the |all the |any )?(?:other|others|rest)\\b(?: (?:\\w+ )?(?:projects?|developments?|places?|condos?|condominiums?|buildings?|properties|residences?))?"
       ],
       "means_not": [
         "\\b(?:price|promotion|promo|discount)\\b",
-        "\\b(?:types?|kinds?|sizes?) of (?:rooms?|units?)\\b"
+        "\\b(?:types?|kinds?|sizes?) of (?:rooms?|units?)\\b",
+        "\\b(?:facilit\\w*|amenit\\w+)\\b",
+        "\\b(?:your|her) name\\b|\\bmeaning\\b",
+        "\\bwhere (?:it is|is it|we are|are we|our project is|the project is|it sits|this place is|is this place)\\b",
+        "\\b(?:room|unit) (?:types?|kinds?)\\b|\\bnumber of (?:\\w+ )?(?:units?|rooms?|residences?)\\b",
+        "\\banything\\b.{0,45}\\bsee\\b",
+        "\\b(?:price|prices|pricing|priced|cost|costs|costing|how much|baht|expensive|cheap|cheaper|discount|discounts|promotion|promotions|promo|rent|rental|renting|yield|invest\\w*|loan|mortgage|deposit|pay|paying|payment)\\b",
+        "\\bmakes? you\\b(?! (?:know|see|think|feel|say))|\\b(?:are you|you are|you're|yourself)\\b.{0,6}\\b(?:different|special|unique)\\b",
+        "\\b(?:gym|fitness|pools?|lobby|sauna|spa|cinema|garden|playground|lounge|rooftop|basement|rooms?|units?|bedrooms?|studios?|smart (?:lights?|home|system))\\b",
+        "\\bbuildings? [a-f]\\b",
+        "\\b(?:third|3rd|ground|first|second) floor\\b|\\b(?:floor|level) (?:3|three|g)\\b",
+        "\\b(?:are you|you are|you're|is your|are your)\\b.{0,15}\\bbetter\\b|\\b(?:than|other) (?:the |all the |any )?(?:other )?(?:robots?|ai|assistants?|humans?)\\b|\\b(?:food|english)\\b",
+        "^(?:(?:everyone|everybody|ladies and gentlemen|friends|so|and|well|yes|okay|ok|now|as you can see)\\s+)*(?:(?:our|this|the) (?:project|development|place)|embassy world)\\s+(?:really |truly )?is\\b(?!.*\\b(?:why|how|what)\\b)"
       ]
     },
     "s03_l03": {
@@ -89,7 +162,12 @@
         "where is the project",
         "where is Embassy World located",
         "what is the project location",
-        "where is our project"
+        "where is our project",
+        "where is Embassy World",
+        "address of Embassy World",
+        "how far is the project from the beach",
+        "is the project near the beach",
+        "what road is the project on"
       ],
       "means": [
         "\\bwhere(?: is|'s| are| about| abouts)?\\b.{0,40}\\b(?:(?:project|embassy(?: world)?|development|condo(?:minium)?|building|property|place|site|r project|protect)|we|it)\\b.{0,20}\\b(?:locat\\w*|situated|based|built|found|exactly)\\b",
@@ -101,11 +179,29 @@
         "\\b(?:tell|explain|show|about|describe)\\b.{0,30}\\b(?:location|neighbou?rhood|surroundings?|surrounding area)\\b",
         "\\bwhere (?:can (?:we|people|customers|they) find|will (?:it|the project|our project) be)\\b",
         "\\bwhat(?: is|'s)? (?:around|near|nearby|close to)\\b.{0,30}\\b(?:(?:project|embassy(?: world)?|development|condo(?:minium)?|building|property|place|site|r project|protect)|us|it|here)\\b",
-        "^(?:so |and )?where are we(?: located)?$"
+        "^(?:so |and )?where are we(?: located)?$",
+        "^(?:(?:and|so|ok|okay|now|then|what about|how about|the|our|your|what's|what is|tell us|tell me|about|please) )*(?:(?:project|embassy world|project's|embassy world's) )?(?:location|address|beach|jomtien)(?: please)?$",
+        "\\bwhere(?: is|'s| are)?\\b.{0,12}\\b(?:the |our |its |your )?(?:location|address)\\b",
+        "\\bwhere\\b.{0,30}\\bfind\\b.{0,20}\\b(?:our |the |this )?(?:project|embassy(?: world)?|us|condo\\w*)\\b",
+        "\\bwhere (?:we are|it is|it sits|is this place|this place is)\\b(?! (?:going|heading|now|today|with))",
+        "\\bwhereabouts\\b",
+        "\\b(?:is|are) (?:it|we|this place|the project|our project|this project|embassy world|the condo|our condo|the development|the site)(?: (?:really|very|quite|located|situated|right|actually))? (?:near|close to|far from|next to|by|in|on|within walking distance (?:of|to)|walking distance (?:of|to)) (?:the )?(?:beach|beaches|sea|seaside|ocean|jomtien(?: beach)?|pattaya|city|city centre|city center|town)\\b",
+        "\\bhow (?:do|can|could|would|will|should) (?:i|we|people|guests|customers|visitors) (?:get|go|travel|come) (?:to )?there\\b|\\bhow (?:do|can|could|would|will|should) (?:i|we|you|people|guests|customers|visitors) (?:get|go|travel|come) (?:to )?(?:the |our |this )?(?:project|embassy(?: world)?|development|condo\\w*|site)\\b",
+        "\\bhow to (?:get|go) to (?:the |our |this )?(?:project|embassy(?: world)?|development|site)\\b",
+        "\\b(?:what(?:'s| is| are)?|how(?:'s| is)?|tell (?:us|me|everyone)(?: (?:a (?:bit|little)|a little bit|more|something))? about|describe)\\b.{0,12}\\b(?:the |our |its )?(?:neighbou?rhood|surroundings|surrounding area|area around (?:the |our )?(?:project|embassy(?: world)?|here|us|it))\\b",
+        "\\bwhere(?: is|'s)\\b.{0,10}\\b(?:the |our |this )?(?:construction |project )?site\\b",
+        "\\bwhere exactly (?:are we|is it|is this(?: place)?)\\b",
+        "\\bwheres\\b.{0,20}\\b(?:the |our |this )?(?:project|embassy(?: world)?|development|condo\\w*|property|site)\\b",
+        "\\b(?:which|what) (?:city|town|province|neighbou?rhood|suburb|region)\\b.{0,30}\\b(?:project|embassy(?: world)?|development|condo\\w*|we|it)\\b",
+        "\\bhow many (?:metres|meters|minutes|kilometres|kilometers|km|steps)\\b.{0,20}\\b(?:beach|sea|jomtien)\\b",
+        "\\b(?:project|embassy(?: world)?|development|condo\\w*|it|we)(?: is| are|'s) (?:located )?where$"
       ],
       "means_not": [
         "\\b(?:toilet|restroom|bathroom|parking|manager|lobby|reception|exit|office|pool|gym|fitness|cinema|sauna|spa|airport|hospital|school|restaurant|7 eleven)\\b",
-        "\\bwhere can (?:i|we|you|they|people|guests|residents|kids|children|tourists?|visitors?) (?:work|eat|play|visit|swim|exercise|shop|relax|go|park)\\b"
+        "\\bwhere can (?:i|we|you|they|people|guests|residents|kids|children|tourists?|visitors?) (?:work|eat|play|visit|swim|exercise|shop|relax|go|park)\\b",
+        "\\b(?:price|prices|pricing|priced|cost|costs|costing|how much|baht|expensive|cheap|cheaper|discount|discounts|promotion|promotions|promo|rent|rental|renting|yield|invest\\w*|loan|mortgage|deposit|pay|paying|payment)\\b",
+        "\\bbangkok\\b|\\bsuvarnabhumi\\b|\\bu ?tapao\\b",
+        "\\bschools\\b"
       ]
     },
     "s04_l03": {
@@ -115,7 +211,12 @@
       "ask_en": [
         "how many units",
         "what types of rooms",
-        "what room types are there"
+        "what room types are there",
+        "total number of units",
+        "what unit types",
+        "unit types",
+        "bedroom types",
+        "tell us about the rooms"
       ],
       "means": [
         "\\bhow many (?:\\w+ ){0,3}(?:units?|rooms?|apartments?|condos?|residences?|homes)\\b",
@@ -127,7 +228,14 @@
         "\\bhow many\\b.{0,15}\\b(?:and|or) (?:what|which) (?:types?|kinds?)\\b",
         "\\btotal (?:units?|rooms?)\\b",
         "\\bwhat (?:rooms?|units?) (?:do|does|are|can|have)\\b",
-        "\\b(?:tell|start|talk)\\b.{0,25}\\babout (?:the|our) (?:rooms?|units?)\\b"
+        "\\b(?:tell|start|talk)\\b.{0,25}\\babout (?:the|our) (?:rooms?|units?)\\b",
+        "^(?:(?:and|so|ok|okay|now|then|what about|how about|the|our|your|what's|what is|tell us|tell me|about|please) )*(?:(?:total|number of|how many|types? of|kinds? of) )*(?:units?|rooms?|room types?|unit types?)(?: please)?$",
+        "\\bcount of (?:\\w+ )?(?:units?|rooms?|apartments?|residences?)\\b",
+        "\\bin terms of (?:the )?(?:number of )?(?:units|rooms|residences|apartments)\\b",
+        "\\bbed ?rooms? (?:types?|options?|configurations?|choices|mix|categories)\\b",
+        "\\b(?:what|which) (?:\\w+ ){0,2}(?:layouts?|configurations?)\\b.{0,25}\\b(?:units?|rooms?|apartments?|condos?|residences?|homes)\\b",
+        "\\b(?:what|which) (?:\\w+ ){0,2}(?:types?|kinds?|sorts?|styles?) of (?:\\w+ )?(?:homes?|condos?|condominiums?|properties|flats?|suites?|residential units)\\b",
+        "^(?:(?:ok|okay|so|now|alright|all right|right|first|and|then|well) )*(?:let's|let us|lets) (?:start|begin|talk|kick off) (?:with|about) (?:the |our )?(?:rooms?|units?|residences?|apartments?)\\b"
       ],
       "means_not": [
         "\\bhotel\\b",
@@ -137,9 +245,18 @@
         "\\b(?:in|for|per|each|every) (?:each |every |the )?buildings?\\b",
         "\\bhow many (?:\\w+ ){0,1}(?:one|two|three|1|2|3)[ -]?(?:bed ?rooms?|br)\\b",
         "\\bhow many studios?\\b",
-        "\\b(?:left|remaining|remain|unsold|available|availability)\\b",
+        "\\bhow many\\b.{0,40}\\b(?:left|remaining|remain|unsold|available|availability)\\b",
+        "^(?!.*\\b(?:(?:types?|kinds?|sorts?|styles?) of (?:\\w+ )?(?:rooms?|units?)|(?:room|unit) (?:types?|kinds?))\\b).*\\b(?:left|remaining|remain|unsold|available|availability)\\b",
         "\\bsizes?\\b",
-        "\\bshow (?:units?|rooms?|flats?)\\b"
+        "\\bshow (?:units?|rooms?|flats?)\\b",
+        "\\b(?:price|prices|pricing|priced|cost|costs|costing|how much|baht|expensive|cheap|cheaper|discount|discounts|promotion|promotions|promo|rent|rental|renting|yield|invest\\w*|loan|mortgage|deposit|pay|paying|payment)\\b",
+        "\\b(?:buy|buying|bought|purchase|purchased|purchasing|foreigners?|foreign quota|quota|freehold|leasehold|lease|sell|sells|selling|booked|bookings?)\\b",
+        "\\b(?:does|do|in|inside) (?:a|an|the|each|one|every|your|our) (?:studio|(?:one|two|three|1|2|3)[ -]?(?:bed ?rooms?|br))\\b",
+        "\\bsmart\\b",
+        "\\b(?:towers?|blocks?) [a-f]\\b",
+        "\\b(?:in|for|per|each|every) (?:each |every |the )?(?:blocks?|towers?)\\b",
+        "\\bbuildings\\b.{0,30}\\b(?:units|rooms|apartments)\\b.{0,6}\\beach\\b",
+        "\\b(?:smallest|biggest|largest)\\b"
       ]
     },
     "s04_l06": {
@@ -149,7 +266,17 @@
       "ask_en": [
         "what about our facilities",
         "what facilities do we have",
-        "tell us about the facilities"
+        "tell us about the facilities",
+        "anything you would like our guests to see",
+        "anything you would like our guests to take a look at",
+        "tell me more about the facilities",
+        "more about the facilities",
+        "what amenities",
+        "tell us about the amenities",
+        "tell us about the common areas",
+        "walk us through the facilities",
+        "highlights of our facilities",
+        "what kind of facilities"
       ],
       "means": [
         "\\bfaciliti?(?:es|y|ties)\\b",
@@ -161,14 +288,35 @@
         "\\bwhat can (?:residents|people|customers|the residents) (?:enjoy|use|do)\\b",
         "\\b(?:anything|something|what)\\b.{0,20}\\b(?:especially|particularly)\\b.{0,20}\\b(?:see|show)\\b",
         "\\b(?:is there|do we have)\\b.{0,12}\\b(?:swimming )?pool\\b",
-        "\\banything\\b.{0,30}\\bsee\\b"
+        "\\banything\\b.{0,30}\\bsee\\b",
+        "\\b(?:anything|something)\\b.{0,12}\\b(?:in particular|special|especially|particularly)\\b(?:(?!\\babout\\b).){0,40}\\b(?:see|show|look at|a look)\\b",
+        "\\bwhat would you (?:most |especially |particularly |really )?(?:like|love|want) (?:everyone|everybody|our guests|the guests|us|people|all of us) to see\\b(?!.{0,25}\\b(?:next|now|on (?:the )?(?:screen|map)|in the (?:video|map|quotation))\\b)",
+        "\\banything\\b.{0,40}\\b(?:guests?|everyone|everybody|people|us)\\b.{0,12}\\bto (?:see|look at|take a look at|have a look at)\\b",
+        "\\bwhat(?: is|'s) there (?:for (?:the |our )?(?:residents|owners|people|everyone) )?to (?:do|enjoy)\\b(?!.{0,30}\\b(?:while|after (?:lunch|dinner|this|the (?:ceremony|show|event|speech))|today|tonight|right now)\\b)",
+        "\\bwhat(?: is|'s) there for (?:the |our )?(?:residents|owners)\\b",
+        "\\bwhat (?:will|would|can|could) (?:the |our )?(?:residents|people|owners|buyers) (?:be able to )?(?:enjoy|use)\\b(?!\\s+(?:to|for|the app|an? app|their phones?|a phone))",
+        "\\boffers? (?:its |our |the )?(?:residents|owners)\\b",
+        "\\bwhat (?:will|can|do|does|would) (?:the )?(?:people|residents|owners|families|buyers)(?: (?:living|who live|who will live|staying) here)? get to enjoy\\b"
       ],
       "means_not": [
         "\\b(?:kids?|children'?s?|indoor|sky)'? (?:swimming )?pool\\b",
         "\\b(?:size|height|deep|depth|how big|square|area of|hotel|next door|open(?:ing)? hours?|what time|price|cost|fee|fees|how much|24 hours|which floor|more detail)\\b",
         "\\b(?:basement|underground|(?:ground|first|third|3rd|entrance) (?:floor|level)|(?:level|floor) (?:3|three|g))\\b",
+        "\\b(?:second|2nd|fourth|4th|fifth|5th|sixth|6th|seventh|7th|eighth|8th|top) (?:floor|level)\\b",
         "\\bfor (?:the |our |my )?(?:kids?|children|families|little ones)\\b",
-        "\\bglass\\b"
+        "\\bglass\\b",
+        "(?<!feel )\\b(?:free|charge|charged|pay|paid|extra cost)\\b",
+        "\\b(?:finished|completed|completion|be ready|ready by)\\b|\\bwhen (?:will|is|are|can|do|does)\\b",
+        "\\bwho (?:designed|built|made|created|manages|runs|operates|owns|designs)\\b",
+        "\\b(?:technolog\\w*|manag\\w+|maintain\\w*|maintenance|video|videos|film|movie|clip|app|application|smart home)\\b",
+        "\\bto do (?:near|nearby|around|outside|in pattaya|in jomtien|close)\\b|\\b(?:near|nearby|around) (?:the |our )?(?:project|here|area)\\b",
+        "\\b(?:quotation|quote|maps?|promotions?|discounts?|deals?)\\b",
+        "\\b(?:in|of|inside) (?:the|a|my|your|this|our) (?:room|unit|bedroom|show unit)\\b",
+        "\\b(?:after|before) the (?:ceremony|event|show|party|preview|launch|presentation)\\b",
+        "\\b(?:bangkok|airports?|hospitals?|schools?|malls?|to get to)\\b",
+        "\\b(?:lobby|ground|first|second|third|top|basement|underground) (?:floor|level)\\b|\\b(?:level|floor) (?:1|2|3|one|two|three)\\b",
+        "\\bfor (?:them|the kids|kids|children|the children|my children|our children|families|my family|our family)\\b",
+        "\\bviews? (?:of|over|across|onto|on|to|towards) (?:the |our |all )?(?:common|shared)\\b"
       ]
     },
     "s04_l09": {
@@ -178,12 +326,21 @@
       "ask_en": [
         "you remember the details very well",
         "you remember everything",
-        "you remember so well"
+        "you remember so well",
+        "great memory",
+        "amazing memory",
+        "excellent memory",
+        "done your homework"
       ],
       "means": [
         "\\b(?:you|your)\\b.{0,25}\\b(?:remember\\w*|memor\\w+|memory)\\b",
         "\\b(?:good|great|amazing|impressive|excellent|fantastic|perfect|wonderful|incredible) (?:memory|with details)\\b",
-        "\\bremember\\w* (?:all |every |the |so |very )"
+        "\\bremember\\w* (?:all |every |the |so |very )",
+        "\\b(?:you|your)\\b.{0,25}\\brecall\\w*\\b",
+        "\\bwhat an? (?:\\w+ )?memory\\b",
+        "\\byou(?:'re| are|'ve been| have been)? (?:\\w+ )?well[ -](?:informed|researched|read)\\b",
+        "\\byou\\b.{0,15}\\b(?:never|don'?t|do not|didn'?t|did not) (?:forget|miss)\\w* (?:anything|a thing|a single|a detail|any details?|one detail|a beat)\\b",
+        "\\byou\\b.{0,30}\\bby heart\\b|\\b(?:your|a) memory like\\b"
       ],
       "means_not": [
         "\\bhow (?:is|good is) your memory\\b",
@@ -191,13 +348,24 @@
         "\\bdo you remember\\b",
         "\\bremember (?:me|my name|him|her|us|who)\\b",
         "\\bcan you remember\\b",
-        "\\b(?:will|please) remember\\b"
+        "\\b(?:will|please) remember\\b",
+        "\\b(?:price|prices|pricing|cost|costs|how much|baht|fee|fees|budget)\\b",
+        "\\bwhat (?:do |did |can |else )?(?:you )?(?:remember|recall)\\b(?!.{0,40}\\bwell\\b)",
+        "\\b(?:remember|recall) to\\b|\\bhope you (?:remember|recall|don'?t forget|won'?t forget|will remember)\\b",
+        "\\bdo you have (?:a |an )?(?:\\w+ )?memory\\b",
+        "\\bmemory (?:made of|card|chip|capacity|size|stored|work|works)\\b|\\bwhat is your memory\\b",
+        "\\b(?:make sure|be sure|try not to|please)\\b.{0,12}\\b(?:don'?t|do not|never|not) (?:forget|miss)\\b"
       ],
       "means_next": [
         "\\b(?:amazing|impressive|excellent|smart|clever|wonderful|fantastic|incredible|brilliant|genius)\\b",
         "\\b(?:details?|everything)\\b.{0,15}\\bwell\\b",
         "\\bknow\\b.{0,20}\\b(?:details?|everything|a lot|so much)\\b",
-        "\\bwow\\b"
+        "\\bwow\\b",
+        "\\bdetails?\\b.{0,40}\\bwell\\b"
+      ],
+      "means_reply": [
+        "\\b(?:you (?:really |have |'ve )?(?:did|done)|you'?ve (?:really )?done|did) (?:all )?(?:of )?your homework\\b",
+        "\\byou\\b.{0,20}\\bknow\\w* (?:\\w+ ){0,3}inside (?:and )?out\\b"
       ],
       "alike": "praise",
       "tell": true
@@ -216,21 +384,39 @@
       "host_en": "Of course, but today please stay and help the sales team with me first, Emma.",
       "ask_en": [
         "stay and help the sales team",
-        "help the sales team with me"
+        "help the sales team with me",
+        "assist the sales team",
+        "need you with the sales team",
+        "swim another day",
+        "no swimming today"
       ],
       "means": [
         "\\b(?:stay|work|remain|be)\\b.{0,25}\\b(?:help|assist|support|with)\\b.{0,20}\\b(?:sales?|sale|selling|team|us here|me first|me)\\b",
         "\\b(?:help|assist|support)\\b.{0,15}\\b(?:sales?|sale|selling) (?:team|staff|people)\\b",
         "\\bstay (?:here|with (?:me|us)|and help)\\b",
         "\\b(?:no|not)\\b.{0,10}\\b(?:swim\\w*|pool)\\b.{0,30}\\b(?:today|now|yet|first|later|work|help)\\b",
-        "\\b(?:swim\\w*|pool)\\b.{0,30}\\b(?:later|another day|next time|after)\\b"
+        "\\b(?:swim\\w*|pool)\\b.{0,30}\\b(?:later|another day|next time|after)\\b",
+        "\\bremain\\b.{0,50}\\bsales (?:team|staff|people)\\b",
+        "\\b(?:still |really )?need you (?:here )?with (?:us|me|the sales\\w*)\\b|\\bneed you here (?:today|now|with)\\b",
+        "\\bbut (?:for )?(?:today|right now|tonight),? (?:you(?:'re| are)|you will be|you'll be) (?:\\w+ )?(?:with (?:us|me)|staying|working|helping)\\b",
+        "\\b(?:swim\\w*|pool|laps)\\b.{0,15}\\b(?:can|will have to|has to|must|should|needs to) wait\\b",
+        "\\bno (?:swimming|swim|laps) (?:for you|today|tonight|yet|now|please)\\b"
       ],
       "means_not": [
         "\\bcan you help the sales team sell\\b",
-        "\\b(?:how|what) (?:can|could|do|will|would|are) you\\b"
+        "\\b(?:how|what) (?:can|could|do|will|would|are) you\\b",
+        "\\b(?:open|opens|opened|opening|closes|closed|closing|hours?|what time)\\b",
+        "\\bcan (?:guests|we|i|people|residents|visitors|everyone|kids|children|they|owners)\\b(?! (?:\\w+ ){0,2}help\\b)",
+        "\\b(?:are|will|do|would|can|could|did) you (?:\\w+ )?(?:go|going|gonna|swim|swimming)\\b",
+        "\\bhow (?:can|could|do|does|did|will|would|should|many|much)\\b",
+        "\\b(?:for a (?:moment|second|minute|while|bit)|one (?:moment|second|minute))\\b",
+        "\\b(?:quotation|quote|print)\\b",
+        "\\b(?:will|would|do|did|are) you (?:\\w+ )?stay\\w*\\b(?!.{0,40}\\b(?:help\\w*|assist\\w*|support\\w*|sales)\\b)",
+        "\\b(?:locat\\w+|understand)\\b",
+        "\\bwhat (?:kind|sort|type)s? of (?:help|support|assistance|services?)\\b"
       ],
       "means_next": [
-        "\\b(?:help|stay|staying|work|working|assist|later|not now|next time|another day)\\b"
+        "\\b(?:help|stay|staying|work|working|assist|later|not now|not today|next time|another day)\\b"
       ],
       "tell": true
     },
@@ -241,7 +427,12 @@
       "ask_en": [
         "looking for a room for my family",
         "how would you help recommend",
-        "suppose I am a customer"
+        "suppose I am a customer",
+        "choose a unit for my family",
+        "a condo for my family",
+        "imagine I am a customer",
+        "pretend I am a customer",
+        "room would you recommend for a family"
       ],
       "means": [
         "\\b(?:i'm|i am|suppose|imagine|pretend|say|act|if i)\\b.{0,30}\\b(?:customer|buyer|client|guest)\\b",
@@ -249,14 +440,29 @@
         "\\b(?:family|wife|children|kids)\\b.{0,50}\\b(?:room|unit|recommend|suggest|place|condo|home|apartment)\\b",
         "\\b(?:recommend|suggest)\\b.{0,40}\\b(?:room|unit|customer|family|me)\\b",
         "\\b(?:which|what) (?:room|unit)\\b.{0,30}\\b(?:should|suit|recommend|suggest|fit|best|good)\\b",
-        "\\blooking for (?:a |an )?(?:room|unit|condo|home|apartment)\\b"
+        "\\blooking for (?:a |an )?(?:room|unit|condo|home|apartment)\\b",
+        "\\bcustomer\\b.{0,30}\\b(?:wife|kids|children|family)\\b",
+        "\\bbuying\\b.{0,20}\\bfor (?:my|a|our) family\\b",
+        "\\blooking for (?:a |an )?(?:new |nice |good |family |bigger |suitable )?(?:room|unit|condo|home|apartment|residence|place to (?:live|stay))\\b",
+        "\\b(?:father|dad|mother|mum|mom|parent)s? (?:of|with) (?:two|three|four|five|2|3|4|5|a|young|small)\\b"
       ],
       "means_not": [
         "\\b(?:restaurant|hotel|food|book)\\b",
         "\\b(?:kids?|children'?s?) ?'?s? (?:room|club|pool|zone|area)\\b",
         "\\bwhere\\b",
         "\\b(?:face|faces|facing|overlook\\w*|see|view of|views of) the (?:sea|ocean|beach)\\b",
-        "\\b(?:sea|see|ocean) views?\\b"
+        "\\b(?:sea|see|ocean) views?\\b",
+        "\\binvest\\w*\\b",
+        "\\b(?:how much|price|prices|pricing|cost|costs|budget|baht|million|expensive|cheap|afford\\w*|payment|loan|mortgage)\\b",
+        "\\b(?:many|most|lots of|a lot of) (?:\\w+ )?(?:families|customers|buyers|clients|people|guests)\\b",
+        "\\b(?:to play|play ?rooms?|play areas?|playgrounds?|play zones?)\\b",
+        "\\bbalcon\\w*\\b",
+        "\\bat home\\b",
+        "\\b(?:to wait|while (?:we|they|you) wait)\\b|\\bis this (?:a |the )?(?:good |safe |nice |right )?(?:place|area|spot|room)\\b",
+        "\\b(?:ceo|coo|cfo|boss|chairman|director|manager|he|she|khun \\w+|mr \\w+)\\b.{0,15}\\b(?:is|was|'s) (?:a |the )?(?:proud )?(?:father|dad|mother|mum|mom|parent)s?\\b"
+      ],
+      "means_not_all": [
+        "\\b(?:how much|price|prices|pricing|cost|costs|budget|baht|million|expensive|cheap|afford\\w*|payment|loan|mortgage)\\b"
       ],
       "tell": true
     },
@@ -268,23 +474,38 @@
         "I would like a sea view",
         "I want a sea view",
         "I would like a room with a sea view",
-        "I would like a see view"
+        "I would like a see view",
+        "interested in a sea view",
+        "view of the beach",
+        "a room facing the sea",
+        "prefer a sea view",
+        "choose the sea view",
+        "like an ocean view",
+        "want an ocean view",
+        "prefer an ocean view"
       ],
       "means": [
         "\\b(?:sea|see|ocean|beach|seaside|c) ?(?:views?|side|front|facing)\\b",
         "\\bviews? of the (?:sea|ocean|beach|see)\\b",
         "\\b(?:see|look at|looking at|overlook\\w*|face|facing|faces) the (?:sea|ocean|beach)\\b",
         "\\b(?:sea|ocean) (?:please|for me)\\b",
-        "\\bsees? the (?:sea|ocean)\\b"
+        "\\bsees? the (?:sea|ocean)\\b",
+        "\\blooks? (?:out )?(?:on|onto|over|at|to) the (?:sea|ocean|beach)\\b",
+        "\\b(?:views? (?:of|over|across) the water|water ?(?:views?|front|facing))\\b"
       ],
       "means_not": [
-        "\\b(?:how many|which (?:rooms|units)|do all|does every|what does it cost|price|how much|is there|are there)\\b"
+        "\\b(?:how many|which (?:rooms|units)|do all|does every|what does it cost|price|how much|is there|are there)\\b",
+        "\\b(?:many|most|lots|a lot|all|some)(?: of)? (?:\\w+ )?(?:people|customers|buyers|families|guests|visitors|residents|owners|investors|foreigners)\\b.{0,30}\\b(?:love|loves|like|likes|choose|chooses|prefer|prefers|want|wants|ask|asks|dream|dreams|enjoy|enjoys)\\b",
+        "\\b(?:very |so |really )?(?:famous|popular)\\b"
       ],
       "means_next": [
         "\\b(?:sea|ocean|beach)\\b",
         "^(?:the |a )?see(?: please)?$"
       ],
-      "tell": true
+      "tell": true,
+      "means_reply": [
+        "\\b(?:sea|ocean|seaside)\\b"
+      ]
     },
     "s05_l07": {
       "kind": "continues",
@@ -301,7 +522,11 @@
       "ask_en": [
         "print the quotation",
         "pass it on to the staff",
-        "spin the quotation"
+        "spin the quotation",
+        "give the quotation",
+        "hand the quotation",
+        "make me a quotation",
+        "like a quotation"
       ],
       "ask_word": [
         "quotation"
@@ -309,14 +534,36 @@
       "means": [
         "\\b(?:print\\w*|spin|pin|prepare|issue|make|give|send|pass|bring|create|get|draw|hand|do|need|want|like|have|see|show|arrange|go ahead with)\\b.{0,40}\\b(?:quotations?|quotes?|quote|price offer|co tation|quota\\w*)\\b",
         "\\b(?:quotations?|quote)\\b.{0,40}\\b(?:please|print\\w*|staff|pass|hand|send|to my|to the)\\b",
-        "^(?:yes |sure |great |ok |okay )*(?:the |a )?(?:quotation|quote)(?: please)?$"
+        "^(?:yes |sure |great |ok |okay )+(?:the |a )?(?:quotation|quote)(?: please)?$",
+        "\\bprint (?:it|that|one|them)\\b.{0,40}\\b(?:pass|hand|give|send|staff|sales)\\b",
+        "\\bprint (?:it|that|one)(?: out)? for (?:me|us)\\b",
+        "\\b(?:love|appreciate|welcome|take)\\b.{0,20}\\b(?:quotations?|quote)\\b",
+        "^(?:(?:yes|sure|ok|okay|great|of course) )*(?:a |the )?(?:printed )?(?:quotations?|quote) (?:would be|sounds) (?:great|nice|good|perfect|lovely|helpful|wonderful)\\b"
       ],
       "means_not": [
         "\\b(?:ready yet|what is a quotation|how long)\\b",
-        "\\bhow (?:do|can|could|to) (?:i|we|they|people|you)? ?(?:get|have|ask)\\b"
+        "\\bhow (?:do|can|could|to) (?:i|we|they|people|you)? ?(?:get|have|ask)\\b",
+        "\\b(?:later|soon|tomorrow|tonight|in a (?:moment|minute|bit|while)|in a few (?:moments?|minutes?|seconds?)|after (?:this|that))\\b",
+        "\\b(?:i|we|you|they|he|she|staff|the staff|the team)(?: will|'ll| are going to| am going to| is going to)(?: \\w+){0,4}? (?:print|prepare|issue|make|draw|arrange|handle)\\b",
+        "\\b(?:do|handle|manage|press|switch|turn|open|close|print|play|draw|pull|run|start)\\w* (?:\\w+ ){0,3}(?:myself|ourselves)\\b",
+        "\\b(?:is|are|was|were|does|do|did|will|would)\\s+(?:the|a|this|that|your|our|my)\\s+(?:price\\s+)?quot\\w*\\b|\\bhow (?:much|expensive)\\b",
+        "\\balready\\b|\\bfavou?rite\\b|\\bquotes? from\\b|\\b(?:give|tell|read|share)\\b.{0,20}\\bquotes?\\b",
+        "^(?:the )?staff\\b|\\bprinter (?:is|are) ready\\b|\\bquotation table\\b"
       ],
       "means_next": [
-        "^(?:yes|yeah|sure|ok|okay|great|please|of course|go ahead|absolutely|certainly|that would be)\\b"
+        "^(?=.*\\b(?:yes|yeah|yep|yup|sure|ok|okay|alright|all right|of course|please|go ahead|absolutely|certainly|definitely|great|good|perfect|why not|that would be|that'd be|sounds good|print it|print that|prepare it|do it)\\b)(?:(?:yes|yeah|yep|yup|sure|ok|okay|alright|all right|of course|please|please do|do it|go ahead|absolutely|certainly|definitely|great|good|perfect|thank you|thanks|why not|that would be (?:great|nice|good|perfect)|that'd be (?:great|nice)|sounds good|print it|print that|prepare it|khun|kun|miki|mickey|micky|mikki)\\s*)+$",
+        "^(?:yes|yeah|sure|ok|okay|of course|please|great)\\b.{0,20}\\b(?:print|prepare) (?:it|that|one)\\b",
+        "^(?:(?:yes|yeah|yep|sure|ok|okay|great|perfect|of course|absolutely|certainly|please|go ahead|and|then)\\s+)*(?:go ahead and |do )?(?:print|prepare) (?:it|that|one)(?: out)?(?: (?:please|for me|for us|now|right away|then|thanks|thank you))*$",
+        "^(?:the |a )?(?:quotation|quote)$"
+      ],
+      "means_reply": [
+        "^(?=.*\\b(?:yes|yeah|yep|yup|sure|ok|okay|alright|all right|of course|please|go ahead|absolutely|certainly|definitely|great|good|perfect|why not|that would be|that'd be|sounds good|print it|print that|prepare it|do it)\\b)(?:(?:yes|yeah|yep|yup|sure|ok|okay|alright|all right|of course|please|please do|do it|go ahead|absolutely|certainly|definitely|great|good|perfect|thank you|thanks|why not|that would be (?:great|nice|good|perfect)|that'd be (?:great|nice)|sounds good|print it|print that|prepare it|khun|kun|miki|mickey|micky|mikki)\\s*)+$",
+        "^(?:(?:yes|yeah|yep|sure|ok|okay|great|perfect|of course|absolutely|certainly|please|go ahead|and|then)\\s+)*(?:go ahead and |do )?(?:print|prepare) (?:it|that|one)(?: out)?(?: (?:please|for me|for us|now|right away|then|thanks|thank you))*$",
+        "^(?:the |a )?(?:quotation|quote)$"
+      ],
+      "act": true,
+      "act_also": [
+        "\\bpass it on to (?:the |my |our )?staff\\b"
       ]
     },
     "s05_l13": {
@@ -331,7 +578,16 @@
         "what if a customer asks for more detail",
         "the height of the building",
         "the depth of the swimming pool",
-        "the size of the common areas"
+        "the size of the common areas",
+        "how tall is the building",
+        "how high is the building",
+        "what is the depth of the pool",
+        "how big are the common areas",
+        "more detailed questions",
+        "technical details",
+        "how high is the roof",
+        "how deep is the main pool",
+        "how deep is the swimming pool"
       ],
       "means": [
         "\\b(?:more|deeper|further|extra|technical|specific|detailed) (?:\\w+ )?(?:details?|information|info|questions?|specifications?|data|numbers?)\\b",
@@ -342,11 +598,24 @@
         "\\b(?:pool|swimming pool)\\b.{0,20}\\b(?:depth|deep)\\b",
         "\\b(?:size|how big|how large|area|square met\\w+)\\b.{0,25}\\bcommon (?:area|areas|space|spaces)\\b",
         "\\bcustomers?\\b.{0,20}\\basks?\\b.{0,30}\\b(?:detail\\w*|more|deeper|technical)\\b",
-        "\\bhow many (?:storeys?|stories|storys?|floors?|levels?)\\b.{0,25}\\b(?:building|buildings|project|tower|it|we|they)\\b"
+        "\\bhow many (?:storeys?|stories|storys?|floors?|levels?)\\b.{0,25}\\b(?:building|buildings|project|tower|it|we|they)\\b",
+        "^(?:(?:and|so|ok|okay|now|then|what about|how about|the|our|your|what's|what is|tell us|tell me|about|please) )*(?:(?:building|pool|swimming pool|building's) )?(?:height|depth|how tall|how high|how deep)(?: please)?$",
+        "\\banswer\\b.{0,20}\\b(?:the |more |all the |these )?details?\\b",
+        "\\bheight\\b.{0,20}\\bdepth\\b",
+        "\\b(?:size|how big|how large|total area|square (?:met\\w+|feet|foot)|sqm)\\b.{0,30}\\b(?:indoor |common |shared )?(?:facilit\\w+|amenit\\w+)\\b",
+        "\\b(?:facilit\\w+|amenit\\w+)\\b.{0,25}\\b(?:size|square (?:met\\w+|feet|foot)|sqm)\\b",
+        "\\bhow (?:tall|high)\\b.{0,20}\\b(?:embassy(?: world)?|roof|rooftop)\\b",
+        "\\b(?:roof|rooftop)(?:'s)? height\\b|\\bheight of the (?:roof|rooftop)\\b",
+        "\\bhow many (?:storeys?|stories|storys?|floors?|levels?) (?:\\w+ ){0,3}(?:buildings?|tower|embassy(?: world)?|project)\\b(?: \\w+){0,3}"
       ],
       "means_not": [
         "\\b(?:bedroom|price|how much (?!(?:of )?(?:the )?(?:indoor|area|space|facilit|common))|ceiling|eiffel|mountain|statue|tree|are you)\\b",
-        "\\b(?:basement|parking|underground)\\b"
+        "\\b(?:basement|parking|underground)\\b",
+        "\\b(?:kid'?s?|children'?s?|child|sky|indoor|jacuzzi|baby|toddler|other|second) (?:swimming )?pools?\\b",
+        "\\b(?:kids?|children|childrens|child)'?s?'? (?:swimming |wading |paddling )?pools?\\b",
+        "\\b(?:wading|paddling|private|plunge) pools?\\b",
+        "\\b(?:floors?|levels?|storeys?) of (?:the )?(?:facilit\\w+|amenit\\w+|common (?:areas?|spaces?))\\b",
+        "\\bstor(?:y|ies) (?:about|of|from)\\b|\\bstories\\b.{0,30}\\b(?:do you know|can you tell|could you tell|you can tell|you could tell)\\b"
       ]
     },
     "s06_l05": {
@@ -361,19 +630,34 @@
         "\\byou\\b.{0,20}\\bknow\\b.{0,30}\\b(?:details?|everything|a lot|so much|well|all)\\b",
         "\\b(?:know|knows) (?:it |them |all |everything |the details? |our project )*(?:very |so |really )?well\\b",
         "\\byou(?:'re| are)\\b.{0,15}\\b(?:smart|clever|knowledgeable|intelligent|well prepared|impressive|an expert|genius)\\b",
-        "\\b(?:so|very|really) (?:smart|clever|knowledgeable|intelligent)\\b"
+        "\\b(?:so|very|really) (?:smart|clever|knowledgeable|intelligent)\\b",
+        "\\byou\\b.{0,20}\\bknow\\b.{0,10}\\byour (?:stuff|things|facts|project|business)\\b",
+        "\\b(?:know|knows) (?:\\w+ ){0,3}inside (?:and )?out\\b",
+        "\\b(?:did|done) your homework\\b",
+        "\\byou\\b.{0,20}\\bknow\\b (?:\\w+ ){0,4}better than (?:i|me|anyone|anybody|everyone|everybody|us|we|most|any human|(?:our|the) (?:team|staff|sales\\w*|agents?))\\b",
+        "\\byou(?:'re| are)\\b.{0,20}\\bencyclop\\w*\\b",
+        "(?<!do )(?<!did )\\byou(?: have|'ve)(?: got)? (?:all|every) (?:the )?answers?\\b",
+        "\\byou\\b.{0,20}\\bknow\\b.{0,10}\\bthe answers? to (?:everything|every question|all)\\b",
+        "\\byou(?:'re| are) (?:(?:a|an|such|the|our|real|true|total|complete|really|truly|so) ){0,3}(?:expert|pro|professional)\\b",
+        "\\byou\\b.{0,20}\\bknow\\b (?:exactly )?what you'?(?:re| are) (?:talking about|saying|doing)\\b"
       ],
       "means_not": [
         "\\bdo you know\\b",
         "\\bhow do you know\\b",
         "\\bremember\\w*\\b",
         "\\bdon't know\\b",
-        "\\bwhy\\b"
+        "\\bwhy\\b",
+        "\\blet (?:us|me|everyone|everybody|them|people|our guests|the guests) know\\b",
+        "\\b(?:i|we|they|he|she|staff|team|agents?|everyone|everybody|people|customers|guests) (?:\\w+ )?knows?\\b(?! (?:that )?you\\b)",
+        "\\byou know (?:we|i|they|there|it's|like)\\b"
       ],
       "means_next": [
         "\\b(?:amazing|impressive|excellent|smart|clever|wonderful|fantastic|incredible|brilliant|genius|correct)\\b",
         "\\bdetails?\\b",
-        "\\b(?:that's|that is|you are|you're) right\\b"
+        "\\b(?:that's|that is|you are|you're) right\\b",
+        "\\bexactly right\\b",
+        "\\bspot on\\b",
+        "\\bnailed it\\b"
       ],
       "alike": "praise",
       "tell": true
@@ -391,21 +675,46 @@
         "the Embassy World technology video",
         "play the Embassy World technology video",
         "play the tech video",
-        "please play the technology video for everyone"
+        "please play the technology video for everyone",
+        "technology video",
+        "tech video",
+        "smart home video",
+        "technology film",
+        "technology clip",
+        "innovation video",
+        "video about smart living"
       ],
       "means": [
-        "\\b(?:tech\\w*|technolog\\w*|smart(?: home| living)?|innovation) (?:\\w+ ){0,2}(?:video|film|movie|clip|videos)\\b",
-        "(?:video|film|movie|clip|videos).{0,30}\\b(?:tech\\w*|technolog\\w*|smart home|innovation)\\b",
+        "\\b(?:tech\\w*|technolog\\w*|smart (?:home|living)|innovation) (?:\\w+ ){0,2}(?:video|film|movie|clip|videos)\\b",
+        "\\b(?:video|film|movie|clip)s?\\b(?: \\w+){0,4} (?:tech\\w*|technolog\\w*|smart home|innovation)\\b",
         "\\b(?:play|show|start|run|watch|see|put on|present|open|turn on|screen)\\b.{0,40}\\btechnolog\\w*\\b",
-        "\\btechnolog\\w*\\b.{0,40}\\b(?:video|film|movie|clip|videos)\\b"
+        "\\btechnolog\\w*\\b.{0,40}\\b(?:video|film|movie|clip|videos)\\b",
+        "\\btechnolog\\w*\\b.{0,20}\\bvdo\\b",
+        "\\bpray\\b.{0,40}\\btechnolog\\w*\\b",
+        "\\b(?:video|film|movie|clip|presentation)s?\\b(?: \\w+){0,4} smart (?:living|features?|systems?|technolog\\w*)\\b",
+        "\\b(?:play|show|start|run|roll|put on|screen|begin|present|watch)\\b.{0,30}\\b(?:tech\\w*|technolog\\w*|innovation|smart (?:home|living)) (?:\\w+ ){0,2}presentations?\\b",
+        "\\b(?:let'?s|let us|shall we|time to)\\b (?:\\w+ )?(?:take |have )?(?:a )?(?:quick |closer )?look at (?:the |our |this )?(?:smart |new )?technolog\\w*\\b(?! (?:inside|in|of|behind|up)\\b)"
       ],
       "means_not": [
-        "\\bstory\\b",
-        "\\b(?:stop|pause|close|turn off)\\b",
-        "\\bhow (?:long|many minutes)\\b"
+        "\\b(?:the |embassy world |world )story (?:video|film|movie|clip)\\b|\\bembassy world story\\b",
+        "\\b(?:stop|pause|close|turn off) (?:the |this |that |our )?(?:\\w+ )?(?:video|film|movie|clip)s?\\b",
+        "\\bhow (?:long|many minutes)\\b",
+        "\\b(?:later|soon|tomorrow|tonight|in a (?:moment|minute|bit|while)|in a few (?:moments?|minutes?|seconds?)|after (?:this|that))\\b",
+        "\\b(?:i|we|you|they|he|she|staff|the staff|the team)(?: will|'ll| are going to| am going to| is going to)(?: \\w+){0,4}? (?:play|show|run|start|screen|put|roll|open)\\b",
+        "\\b(?:do|handle|manage|press|switch|turn|open|close|print|play|draw|pull|run|start)\\w* (?:\\w+ ){0,3}(?:myself|ourselves)\\b",
+        "\\b(?:cctv|security (?:cameras?|systems?)|surveillance|recording|video calls?|tvs?|television|intercom)\\b",
+        "^(?!.*\\b(?:video|film|movie|clip)s?\\b).*\\b(?:in|inside) (?:the (?:rooms|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?)|(?:each|every|my|your|our|their|his|her|a|an) (?:own )?(?:rooms?|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?))\\b",
+        "\\b(?:price|prices|pricing|cost|costs|expensive|cheap|baht|fees?|budget|afford\\w*|discount|promotions?)\\b",
+        "(?<!why )\\b(?:don't|do not|never|not|no need to|won't|will not|shouldn't)\\b(?! mind\\b)(?: \\w+){0,2}? (?:look|see|watch|show|play|roll|screen|start)\\b"
       ],
       "means_next": [
-        "\\b(?:play|show|start|run|put on)\\b.{0,20}\\b(?:video|film|movie|clip)\\b"
+        "\\b(?:play|show|start|run|put on)\\b.{0,20}\\b(?:video|film|movie|clip)\\b",
+        "^(?:the |a |our )?(?:video|film|movie|clip)(?: please)?$",
+        "\\b(?:roll|cue|screen|watch)\\s+(?:the |a |our |this |that )?(?:\\w+ )?(?:video|film|movie|clip)s?\\b"
+      ],
+      "act": true,
+      "act_also": [
+        "\\b(?:playing|showing|running|screening|starting|rolling)\\b.{0,40}\\b(?:tech\\w*|technolog\\w*)\\b"
       ]
     },
     "s07_l07": {
@@ -416,7 +725,12 @@
         "what does this page show",
         "how does it help the management team",
         "what does this screen show",
-        "what does this dashboard show"
+        "what does this dashboard show",
+        "what is this page",
+        "what is this dashboard",
+        "tell us about this page",
+        "explain this page",
+        "what information does this page"
       ],
       "ask_word": [
         "dashboard"
@@ -429,10 +743,23 @@
         "\\bwhat (?:are we looking at|do we see|is on (?:the|this) (?:screen|page))\\b",
         "\\bhow (?:does|do|can) (?:it|this|that|the (?:page|system|screen))\\b.{0,20}\\bhelp\\b.{0,40}\\b(?:team|management|manage|project|staff)\\b",
         "\\bwater quality\\b",
-        "\\bhow (?:is|are) (?:this|it|that)\\b.{0,15}\\b(?:useful|helpful)\\b"
+        "\\bhow (?:is|are) (?:this|it|that)\\b.{0,15}\\b(?:useful|helpful)\\b",
+        "\\bwhat\\b.{0,50}\\b(?:this|that) (?:page|screen|dashboard|display|chart|graph|monitor)\\b",
+        "\\bhow (?:does|do|can|could|will|would|is|are) (?:it|this|that|the (?:page|system|screen|dashboard|display))\\b.{0,25}\\bhelp\\w*\\b.{0,40}\\b(?:manag\\w*|maintenance|operat\\w*|juristic|(?:run|runs|manage|manages|maintain|maintains|look after|looks after|take care of|takes care of) (?:the |our |this )?(?:building|property|project|condo))\\b",
+        "\\bhow (?:does|do|can|could|will|would|is) (?:this|that) (?:page|dashboard|screen|display)\\b|\\bhow (?:does|do|can|could|will|would|is) the (?:page|dashboard)\\b",
+        "\\bhow (?:can|could|do|does|will|would) (?:the |our )?(?:project |property |building )?(?:management|managers?|maintenance|juristic|operations?)(?: team| staff| people| office)?\\b.{0,20}\\buse\\b",
+        "\\b(?:understand|read|interpret|make sense of)\\b.{0,20}\\b(?:this|that|the) (?:page|screen|dashboard|display|chart|graph)\\b",
+        "\\bdash board\\b",
+        "\\b(?:this|that) (?:page|screen|dashboard|display)\\b(?: here| now| on the screen)? what (?:is|does|do|are) (?:it|this|that|they)\\b",
+        "\\b(?:walk|take)\\b.{0,20}\\bthrough (?:this|that|the) (?:page|screen|display|dashboard|chart|graph)\\b",
+        "\\b(?:tell|explain|describe|show) (?:us |me |everyone |everybody |the guests |our guests )?what (?:we're|we are|i'm|i am) (?:seeing|looking at)\\b"
       ],
       "means_not": [
-        "\\b(?:next|turn off|brightness|dim|bigger|close|off|touch|video)\\b"
+        "\\b(?:next|turn off|brightness|dim|bigger|close|off|touch|video)\\b",
+        "\\bon display\\b|\\b(?:video|film|movie|clip)s?\\b|\\b(?:facilit\\w*|amenit\\w+)\\b",
+        "\\b(?:price|prices|pricing|cost|costs|expensive|cheap|baht|fees?|budget|afford\\w*|discount|promotions?)\\b",
+        "^(?:so |well |wow |oh )?(?:the |this |that |your |our )?(?:dashboard|page|screen|display) (?:looks?|is|seems) (?:so |really |very )?(?:great|good|nice|beautiful|amazing|cool|impressive|lovely|wonderful|fantastic|clean|clear)$",
+        "\\b(?:irrigat\\w*|gardens?|gardening|plants?|planting|lawns?|greenery|air quality|co2|pm ?2 ?5)\\b"
       ]
     },
     "s08_l06": {
@@ -442,18 +769,62 @@
       "ask_en": [
         "turn off the lobby lights",
         "switch off the lights",
-        "turn the lights off"
+        "turn the lights off",
+        "lights off",
+        "off the lobby lights",
+        "kill the lights",
+        "make the lobby dark",
+        "darken the lobby",
+        "switch off the lamps",
+        "cut the lights"
       ],
       "means": [
-        "\\b(?:turn|switch|shut|put|power|take)\\b.{0,25}\\b(?:off|of|out|down)\\b.{0,25}\\b(?:lights?|lighting|lamps?|lice|lites?)\\b",
+        "\\b(?:turn|switch|shut|put|power|take)\\b.{0,25}\\b(?:off|out|down)\\b.{0,25}\\b(?:lights?|lighting|lamps?|lice|lites?)\\b",
         "\\b(?:turn|switch|shut)\\b.{0,25}\\b(?:lights?|lighting|lamps?|lice|lites?)\\b.{0,12}\\b(?:off|out)\\b",
         "\\b(?:lights?|lighting|lamps?|lice|lites?) (?:off|out)\\b",
         "\\boff (?:the |all |our )*(?:lobby )?(?:lights?|lighting|lamps?|lice|lites?)\\b",
         "\\b(?:close|kill|cut) (?:the |all |lobby |our )*(?:lights?|lighting|lamps?|lice|lites?)\\b",
-        "\\bmake (?:it|the (?:lobby|room)) dark\\b"
+        "\\bmake (?:it|the (?:lobby|room)) dark\\b",
+        "\\b(?:turn|switch|shut)\\b.{0,25}\\b(?:off|out)\\b.{0,10}\\b(?:the )?lobby (?:lie|lies)\\b",
+        "\\boff with (?:the )?(?:lobby )?(?:lights?|lighting|illumination|lamps?)\\b",
+        "\\b(?:lights?|lighting|illumination|lamps?)(?: (?:in|of) (?:the |our )?lobby)?[,.]?\\s*(?:please[,.]?\\s*)?(?:off|out)\\b",
+        "\\b(?:extinguish|darken)\\w*\\b.{0,25}\\b(?:lights?|lighting|illumination|lamps?|lobby)\\b",
+        "\\b(?:turn|switch|shut|put|power)\\b.{0,25}\\b(?:off|out)\\b.{0,25}\\billumination\\b",
+        "\\b(?:turning|switching|shutting|putting|powering) (?:off|out)\\b.{0,30}\\b(?:lights?|lighting|illumination|lamps?|lobby)\\b",
+        "\\b(?:turning|switching|shutting|putting|powering)\\b.{0,25}\\b(?:lights?|lighting|illumination|lamps?)\\b.{0,12}\\b(?:off|out)\\b",
+        "\\bturn of (?:the |all |our )?(?:lobby )?(?:lights?|lighting|lamps?|lice|lites?)\\b",
+        "\\b(?:see|show|make|let)\\b.{0,30}\\b(?:lights?|lighting|lamps?)\\b(?: (?:in|of) (?:the |our )?lobby)? (?:go|turn|switch) (?:off|out)\\b",
+        "\\b(?:turn|switch|shut) (?:the |all |our |all the )?(?:lobby )?(?:lights?|lighting|lamps?) of$",
+        "\\bblack ?out (?:the |our |all )?(?:lobby|lights?|lighting)\\b",
+        "\\b(?:let's|let us) go dark\\b",
+        "(?<!the )(?<!a )\\bswitch of (?:the |all |our )?(?:lobby )?(?:lights?|lighting|lamps?|lice|lites?)\\b"
       ],
       "means_not": [
-        "\\b(?:back on|on again|bedroom|don't|do not)\\b"
+        "\\b(?:back on|on again|bedroom)\\b",
+        "\\b(?:what time|when do|when does|when will|every (?:day|evening|night|morning)|schedul\\w*|automatic\\w*|timer)\\b",
+        "\\b(?:later|soon|tomorrow|tonight|in a (?:moment|minute|bit|while)|in a few (?:moments?|minutes?|seconds?)|after (?:this|that))\\b",
+        "\\b(?:i|we|you|they|he|she|staff|the staff|the team)(?: will|'ll| are going to| am going to| is going to)(?: \\w+){0,4}? (?:turn|switch|shut|put|dim|kill|cut|power|take)\\b",
+        "\\b(?:do|handle|manage|press|switch|turn|open|close|print|play|draw|pull|run|start)\\w* (?:\\w+ ){0,3}(?:myself|ourselves)\\b",
+        "\\b(?:in|inside) (?:the (?:rooms|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?)|(?:each|every|my|your|our|their|his|her|a|an) (?:own )?(?:rooms?|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?))\\b",
+        "\\bby (?:voice|phone|app|mobile|smartphone|remote)\\b",
+        "\\bat (?:midnight|night|noon|sunset|sunrise|dawn|dusk|\\d)",
+        "\\bwhen (?:i|we|they|nobody|no one|residents?|people|someone|guests|owners?)\\b",
+        "\\b(?:can|could|do|does|will|would) (?:residents?|owners?|tenants?|buyers?|customers?)\\b",
+        "\\bdoes the (?:lighting|lights?)\\b|\\bdo the (?:lights?|lighting) (?:\\w+ ){0,4}(?:turn|go|switch|work|come)\\b",
+        "\\b(?:with|using|from|through|via) (?:my|the|a|an|their|your|our|his|her) (?:own )?(?:phone|mobile|app|application|voice|smartphone|remote|tablet)\\b",
+        "\\b(?:can|could|do|does|will|would) (?:i|guests|people|owners?|residents?|tenants?|buyers?|customers?|someone|anyone)\\b",
+        "\\bshow (?:unit|room|flat|apartment)s?\\b",
+        "\\b(?:colou?rs?|warm|cool|white|blue|red|green|yellow|purple|pink|orange)\\b",
+        "\\blighting design\\b|\\bstatements?\\b",
+        "\\b(?:smart home|lets you|let you|allows? you|allow residents|from (?:your |the |my )?bed|from bed)\\b",
+        "(?<!why )\\b(?:don't|do not|never|not|no need to|won't|will not|wouldn't|shouldn't)\\b(?! mind\\b)(?: \\w+){0,2}? (?:let (?:the|our|all|it|them)|make (?:the|our|all|it|them)|see|watch|black ?out|go dark)\\b",
+        "\\bdark ?rooms?\\b|\\bdarkroom\\b"
+      ],
+      "act": true,
+      "act_also": [
+        "\\b(?:turn|switch|shut|put|power)\\s+(?:them|it|those|these)\\s+(?:off|out)\\b",
+        "^(?:(?:now|ok|okay|and|so|then) )*(?:the )?(?:lobby )?(?:lights?|lighting)(?: please)?$",
+        "\\b(?:lights?|lighting)\\b[\\s,]*(?:please[\\s,]*)?(?:turn|switch|shut|put)\\s+(?:them\\s+|it\\s+)?(?:off|out)\\b"
       ]
     },
     "s08_l08": {
@@ -469,7 +840,13 @@
         "turn the lights back on",
         "turn the lights on again",
         "turn on the lobby lights",
-        "turn on the lights"
+        "turn on the lights",
+        "switch the lobby lights on again",
+        "put the lights back on",
+        "bring the lights back",
+        "light up the lobby again",
+        "lights on again",
+        "restore the lights"
       ],
       "ask_say": [
         "turn on",
@@ -477,7 +854,10 @@
         "back on",
         "lights on",
         "on again",
-        "on please"
+        "on please",
+        "lights back",
+        "light up",
+        "restore"
       ],
       "means": [
         "\\b(?:turn|switch|put|bring|power)\\b.{0,25}\\b(?:on|back)\\b.{0,25}\\b(?:lights?|lighting|lamps?|lice|lites?)\\b",
@@ -485,11 +865,55 @@
         "\\b(?:lights?|lighting|lamps?|lice|lites?) (?:back )?on\\b",
         "\\b(?:open) (?:the |all |lobby |our )*(?:lights?|lighting|lamps?|lice|lites?)\\b",
         "\\b(?:lights?|lighting|lamps?|lice|lites?)\\b.{0,12}\\b(?:back|again)\\b",
-        "\\bmake (?:it|the (?:lobby|room)) bright\\b"
+        "\\bmake (?:it|the (?:lobby|room)) bright\\b",
+        "\\b(?:turn|switch)\\b.{0,25}\\blobby (?:lie|lies)\\b.{0,15}\\b(?:on|back)\\b",
+        "\\b(?:light up|brighten|restore|bring back|return)\\b.{0,30}\\b(?:lights?|lighting|illumination|lamps?)\\b",
+        "\\b(?:light up|brighten) (?:the |our )?lobby\\b",
+        "\\b(?:lights?|lighting|illumination|lamps?)\\b.{0,20}\\b(?:restored|back on|on again|on once more|back up|on state)\\b",
+        "\\bon again\\b.{0,20}\\b(?:lights?|lighting|illumination|lamps?)\\b",
+        "\\b(?:turn|switch|put|bring|power)\\b.{0,25}\\b(?:on|back)\\b.{0,25}\\billumination\\b",
+        "\\b(?:turning|switching|putting|bringing|powering) (?:them|it|those) (?:back )?on\\b|\\b(?:turning|switching|putting|bringing|powering) (?:back )?on\\b.{0,30}\\b(?:lights?|lighting|illumination|lamps?|lobby)\\b",
+        "\\b(?:turn|switch|bring|power) (?:them|those|these) back on\\b",
+        "\\blet there be light\\b",
+        "^(?:(?:now|ok|okay|and|so|then|please) )*(?:the )?(?:lobby )?lights up(?: (?:again|please|now|in the lobby|for us|thank you))*$",
+        "(?:^|\\b(?:please|can you|could you|would you|will you|let'?s|let us|now|ok|okay|so|time to) )brighten up (?:the |our )?(?:lobby|room|hall|place)\\b",
+        "\\b(?:turn|switch|put|bring|power) (?:the |our )?lobby back on\\b"
       ],
       "means_not": [
         "\\boff\\b",
-        "\\bdon't\\b"
+        "\\b(?:what time|when do|when does|when will|every (?:day|evening|night|morning)|schedul\\w*|automatic\\w*|timer)\\b",
+        "\\b(?:later|soon|tomorrow|tonight|in a (?:moment|minute|bit|while)|in a few (?:moments?|minutes?|seconds?)|after (?:this|that))\\b",
+        "\\b(?:i|we|you|they|he|she|staff|the staff|the team)(?: will|'ll| are going to| am going to| is going to)(?: \\w+){0,4}? (?:turn|switch|put|bring|power|light|restore|open)\\b",
+        "\\b(?:do|handle|manage|press|switch|turn|open|close|print|play|draw|pull|run|start)\\w* (?:\\w+ ){0,3}(?:myself|ourselves)\\b",
+        "\\b(?:in|inside) (?:the (?:rooms|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?)|(?:each|every|my|your|our|their|his|her|a|an) (?:own )?(?:rooms?|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?))\\b",
+        "\\bby (?:voice|phone|app|mobile|smartphone|remote)\\b",
+        "\\bat (?:midnight|night|noon|sunset|sunrise|dawn|dusk|\\d)",
+        "\\bwhen (?:i|we|they|nobody|no one|residents?|people|someone|guests|owners?)\\b",
+        "\\b(?:can|could|do|does|will|would) (?:residents?|owners?|tenants?|buyers?|customers?)\\b",
+        "\\bdoes the (?:lighting|lights?)\\b|\\bdo the (?:lights?|lighting) (?:\\w+ ){0,4}(?:turn|go|switch|work|come)\\b",
+        "\\b(?:lights?|lighting) on (?:the |our |its |this )?(?:facade|façade|building|tower|trees?|stage|roof|walls?|outside|exterior|signs?|pool)\\b",
+        "\\b(?:look|looks|looked|looking) (?:so )?(?:great|good|nice|beautiful|amazing|lovely|stunning|wonderful|gorgeous)\\b",
+        "\\b(?:with|using|from|through|via) (?:my|the|a|an|their|your|our|his|her) (?:own )?(?:phone|mobile|app|application|voice|smartphone|remote|tablet)\\b",
+        "\\b(?:can|could|do|does|will|would) (?:i|guests|people|owners?|residents?|tenants?|buyers?|customers?|someone|anyone)\\b",
+        "\\bshow (?:unit|room|flat|apartment)s?\\b",
+        "\\b(?:colou?rs?|warm|cool|white|blue|red|green|yellow|purple|pink|orange)\\b",
+        "\\b(?:lights?|lighting) on (?:the |our |its |this )?(?:ceilings?|chandeliers?|walls?|trees?|garden|stage|roof|facade|façade|building|tower|outside|exterior|signs?|pool)\\b",
+        "\\bwith the lights? on\\b|\\bprefer\\b",
+        "\\b(?:smart home|lets you|let you|allows? you|allow residents|from (?:your |the |my )?bed|from bed)\\b",
+        "\\b(?:speakers?|screens?|music|sound|mics?|microphones?|tvs?|televisions?|monitors?|projectors?|phones?|air ?con\\w*|fans?|computers?|laptops?|cameras?)\\b"
+      ],
+      "means_next": [
+        "^(?:(?:now|ok|okay|and|so|then|please) )*(?:the )?(?:lobby )?(?:lights?|lighting)(?: please)*$",
+        "^(?:(?:now|ok|okay|and|so|then|please) )*(?:turn|switch|put|bring) (?:them|it|those) (?:back )?on(?: (?:please|again|now|for us))*$",
+        "^(?:(?:now|ok|okay|and|so|then|please) )*(?:the )?(?:lights? )?back on(?: (?:please|again|now|for us))*$"
+      ],
+      "after": "s08_l06",
+      "act": true,
+      "act_also": [
+        "\\b(?:turn|switch|put|bring|power)\\s+(?:them|it|those|these)\\s+(?:back\\s+)?on\\b",
+        "\\blet there be light\\b",
+        "^(?:(?:now|ok|okay|and|so|then) )*(?:the )?(?:lobby )?(?:lights?|lighting)(?: please)?$",
+        "\\b(?:lights?|lighting)\\b[\\s,]*(?:please[\\s,]*)?(?:turn|switch|put|bring)\\s+(?:them\\s+|it\\s+)?(?:back\\s+)?on\\b"
       ]
     },
     "s08_l12": {
@@ -503,21 +927,101 @@
       "ask_en": [
         "open the lobby curtains",
         "open the curtains",
-        "what about the curtains"
+        "what about the curtains",
+        "open the blinds",
+        "pull back the curtains",
+        "draw back the curtains",
+        "how about the curtains",
+        "open the drapes",
+        "raise the blinds",
+        "what about the lobby curtains"
       ],
       "means": [
-        "\\b(?:open|draw|pull|raise|lift|part)\\b.{0,25}\\b(?:curtains?|drapes?|blinds?|certain(?:s)?)\\b",
-        "\\b(?:curtains?|drapes?|blinds?|certain(?:s)?)\\b.{0,25}\\b(?:open|opened|up|as well|too|also)\\b",
+        "\\b(?:open|draw|pull|raise)\\b.{0,25}\\b(?:curtains?|drapes?|blinds?)\\b",
+        "\\b(?:curtains?|drapes?|blinds?)\\b.{0,25}\\b(?:open|up|as well|too|also)\\b",
         "\\b(?:what|how) about (?:the |our )?(?:lobby )?(?:curtains?|drapes?|blinds?|certain(?:s)?)\\b",
-        "\\band (?:the |our )?(?:lobby )?curtains?$"
+        "\\band (?:the |our )?(?:lobby )?curtains?$",
+        "^(?:(?:and|so|ok|okay|now|then|what about|how about|the|our|your|what's|what is|tell us|tell me|about|please) )*(?:lobby )?(?:curtains?|drapes?|blinds?)(?: please| too| as well)?$",
+        "\\b(?:open|draw|pull)\\b.{0,25}\\b(?:lobby )?cottons?\\b",
+        "\\bwhat about the (?:lobby )?cottons?\\b",
+        "\\b(?:open|draw|pull)\\s+(?:the\\s+|our\\s+|all\\s+)?(?:lobby\\s+)?certains?\\b"
       ],
       "means_not": [
-        "\\b(?:close|shut|down|color|colour|stage|technicians?)\\b"
+        "\\b(?:close[ds]?|closing|shut|down|color|colour|stage|technicians?)\\b",
+        "\\b(?:later|soon|tomorrow|tonight|in a (?:moment|minute|bit|while)|in a few (?:moments?|minutes?|seconds?)|after (?:this|that))\\b",
+        "\\b(?:i|we|you|they|he|she|staff|the staff|the team)(?: will|'ll| are going to| am going to| is going to)(?: \\w+){0,4}? (?:open|draw|pull|raise|lift|part)\\b",
+        "\\b(?:do|handle|manage|press|switch|turn|open|close|print|play|draw|pull|run|start)\\w* (?:\\w+ ){0,3}(?:myself|ourselves)\\b",
+        "\\b(?:in|inside) (?:the (?:rooms|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?)|(?:each|every|my|your|our|their|his|her|a|an) (?:own )?(?:rooms?|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?))\\b",
+        "\\bby (?:voice|phone|app|mobile|smartphone|remote|themselves|itself|hand)\\b",
+        "\\bautomatic\\w*\\b|\\bsmart\\b|\\bbedrooms?\\b|\\bare there\\b|\\bat (?:sunrise|sunset|night|midnight|noon|\\d)\\b",
+        "\\b(?:with|using|from|through|via) (?:my|the|a|an|their|your|our|his|her) (?:own )?(?:phone|mobile|app|application|voice|smartphone|remote|tablet)\\b",
+        "\\b(?:can|could|do|does|will|would) (?:i|guests|people|owners?|residents?|tenants?|buyers?|customers?|someone|anyone)\\b",
+        "\\bshow (?:unit|room|flat|apartment)s?\\b",
+        "\\b(?:smart home|lets you|let you|allows? you|allow residents|from (?:your |the |my )?bed|from bed)\\b",
+        "^(?:(?:and|so|well|now|oh|wow|look) )*(?:the|our|these|those) (?:lobby )?(?:curtains?|blinds?|drapes?) open (?!(?:please|now|up|again|them|it|for|thank|as|too|also|wide|fully|all|everyone)\\b)[a-z]"
+      ],
+      "means_next": [
+        "^(?:(?:now|ok|okay|and|so|then|please) )*(?:open|draw|pull) (?:them|those|these)(?: (?:up|back|open))?(?: (?:please|too|as well|also|now|for us))*$"
+      ],
+      "act": true,
+      "act_also": [
+        "\\b(?:open|draw|pull)\\s+(?:them|it|those|these)\\b",
+        "\\bhave (?:the |our )?(?:lobby )?(?:curtains?|blinds?) opened\\b",
+        "\\bcurtains?\\b.{0,40}\\b(?:opening|drawing|pulling)\\b|\\b(?:appreciate|like|love) (?:you )?(?:opening|drawing) (?:the|them|those|the ones)\\b",
+        "\\bmind (?:opening|drawing|pulling) (?:back |up )?(?:them|those|these|(?:the |our |all the )?(?:lobby )?(?:curtains?|blinds?|drapes?))\\b"
       ]
     },
     "s08_l16": {
       "kind": "manual",
       "note_th": "หลังทีมม่านยืนยันม่านเปิด — เหตุการณ์บนเวที ไม่มีบทพูด"
+    },
+    "s08_curtain_close": {
+      "kind": "host",
+      "host_th": "เอ็มม่า ช่วยปิดผ้าม่านล็อบบี้ด้วยครับ",
+      "host_en": "Emma, please close the lobby curtains.",
+      "means": [
+        "\\b(?:close|shut)\\b.{0,25}\\b(?:curtains?|drapes?|blinds?|certains?|cottons?)\\b",
+        "\\b(?:curtains?|drapes?|blinds?)\\b,? (?:please )?(?:close|shut) (?:them|it|those|these|please|now|again|for us)\\b",
+        "\\b(?:curtains?|drapes?|blinds?)\\b.{0,20}\\b(?:close|shut) (?:them|it|those|these)\\b",
+        "\\b(?:have|get|want|like|need)\\b.{0,20}\\b(?:curtains?|drapes?|blinds?)\\b.{0,10}\\b(?:closed|shut)\\b",
+        "\\b(?:curtains?|drapes?|blinds?) (?:closed|shut),? please\\b",
+        "\\b(?:draw|pull|bring|let|lower)\\b.{0,25}\\b(?:curtains?|drapes?|blinds?)\\b.{0,15}\\b(?:closed|shut|down)\\b",
+        "\\blower\\b.{0,15}\\b(?:blinds?|curtains?|drapes?)\\b",
+        "\\bmind (?:closing|shutting)\\b.{0,30}\\b(?:curtains?|drapes?|blinds?)\\b"
+      ],
+      "means_not": [
+        "\\b(?:open\\w*|colou?r|stage|technicians?|doors?|windows?|video|film|presentation|screen|lobby (?:close|closes))\\b",
+        "\\b(?:later|soon|tomorrow|tonight|in a (?:moment|minute|bit|while)|in a few (?:moments?|minutes?|seconds?)|after (?:this|that))\\b",
+        "\\b(?:i|we|you|they|he|she|staff|the staff|the team)(?: will|'ll| are going to| am going to| is going to)(?: \\w+){0,4}? (?:close|shut|draw|pull|lower)\\b",
+        "\\b(?:do|handle|manage|press|switch|turn|open|close|print|play|draw|pull|run|start)\\w* (?:\\w+ ){0,3}(?:myself|ourselves)\\b",
+        "\\b(?:in|inside) (?:the (?:rooms|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?)|(?:each|every|my|your|our|their|his|her|a|an) (?:own )?(?:rooms?|units?|homes?|houses?|apartments?|condos?|bedrooms?|suites?|residences?))\\b",
+        "\\bby (?:voice|phone|app|mobile|smartphone|remote|themselves|itself|hand)\\b",
+        "\\bautomatic\\w*\\b|\\bsmart\\b|\\bbedrooms?\\b|\\bare there\\b|\\bat (?:sunrise|sunset|night|midnight|noon|\\d)\\b",
+        "\\b(?:with|using|from|through|via) (?:my|the|a|an|their|your|our|his|her) (?:own )?(?:phone|mobile|app|application|voice|smartphone|remote|tablet)\\b",
+        "\\b(?:can|could|do|does|will|would) (?:i|guests|people|owners?|residents?|tenants?|buyers?|customers?|someone|somebody|anyone|anybody)\\b",
+        "\\bshow (?:unit|room|flat|apartment)s?\\b",
+        "\\b(?:smart home|lets you|let you|allows? you|allow residents|from (?:your |the |my )?bed|from bed)\\b",
+        "^(?:(?:and|so|well|now|oh|wow|look) )*(?:the|our|these|those) (?:lobby )?(?:curtains?|blinds?|drapes?) (?:closes|closed|closing|are|is|were|was|will|have|has)\\b",
+        "^(?:(?:and|so|well|now|oh|wow|look) )*(?:the|our|these|those) (?:lobby )?(?:curtains?|blinds?|drapes?) close (?!(?:please|now|again|them|it|those|these|for|thank|as|too|also|all|everyone)\\b)[a-z]",
+        "^(?:are|is|were|was|have|has|did|do|does) (?:the|our|these|those|all the) (?:lobby )?(?:curtains?|blinds?|drapes?)\\b",
+        "\\b(?:thank\\w*|thanks) (?:you )?for (?:closing|shutting)\\b",
+        "\\bclose (?:to|by)\\b",
+        "\\b(?:curtains?|drapes?|blinds?) (?:are|is|were|was|have been|has been|got|get) (?:\\w+ )?(?:closed|shut|closing|down)\\b",
+        "\\b(?:curtains?|drapes?|blinds?) (?:shut|closed?) (?:perfectly|nicely|slowly|quickly|smoothly|automatically|beautifully|well|already)\\b",
+        "\\b(?:ask|tell|show|teach|explain)\\w* (?:\\w+ ){0,3}(?:how )?(?:to )?(?:close|shut)\\b",
+        "\\bkidding\\b|\\bor not\\b|\\bno$",
+        "\\b(?:don'?t|do not|never) (?:let|make|have)\\b"
+      ],
+      "means_next": [
+        "^(?:(?:now|ok|okay|and|so|then|please) )*(?:close|shut) (?:them|those|these)(?: (?:please|too|as well|also|now|again|for us))*$"
+      ],
+      "after": "s08_l14",
+      "act": true,
+      "act_also": [
+        "\\b(?:close|shut)\\s+(?:them|it|those|these)\\b",
+        "\\bhave (?:the |our )?(?:lobby )?(?:curtains?|blinds?|drapes?) (?:closed|shut)\\b",
+        "\\bmind (?:closing|shutting) (?:them|those|these|(?:the |our |all the )?(?:lobby )?(?:curtains?|blinds?|drapes?))\\b"
+      ]
     },
     "s09_l02": {
       "kind": "host",
@@ -528,23 +1032,54 @@
         "play the story video",
         "watch the story of Embassy World",
         "play the story",
-        "play the Embassy World story"
+        "play the Embassy World story",
+        "see the story video",
+        "watch the story video",
+        "story video",
+        "story film",
+        "the final video",
+        "show the Embassy World story",
+        "present the Embassy World story",
+        "play the last video"
       ],
       "means": [
         "\\bstor(?:y|ies) (?:video|film|movie|clip|videos)\\b",
         "(?:video|film|movie|clip|videos).{0,30}\\bstor(?:y|ies)\\b",
         "\\b(?:play|show|start|run|watch|see|put on|present|open|turn on|screen)\\b.{0,40}\\b(?:stor(?:y|ies)|world story)\\b",
         "\\bstor(?:y|ies) of (?:the |our )?(?:(?:project|embassy(?: world)?|development|condo(?:minium)?|building|property|place|site|r project|protect))\\b",
-        "\\b(?:play|show|start|run|watch|see|put on|present|open|turn on|screen)\\b.{0,30}\\b(?:project|final|last|main) (?:video|film|movie|clip|videos)\\b"
+        "\\b(?:play|show|start|run|watch|see|put on|present|open|turn on|screen)\\b.{0,30}\\b(?:project|final|last|main) (?:video|film|movie|clip|videos)\\b",
+        "\\bstor(?:y|ies)\\b.{0,20}\\bvdo\\b",
+        "\\bpray\\b.{0,40}\\b(?:stor(?:y|ies)|world story)\\b",
+        "\\b(?:roll|cue|bring up|put up)\\b.{0,30}\\bstor(?:y|ies)\\b",
+        "\\b(?:play|show|start|run|roll|put on|screen)\\b.{0,40}\\b(?:stori|storey|history) (?:video|film|movie|clip|vdo)\\b"
       ],
       "means_not": [
-        "\\btechnolog\\w*\\b",
+        "\\btechnolog\\w* (?:\\w+ )?(?:video|film|movie|clip)s?\\b",
         "\\b(?:tell me|bedtime|funny|your) stor(?:y|ies)\\b",
         "\\b(?:stop|pause)\\b",
-        "\\bhow (?:long|many minutes)\\b"
+        "\\bhow (?:long|many minutes)\\b",
+        "\\b(?:later|soon|tomorrow|tonight|in a (?:moment|minute|bit|while)|in a few (?:moments?|minutes?|seconds?)|after (?:this|that))\\b",
+        "\\b(?:i|we|you|they|he|she|staff|the staff|the team)(?: will|'ll| are going to| am going to| is going to)(?: \\w+){0,4}? (?:play|show|run|start|screen|put|roll|open)\\b",
+        "\\b(?:do|handle|manage|press|switch|turn|open|close|print|play|draw|pull|run|start)\\w* (?:\\w+ ){0,3}(?:myself|ourselves)\\b",
+        "\\b(?:tell|explain|describe|share|narrate)\\b.{0,15}\\bstor(?:y|ies)\\b|\\bwhat is the story\\b",
+        "\\b(?:success|customers?'?|clients?'?|residents?'?|owners?'?|guests?'?) stor(?:y|ies)\\b|\\bstories of (?:our|the) (?:customers?|clients?|residents?|owners?|guests)\\b",
+        "\\b(?:history|story|stories) (?:video|film|movie|clip|vdo)s? (?:of|about) (?!(?:the |our |this )?(?:project|embassy|empire|development|condo))\\w+"
       ],
       "means_next": [
-        "\\b(?:play|show|start|run|put on)\\b.{0,20}\\b(?:video|film|movie|clip)\\b"
+        "\\b(?:play|show|start|run|put on)\\b.{0,20}\\b(?:video|film|movie|clip)\\b",
+        "^(?:the |a |our )?(?:video|film|movie|clip)(?: please)?$",
+        "^(?:(?:now|ok|okay|and|so|then|please) )*(?:the |our )?(?:final|last) (?:video|film|movie|clip)(?: please)*$",
+        "^(?:(?:now|ok|okay|and|so|then|please) )*(?:the |our )?embassy (?:world|word) stor(?:y|ies)(?: (?:video|film|movie|clip))?(?: please)*$",
+        "\\b(?:roll|cue)\\b.{0,20}\\b(?:video|film|movie|clip)\\b",
+        "\\bhit play\\b",
+        "^(?:(?:now|ok|okay|and|so|then|please) )*(?:play|start|roll|run) (?:it|that)(?: (?:please|now|for us|for everyone))*$"
+      ],
+      "act": true,
+      "act_also": [
+        "^(?:(?:now|ok|okay|and|so|then) )*(?:the )?(?:final|last) (?:video|film|movie|clip)(?: please)?$",
+        "\\b(?:stori|storey|history) (?:video|film|movie|clip|vdo)\\b",
+        "\\bstor(?:y|ies)\\b.{0,20}\\b(?:play|show|start|roll|run)\\b.{0,15}\\b(?:video|film|movie|clip)\\b",
+        "\\b(?:playing|showing|running|screening|starting|rolling)\\b.{0,40}\\bstor(?:y|ies)\\b"
       ]
     },
     "s10_l05": {

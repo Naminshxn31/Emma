@@ -29,6 +29,29 @@ def _no_turn_log(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_live_site(monkeypatch):
+    """Keep the tests off the real check-in site (14 Dec 2026): the scan booth reports every saved face there by
+    default (scripts/booth_app.py _site_link, with .env's GUEST_SYNC_KEY), and a test's `check()` or `main()` would
+    probe it -- a test's guest would be a report in its log. tests/test_booth_site.py turns it back on, against
+    stand-ins only."""
+    monkeypatch.setenv("BOOTH_SITE_URL", "off")
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_turn_log_between_tests():
+    """...and between them: a server thread a test started (a hall page's film run, a uvicorn fixture) can outlive the
+    test and its monkeypatch -- 27 Nov evening, `event_clip` rows ("opening", cued/playing/failed) landed in the real
+    data/logs/ at 20:18 and 20:27 while the hall tests ran. Off for the whole session; each test's own patch restores
+    it to off."""
+    from app.config import settings
+
+    was = settings.turn_log
+    settings.turn_log = False
+    yield
+    settings.turn_log = was
+
+
+@pytest.fixture(autouse=True)
 def _fresh_source_cache():
     """event_script.source_text caches a source's text for 30 s (the robot's loop, 24 Nov): a test that writes facts
     or a report chapter must see its own text, never the previous test's."""
@@ -127,6 +150,12 @@ def _fresh_async_state():
     # EMBED_BUILD=false belongs to the robot (robot.env); a PC .env that
     # copied it would turn every index-building test red.
     _settings.embed_build = True
+    # EMBED_AHEAD=true (robot.env) embeds captions on a worker thread: a test's
+    # text would reach the next test's encoder.
+    _settings.embed_ahead = False
+    # PLAN_PICTURE_CACHE=true (robot.env): a test's plan picture must not be
+    # written to, or read from, this machine's data/robot/.
+    _settings.plan_picture_cache = False
     # Same family as tool_groups below: the gallery's .env scopes the library
     # to Embassy World (MYDOCS_INCLUDE), which would filter out every temp doc
     # a mydocs test drops in a tmp folder and turn the suite red on that one
@@ -168,10 +197,25 @@ def _fresh_async_state():
     # when the sales team sells a room. Same family as every pin above.
     _settings.inventory_url = ""
     _settings.inventory_key = ""
+    # The program account (app/inventory_auth.py, 28 Nov): this PC's .env has
+    # it, and a test that sets only inventory_url would then sign in to the
+    # real Supabase. Blank, and no token carried from one test to the next.
+    _settings.inventory_email = ""
+    _settings.inventory_password = ""
+    _settings.inventory_publishable_key = ""
+    _inv_auth = __import__("sys").modules.get("app.inventory_auth")
+    if _inv_auth is not None:
+        _inv_auth.reset()
     _settings.units_show_price = False
     # Promotions off by default (test rows in the sales system, 2026-10-06);
     # tests that exercise the promotion paths turn it on themselves.
     _settings.units_promotions = False
+    # LIVE_START_PRICES (robot.env on, 30 Nov): the facts' starting-price line read live from the sales
+    # system -- off here (and inventory_url is blank above); its tests turn it on with a stubbed read.
+    _settings.live_start_prices = False
+    _live_prices = __import__("sys").modules.get("app.live_prices")
+    if _live_prices is not None:
+        _live_prices.reset()
     # Answer pictures without the slides group (2026-10-11) are on in the
     # robot's env; the suite tests both settings explicitly.
     _settings.answer_images = False
@@ -180,6 +224,7 @@ def _fresh_async_state():
     # line -- the snapshots would change colour by .env. Tests that mean the
     # stories turn them on and point the catalog at their own tmp folder.
     _settings.stories_enabled = False
+    _settings.stories_brief = False          # STORIES_BRIEF (robot.env, 7 Dec): its own tests set it
     _stories_mod = __import__("sys").modules.get("app.stories")
     if _stories_mod is not None:
         _stories_mod.reset()
@@ -221,6 +266,11 @@ def _fresh_async_state():
     _settings.silence_bare_ack = False
     # NOISE_REPLY_NEAR_RMS (robot.env, 29 Oct): off here; its own tests set it.
     _settings.noise_reply_near_rms = 0.0
+    # NOISE_REPLY_DROP_REFUSALS (robot.env, 30 Nov): her refusal to quiet unasked talk dropped. Off here; its tests set it.
+    _settings.noise_reply_drop_refusals = False
+    # NOISE_REPLY_FRAGMENT_LETTERS / NOISE_REPLY_DROP_NOT_CAUGHT (robot.env, 7 Dec): off here; their tests set them.
+    _settings.noise_reply_fragment_letters = 0
+    _settings.noise_reply_drop_not_caught = False
     # HEAD_PAN_TRIM_PCT (robot.env -10 since 25 Nov: this robot's straight head): 0 here, every look test counts from
     # the app's own centre; the trim's tests set it.
     _settings.head_pan_trim_pct = 0
@@ -247,10 +297,20 @@ def _fresh_async_state():
     _settings.face_guests_file = ""
     _settings.guest_sync_port = 0
     _settings.guest_sync_key = ""
+    # The project computer's copy of the booth's guests (app/guest_archive.py, 29 Nov): never this machine's real
+    # data/faces/archive -- a test that forgets its own folder writes here, not over somebody's pictures.
+    _settings.guest_archive_dir = __import__("os").path.join(__import__("tempfile").gettempdir(),
+                                                           "condo-voice-tests-guest-archive")
     _settings.face_approach = False
     _settings.face_approach_anyone = False
     # robot.env runs the walk-up as a dry run (9 Nov); code default here, its own tests set it
     _settings.face_approach_dry_run = False
+    # robot.env: the walk-up stationed at the lobby's front (3 Dec) -- the page's dead man's switch as ever, nothing
+    # kept on disk (a test that forgets its own file must never write data/robot/ here), no walk back
+    _settings.face_approach_unattended = False
+    _settings.face_approach_armed_file = ""
+    _settings.face_approach_return = False
+    _settings.face_approach_return_after_s = 20.0
     _settings.person_vision = False
     _settings.person_vision_score = 0.5
     _settings.person_vision_every_s = 1.0
@@ -258,7 +318,11 @@ def _fresh_async_state():
     _settings.face_approach_look_every_s = 20.0
     _settings.face_det_size = 640
     _settings.face_fast_confirm = False
+    _settings.face_ring_named_first = False      # FACE_RING_NAMED_FIRST: the floor of two, whatever .env says
     _settings.face_greet_lapse_s = 0.0
+    _settings.face_greet_owed = False           # FACE_GREET_OWED (robot.env, 14 Dec): its own tests set it
+    _settings.face_greeting_wave = False        # FACE_GREETING_WAVE (robot.env, 14 Dec)
+    _settings.face_step_back = False            # FACE_STEP_BACK (robot.env, 14 Dec)
     from app import face_approach as _face_approach, guest_sync_server as _guest_sync, guests as _guests
     from app import person_vision as _person_vision
 
@@ -382,14 +446,45 @@ def _fresh_async_state():
     _settings.room_screens_enabled = False
     _settings.room_screens_file = ""
     _settings.room_screen_sound = False
+    _settings.room_screen_show_first = False        # robot.env: the hall screen opens in the ceremony look (25 Nov)
+    _settings.room_screen_boot_close = True         # robot.env false on event days: a restart leaves the hall page up
     _settings.room_screen_keep_tone = ""
     _settings.room_screen_echo_tail_s = 0.0
+    _settings.voice_pace = "1.0"                    # VOICE_PACE (app/voice_pace.py): her voice as it came, every test
     _settings.ceremony_voice_on_robot = False       # robot.env: the ceremony speaks from the robot (24 Nov)
+    _settings.ceremony_hand_lines = False           # robot.env: the debut-by-hand boxes (30 Nov); their tests set it
+    _settings.hand_drive_music = False              # robot.env: the catwalk music under the gamepad's drive (30 Nov)
     _settings.ceremony_prefix_padding_ms = 0          # robot.env: 1000 (24 Nov night)
+    _settings.ceremony_max_segment_s = 0.0            # robot.env: 15 (26 Nov noise test)
     _settings.reconnect_keeps_mic = False           # robot.env: the mic is held through a rejoin (24 Nov)
+    _settings.reconnect_retry_s = 0.0               # robot.env 15: a drop's rejoin tried again through a net outage (30 Nov)
     _settings.catwalk_music = False                 # robot.env: the walk's music on the hall's screen (24 Nov)
+    _settings.ceremony_lights = ""                 # robot.env: the ceremony's Shelly lights (25 Nov)
+    _settings.ceremony_lights_names = ""           # robot.env: their names on the staff pages (26 Nov)
+    _settings.lobby_lights = ""                    # robot.env: the lobby's lights by voice (3 Dec)
+    _settings.card1_map_check = False              # robot.env: card 1 only on the board's map (26 Nov)
+    _settings.card1_curtain_close_s = 0.0          # robot.env 40: card 1 closes the lobby curtains first (26 Nov)
+    _settings.card1_curtain = "lobby_curtain_left:close,lobby_curtain_right:close"
+    _settings.card1_reveal_at_corner = False       # robot.env: the debut plays at the corner, after the walk out (27 Nov)
+    _settings.ceremony_wave_walking = False        # robot.env: card 1 waves on the walk up to Khun Miki (29 Nov)
+    _settings.card3_meet = True                    # robot.env: card 3 straight to the globe, no meet (29 Nov)
+    _settings.talk_cjk_questions = False           # robot.env: a short CJK question counts (26 Nov)
+    _settings.globe_agent_url = ""                 # the globe laptop's agent (26 Nov): never a real one in a test
+    _settings.globe_agent_token = ""
+    _settings.globe_agent_display = ""
+    _settings.globe_ready_spot = ""                # robot.env: beside_globe
+    _settings.hall_films_screen = ""               # the hall laptop's own films (27 Nov): never a real agent in a test
+    _settings.hall_films_pull = False
+    from app import hall_films as _hall_films
+
+    _hall_films.reset()
+    _settings.staff_open_big_screen = False        # the cards page's "เปิดจอใหญ่" (26 Nov: owner "ห้ามเปิดจอใหญ่")
+    _settings.ceremony_heartbeat_s = 0.0           # robot.env: 15 s staff-page grace in the ceremony (25 Nov)
+    _settings.arm_settled_after_s = 0.0            # robot.env: the costume's late arm "done" (25 Nov)
     _settings.ceremony_face_film = False            # robot.env: the film on the chest screen too (24 Nov)
     _settings.ceremony_face_film_scale = 1.0
+    _settings.ceremony_face_black = False           # robot.env: the chest screen black for the ceremony (25 Nov)
+    _settings.ceremony_offline_keep = False         # the ceremony through an outage (26 Nov): its own tests turn it on
     from app import room_screens as _room_screens
 
     _room_screens.reset()
@@ -419,6 +514,11 @@ def _fresh_async_state():
     _settings.event_control_port = 0
     _settings.event_control_key = ""
     _settings.event_walk_enabled = False
+    # robot.env drives her by hand from the staff phone (26 Nov, app/event_drive.py): its own tests turn it on
+    _settings.event_drive_console = False
+    from app import event_drive as _event_drive
+
+    _event_drive.reset()
     # The arm's rest before a server walk asks the robot face (none in a unit test): its own tests turn it on.
     _settings.event_walk_arm_rest = False
     # The debut's line waits for the hand (event_pageant.hand_up, 2.4 s on the robot since 23 Nov): its own tests set it.
@@ -427,6 +527,14 @@ def _fresh_async_state():
     _settings.event_recorded_lines = False
     # robot.env runs card 1's tour after the debut (23 Nov, app/event_tour.py); its own tests turn it on
     _settings.event_tour = False
+    # robot.env names who is in front on the Emma Event app (29 Nov, app/guest_name.py); its own tests turn it on
+    _settings.event_guest_names = False
+    # robot.env answers a guest's "hello" with the hand on the Emma Event app (30 Nov, app/greet_back.py)
+    _settings.event_greet_back = False
+    from app import greet_back as _greet_back
+    _greet_back.reset()
+    from app import guest_name as _guest_name
+    _guest_name.forget()
     _settings.event_file = ""
     # ...nor the ceremony app's file (app/ceremony.py, its own since 9 Nov), nor its mode from
     # the last test (a claim is a session's: `_active` is cleared above, the claim here).
@@ -454,6 +562,16 @@ def _fresh_async_state():
     _settings.ceremony_extra_lines = False        # robot.env true (24 Nov ~19:20): tests that want it set it themselves
     _settings.ceremony_offscript_stories = False  # robot.env true (24 Nov ~18:10): tests that want it set it themselves
     _settings.ceremony_name_first = False         # robot.env true (24 Nov ~17:40): tests that want it set it themselves
+    _settings.ceremony_unnamed_next = False       # robot.env true (28 Nov): tests that want it set it themselves
+    _settings.ceremony_fast_decide = False        # robot.env true (28 Nov): tests that want it set it themselves
+    _settings.ceremony_drop_recital = False       # robot.env true (28 Nov log review, app/ceremony_recital.py)
+    _settings.ceremony_drop_act_claim = False     # robot.env true (28 Nov log review)
+    _settings.mic_card_status = False             # robot.env true (28 Nov log review, app/mic_card.py): no /proc read
+    from app import ceremony_recital as _ceremony_recital
+    from app import mic_card as _mic_card
+
+    _ceremony_recital.reset()
+    _mic_card.reset()
     _settings.ceremony_answer_named = False       # robot.env true (24 Nov ~15:38): tests that want it set it themselves
     _settings.ceremony_live_subtitle_th = False   # robot.env true (24 Nov): no test translates anything over the network
     _settings.ceremony_logo_after_s = 4.0
@@ -463,6 +581,11 @@ def _fresh_async_state():
     _settings.ceremony_english_only = False
     _settings.ceremony_jokes_auto = False
     _settings.ceremony_follow_script_prompt = False
+    # card 2's prompter mode (27 Nov, app/ceremony_prompter.py): off, and no staff switch left over from the last test
+    _settings.ceremony_prompter_mode = False
+    from app import ceremony_prompter as _ceremony_prompter
+
+    _ceremony_prompter.reset()
     from app import ceremony_follow as _ceremony_follow
 
     _ceremony_follow.reset()
@@ -527,6 +650,10 @@ def _fresh_async_state():
     # provider tests' fake dials. Off = the dial the tests were written for;
     # tests/test_bad_network.py sets its own.
     _settings.connect_timeout_s = 0.0
+    # (26 Nov, network review: a stuck mic send drops the socket after this long; robot.env 4 -- off here, the provider
+    # tests' fake sockets wait on purpose; tests/test_upstream_send_stall.py sets its own)
+    _settings.upstream_send_stall_s = 0.0
+    _settings.mic_send_queue = 0                    # robot.env: the mic's own sender (27 Nov) -- tests that want it set it
     _settings.robot_body_require_heard = True
     _settings.robot_nav_require_heard = True
     _settings.robot_nav_voice_unverified = False
@@ -579,6 +706,17 @@ def _fresh_async_state():
     _ret = _sys.modules.get("app.tools.retrieval")
     if _ret is not None:
         _ret._local_encoder = lambda: None
+        # EMBED_LOCAL_MODEL is read at import: a machine (or an exported
+        # robot.env) naming the robot's bge-m3 int8 would move every index to
+        # its own file name and its own bars. MiniLM is what the suite was
+        # written against; tests of the second model set it themselves.
+        from app import embed_onnx as _eo
+
+        _ret.LOCAL_MODEL = _eo.MODEL
+        # the per-search reuse of a question's vector (retrieval.embed) must not
+        # answer one test with another test's encoder
+        _ret._RECENT.clear()
+        _ret._AHEAD.clear()
     _slide_search = _sys.modules.get("app.tools.slide_search")
     if _slide_search is not None:
         # One failed embed latches semantic off "for the rest of this run" —
@@ -757,6 +895,26 @@ def _no_machine_project_report(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _no_machine_room_keeper(monkeypatch):
+    """app/room_agent.py's keeper (28 Nov) mutes every other program, minimizes every other window and turns Windows'
+    notifications off while Emma is on the room's screen -- a test of the screen on a developer's Windows PC must not
+    start the real one. Off for every test; tests/test_room_agent_own_room.py turns it on with Popen faked. Only when
+    the module is in the run (the tests that use it import it at collection): no import here."""
+    import sys
+
+    mod = sys.modules.get("app.room_agent")
+    if mod is not None:
+        monkeypatch.setattr(mod, "OWN_ROOM", False)
+        monkeypatch.setitem(mod._own, "proc", None)
+        monkeypatch.setitem(mod._own, "token", "")
+        monkeypatch.setitem(mod._own, "players_closed", [])
+        # (29 Nov: opening her screen closes every OTHER Chrome / Edge older than the open -- on a developer's PC that is
+        # their own browser. No browser names in any test; a test of the closing names a fake exe of its own)
+        monkeypatch.setattr(mod, "CLOSE_BROWSERS", ())
+        monkeypatch.setitem(mod._own, "browsers_closed", [])
+
+
+@pytest.fixture(autouse=True)
 def _no_machine_array_captures(monkeypatch, tmp_path):
     """ARRAY_CAPTURE8 test files live in the machine's data/array_capture8/,
     and main.py's startup hook now sweeps that folder whatever the switches
@@ -787,6 +945,21 @@ def _no_machine_event_run(monkeypatch, tmp_path):
     from app import event_box, event_walk
 
     monkeypatch.setattr(event_walk, "RUN_DIR", tmp_path / ".event-run")
+    # the shut box's remembered view lives there too (app/box_view.py, 27 Nov): its cache read afresh every test
+    from app import box_view as _box_view
+
+    _box_view.reset()
+    # the arm's rest waits 8 s for its ack on the robot (27 Nov); a test's ROBOT_BODY_ACK_TIMEOUT_S is the timeout
+    monkeypatch.setattr(event_walk, "REST_ACK_TIMEOUT_S", 0.0)
+    # ... and a call socket mid-dial is waited for 14 s before the bell (27 Nov): tests ring at once, as before
+    monkeypatch.setattr(event_walk, "DIALLING_WAIT_S", 0.0)
+    # her line first, the arm 0.8 s after it on the robot (27 Nov "มือทำก่อนเสียง"): tests give it their own lead
+    from app import event_tour as _event_tour
+
+    monkeypatch.setattr(_event_tour, "HAND_AFTER_LINE_S", 0.0)
+    # ...and the app's 3 s gesture cooldown a line before a hand waits out (29 Nov): tests give it their own
+    monkeypatch.setattr(_event_tour, "APP_COOLDOWN_S", 0.0)
+    monkeypatch.setattr(_event_tour, "APP_COOLDOWN_MARGIN_S", 0.0)
     # the in-the-box latch lives there too (box.json): every test starts with her out of any box, read afresh
     event_box.reset()
     yield
@@ -870,6 +1043,9 @@ def _no_machine_offline_mode(monkeypatch, tmp_path):
     lines.reset()
     voice.reset()
     router.reset()
+    from app import ceremony_offline
+
+    ceremony_offline.reset()
     yield
     net_health.stop()
     net_health.reset()

@@ -15,7 +15,8 @@
 .fg-fine.on { opacity: 1; }
 
 /* ---- executives: four tall dark-glass portraits across the whole width ---- */
-.fg-pts { position: absolute; z-index: 50; left: 4.4%; right: 4.4%; top: calc(7.6 * var(--es-vw)); display: flex; gap: calc(1.6 * var(--es-vw)); }
+/* (top 9: the named card lifts 1.8 and stood against the line of type above it) */
+.fg-pts { position: absolute; z-index: 50; left: 4.4%; right: 4.4%; top: calc(9 * var(--es-vw)); display: flex; gap: calc(1.6 * var(--es-vw)); }
 .fg-pt { position: relative; flex: 1 1 0; min-width: 0; border-radius: calc(1.5 * var(--es-vw)); overflow: hidden; background: #070c24; }
 .fg-pt.on.cur { transform: translate3d(0, calc(-1.8 * var(--es-vw)), 0); }
 .fg-pt-pic { position: absolute; inset: 0; }
@@ -26,9 +27,16 @@
 .fg-pt-r { margin-top: calc(.9 * var(--es-vw)); font-size: calc(3.3 * var(--es-vw)); font-weight: 500; line-height: 1.15; color: #9fd0ff; }
 .fg-pt > .fg-lit { opacity: .4; }
 .fg-pt.cur > .fg-lit { opacity: 1; }
+/* the seated set (marketing 25 Nov, `wide_asset`): cut to the card's own shape, the eyes on one line, so shown from the
+   top whole; its grey studio ground drawn cooler toward the stage at the edges and the top, the faces as they are */
+.es-root .fg-pt-seated .fg-pt-img { object-position: 50% 0; }
+.fg-pt-tone { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 95% 72% at 50% 30%, rgba(8, 14, 52, 0) 52%, rgba(8, 14, 52, .6) 100%),
+    linear-gradient(180deg, rgba(36, 84, 210, .22) 0%, rgba(36, 84, 210, .07) 26%, rgba(36, 84, 210, 0) 46%); }
 
 /* ---- park_green: the name lit large at the bottom left of each cut ---- */
-.fg-scrim { position: absolute; z-index: 40; left: 0; right: 0; bottom: 0; height: 48%; pointer-events: none; opacity: 0; transition: opacity .8s ease;
+/* (z 45: above every shot -- SW.cut stacks shots at 2..41 by a page-wide counter, so at 40 one cut in forty covered it) */
+.fg-scrim { position: absolute; z-index: 45; left: 0; right: 0; bottom: 0; height: 48%; pointer-events: none; opacity: 0; transition: opacity .8s ease;
   background: linear-gradient(180deg, rgba(4, 6, 15, 0) 0%, rgba(4, 6, 15, .5) 45%, rgba(4, 6, 15, .85) 100%); }
 .fg-scrim.on { opacity: 1; }
 .fg-scrim-m { height: 66%; background: linear-gradient(180deg, rgba(4, 6, 15, 0) 0%, rgba(4, 6, 15, .62) 40%, rgba(4, 6, 15, .9) 100%); }

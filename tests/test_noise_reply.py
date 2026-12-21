@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 import types
 
+import pytest
+
 from app.config import settings
 from app.providers.base import ProviderEvent
 from app.providers.transcript_filter import NOISE_HOLD_BYTES, NoiseReplyGate
@@ -276,13 +278,13 @@ def test_the_walk_quiet_question_is_every_walk_but_the_event_hosts(monkeypatch):
     from app import event_walk, robot_face_link as link, walk_frames
 
     monkeypatch.setattr(event_walk, "walking", lambda: False)
-    monkeypatch.setattr(walk_frames, "base_moving", lambda: False)
+    monkeypatch.setattr(walk_frames, "base_travelling", lambda: False)
     monkeypatch.setattr(link, "nav_activity", lambda session=None: "idle")
     assert link.walk_quiet() is False
     monkeypatch.setattr(link, "nav_activity", lambda session=None: "active")     # a route run from the PC
     assert link.walk_quiet() is True
     monkeypatch.setattr(link, "nav_activity", lambda session=None: "idle")
-    monkeypatch.setattr(walk_frames, "base_moving", lambda: True)               # board_walk over adb, a joystick
+    monkeypatch.setattr(walk_frames, "base_travelling", lambda: True)               # board_walk over adb, a joystick
     assert link.walk_quiet() is True
     monkeypatch.setattr(event_walk, "walking", lambda: True)                    # guests walk with her
     assert link.walk_quiet() is False
@@ -293,3 +295,18 @@ def test_the_walk_quiet_question_is_every_walk_but_the_event_hosts(monkeypatch):
     assert gemini._walk_quiet() is False, "off unless robot.env says"
     monkeypatch.setattr(settings, "walk_quiet", True)
     assert gemini._walk_quiet() is True
+
+
+@pytest.mark.parametrize("profile,quiet", [("event", False), ("ceremony", False), ("condo", True), (None, True)])
+def test_the_venue_apps_never_go_walk_quiet(monkeypatch, profile, quiet):
+    """27 Nov (no-reply review of the 25-26 Nov robot logs): 14 replies dropped `why=walking` 89 s to 16 min after the
+    last event walk -- the base-motion check read the board's pose jitter / a push as a walk. In the Event and Ceremony
+    apps every voice round her is a guest's: the motion check, a route and the hand drive never hold her voice there."""
+    from app import event_walk, robot_face_link as link, session as session_module, walk_frames
+
+    monkeypatch.setattr(event_walk, "walking", lambda: False)
+    monkeypatch.setattr(walk_frames, "base_travelling", lambda: True)
+    monkeypatch.setattr(link, "nav_activity", lambda session=None: "active")
+    call = None if profile is None else type("Call", (), {"profile": profile})()
+    monkeypatch.setattr(session_module, "_active", call)
+    assert link.walk_quiet() is quiet

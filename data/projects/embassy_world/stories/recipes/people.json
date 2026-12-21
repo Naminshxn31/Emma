@@ -97,71 +97,123 @@
  },
  {
   "id": "n_exec_ceo",
-  "source": "saleskit/embassy_life_sales_kit_2.0.pdf",
-  "source_sha256": "375c04d7a9f3c5db65f527a6163f0cb2ff21b51a7a18f3a82e03ea8a4c8b6648",
-  "page": 1,
-  "dpi": 450,
+  "source": "marketing_1125/exec/exec_page.png",
+  "source_sha256": "cb784f032ddbf1400a0df15c8a845d497805755fe9e29dc5213e881bdbeae2aa",
   "crop": [
-   540,
-   495,
-   1920,
-   1359
+   288,
+   884,
+   1270,
+   1670
   ],
   "max_w": 900,
   "format": "webp",
-  "why": "CEO Miki Haim. Official portrait from the Embassy Life Sales Kit 2.0 (Empire Group level; report 2.10.1 names the four executives from it). Owner 15 Oct: names may be disclosed and the executives' question gets a picture. Crop = the portrait only, no page text.",
+  "why": "CEO Miki Haim, the left portrait of the seated set marketing sent 25 Nov (their file 'EMBASSY LIFE SALES KIT final  2.0 (โรงพิมพ์) (30 x 30 ซม.) (3).png'; review p3: 'เอาเป็นภาพเซตนี้แทน ปรับให้สวยนะ'). Who is who checked by face against the earlier Sales Kit portrait (embedding similarity 0.93, the other three 0.16 or less). Owner 15 Oct: the four executives are the one exception to no people in pictures. Head and shoulders for the robot face's 1.25:1 cards: the four cut to one face size with the eyes on one line (face ~56% of the height, eyes 42% down). No page text.",
   "max_kb": 300
  },
  {
   "id": "n_exec_coo",
-  "source": "saleskit/embassy_life_sales_kit_2.0.pdf",
-  "source_sha256": "375c04d7a9f3c5db65f527a6163f0cb2ff21b51a7a18f3a82e03ea8a4c8b6648",
-  "page": 1,
-  "dpi": 450,
+  "source": "marketing_1125/exec/exec_page.png",
+  "source_sha256": "cb784f032ddbf1400a0df15c8a845d497805755fe9e29dc5213e881bdbeae2aa",
   "crop": [
-   2505,
-   1470,
-   3765,
-   2256
+   1635,
+   1807,
+   2887,
+   2809
   ],
   "max_w": 900,
   "format": "webp",
-  "why": "COO Pudthachad Sucharitakul. Official portrait from the Embassy Life Sales Kit 2.0 (Empire Group level; report 2.10.1 names the four executives from it). Owner 15 Oct: names may be disclosed and the executives' question gets a picture. Crop = the portrait only, no page text.",
+  "why": "COO Pudthachad Sucharitakul, the second portrait of the seated set marketing sent 25 Nov (their file 'EMBASSY LIFE SALES KIT final  2.0 (โรงพิมพ์) (30 x 30 ซม.) (3).png'; review p3: 'เอาเป็นภาพเซตนี้แทน ปรับให้สวยนะ'). Who is who checked by face against the earlier Sales Kit portrait (embedding similarity 0.91, the other three 0.16 or less). Owner 15 Oct: the four executives are the one exception to no people in pictures. Head and shoulders for the robot face's 1.25:1 cards: the four cut to one face size with the eyes on one line (face ~56% of the height, eyes 42% down). No page text.",
   "max_kb": 300
  },
  {
   "id": "n_exec_gm",
-  "source": "saleskit/embassy_life_sales_kit_2.0.pdf",
-  "source_sha256": "375c04d7a9f3c5db65f527a6163f0cb2ff21b51a7a18f3a82e03ea8a4c8b6648",
-  "page": 2,
-  "dpi": 450,
+  "source": "marketing_1125/exec/exec_page.png",
+  "source_sha256": "cb784f032ddbf1400a0df15c8a845d497805755fe9e29dc5213e881bdbeae2aa",
   "crop": [
-   609,
-   1590,
-   1809,
-   2340
+   4803,
+   1847,
+   5953,
+   2767
   ],
   "max_w": 900,
   "format": "webp",
-  "why": "GM Moran S. Haim. Official portrait from the Embassy Life Sales Kit 2.0 (Empire Group level; report 2.10.1 names the four executives from it). Owner 15 Oct: names may be disclosed and the executives' question gets a picture. Crop = the portrait only, no page text.",
+  "why": "GM Moran S. Haim, the right portrait of the seated set marketing sent 25 Nov (their file 'EMBASSY LIFE SALES KIT final  2.0 (โรงพิมพ์) (30 x 30 ซม.) (3).png'; review p3: 'เอาเป็นภาพเซตนี้แทน ปรับให้สวยนะ'). Who is who checked by face against the earlier Sales Kit portrait (embedding similarity 0.96, the other three 0.16 or less). Owner 15 Oct: the four executives are the one exception to no people in pictures. Head and shoulders for the robot face's 1.25:1 cards: the four cut to one face size with the eyes on one line (face ~56% of the height, eyes 42% down). No page text.",
   "max_kb": 300
  },
  {
   "id": "n_exec_cfo",
-  "source": "saleskit/embassy_life_sales_kit_2.0.pdf",
-  "source_sha256": "375c04d7a9f3c5db65f527a6163f0cb2ff21b51a7a18f3a82e03ea8a4c8b6648",
-  "page": 2,
-  "dpi": 450,
+  "source": "marketing_1125/exec/exec_page.png",
+  "source_sha256": "cb784f032ddbf1400a0df15c8a845d497805755fe9e29dc5213e881bdbeae2aa",
   "crop": [
-   2490,
-   570,
-   3780,
-   1377
+   3324,
+   912,
+   4645,
+   1969
   ],
   "max_w": 900,
   "format": "webp",
-  "why": "CFO Dor Haim. Official portrait from the Embassy Life Sales Kit 2.0 (Empire Group level; report 2.10.1 names the four executives from it). Owner 15 Oct: names may be disclosed and the executives' question gets a picture. Crop = the portrait only, no page text.",
+  "why": "CFO Dor Haim, the third portrait of the seated set marketing sent 25 Nov (their file 'EMBASSY LIFE SALES KIT final  2.0 (โรงพิมพ์) (30 x 30 ซม.) (3).png'; review p3: 'เอาเป็นภาพเซตนี้แทน ปรับให้สวยนะ'). Who is who checked by face against the earlier Sales Kit portrait (embedding similarity 0.91, the other three 0.16 or less). Owner 15 Oct: the four executives are the one exception to no people in pictures. Head and shoulders for the robot face's 1.25:1 cards: the four cut to one face size with the eyes on one line (face ~56% of the height, eyes 42% down). No page text.",
   "max_kb": 300
+ },
+ {
+  "id": "n_exec_ceo_seated",
+  "source": "marketing_1125/exec/exec_page.png",
+  "source_sha256": "cb784f032ddbf1400a0df15c8a845d497805755fe9e29dc5213e881bdbeae2aa",
+  "crop": [
+   313,
+   871,
+   1244,
+   2501
+  ],
+  "max_w": 860,
+  "format": "webp",
+  "why": "CEO Miki Haim, the left portrait of the seated set marketing sent 25 Nov (their file 'EMBASSY LIFE SALES KIT final  2.0 (โรงพิมพ์) (30 x 30 ซม.) (3).png'; review p3: 'เอาเป็นภาพเซตนี้แทน ปรับให้สวยนะ'). Who is who checked by face against the earlier Sales Kit portrait (embedding similarity 0.93, the other three 0.16 or less). Owner 15 Oct: the four executives are the one exception to no people in pictures. Seated, head to lap, for the event screen's tall cards (4:7, the card's own shape, so nothing more is cut there): the four cut to one face size with the eyes on one line (face 27% of the height, eyes 21% down) inside each photo's own grey, no white page margin. No page text.",
+  "max_kb": 320
+ },
+ {
+  "id": "n_exec_coo_seated",
+  "source": "marketing_1125/exec/exec_page.png",
+  "source_sha256": "cb784f032ddbf1400a0df15c8a845d497805755fe9e29dc5213e881bdbeae2aa",
+  "crop": [
+   1647,
+   1792,
+   2834,
+   3870
+  ],
+  "max_w": 860,
+  "format": "webp",
+  "why": "COO Pudthachad Sucharitakul, the second portrait of the seated set marketing sent 25 Nov (their file 'EMBASSY LIFE SALES KIT final  2.0 (โรงพิมพ์) (30 x 30 ซม.) (3).png'; review p3: 'เอาเป็นภาพเซตนี้แทน ปรับให้สวยนะ'). Who is who checked by face against the earlier Sales Kit portrait (embedding similarity 0.91, the other three 0.16 or less). Owner 15 Oct: the four executives are the one exception to no people in pictures. Seated, head to lap, for the event screen's tall cards (4:7, the card's own shape, so nothing more is cut there): the four cut to one face size with the eyes on one line (face 27% of the height, eyes 21% down) inside each photo's own grey, no white page margin. No page text.",
+  "max_kb": 320
+ },
+ {
+  "id": "n_exec_cfo_seated",
+  "source": "marketing_1125/exec/exec_page.png",
+  "source_sha256": "cb784f032ddbf1400a0df15c8a845d497805755fe9e29dc5213e881bdbeae2aa",
+  "crop": [
+   3386,
+   895,
+   4639,
+   3088
+  ],
+  "max_w": 860,
+  "format": "webp",
+  "why": "CFO Dor Haim, the third portrait of the seated set marketing sent 25 Nov (their file 'EMBASSY LIFE SALES KIT final  2.0 (โรงพิมพ์) (30 x 30 ซม.) (3).png'; review p3: 'เอาเป็นภาพเซตนี้แทน ปรับให้สวยนะ'). Who is who checked by face against the earlier Sales Kit portrait (embedding similarity 0.91, the other three 0.16 or less). Owner 15 Oct: the four executives are the one exception to no people in pictures. Seated, head to lap, for the event screen's tall cards (4:7, the card's own shape, so nothing more is cut there): the four cut to one face size with the eyes on one line (face 27% of the height, eyes 21% down) inside each photo's own grey, no white page margin. No page text.",
+  "max_kb": 320
+ },
+ {
+  "id": "n_exec_gm_seated",
+  "source": "marketing_1125/exec/exec_page.png",
+  "source_sha256": "cb784f032ddbf1400a0df15c8a845d497805755fe9e29dc5213e881bdbeae2aa",
+  "crop": [
+   4833,
+   1832,
+   5923,
+   3739
+  ],
+  "max_w": 860,
+  "format": "webp",
+  "why": "GM Moran S. Haim, the right portrait of the seated set marketing sent 25 Nov (their file 'EMBASSY LIFE SALES KIT final  2.0 (โรงพิมพ์) (30 x 30 ซม.) (3).png'; review p3: 'เอาเป็นภาพเซตนี้แทน ปรับให้สวยนะ'). Who is who checked by face against the earlier Sales Kit portrait (embedding similarity 0.96, the other three 0.16 or less). Owner 15 Oct: the four executives are the one exception to no people in pictures. Seated, head to lap, for the event screen's tall cards (4:7, the card's own shape, so nothing more is cut there): the four cut to one face size with the eyes on one line (face 27% of the height, eyes 21% down) inside each photo's own grey, no white page margin. No page text.",
+  "max_kb": 320
  },
  {
   "id": "n_dev_timeline_early",

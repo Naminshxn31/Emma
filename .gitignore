@@ -128,6 +128,9 @@ data/enhance/
 # owner's data, like data/memory.json, not the repo's.
 #   python scripts/fetch_face_model.py
 data/faces/
+# The scan booth's own browser profile (scripts/booth_app.py opens its screen full screen in it): the camera
+# permission, the check-in kiosk's sign-in. That PC's, not the repo's.
+data/booth-screen/
 
 # ONNX export of the local embedding model (480 MB, sha256-pinned in
 # app/embed_onnx.py; the robot downloads it itself on deploy):
@@ -181,6 +184,10 @@ tools/android/scrcpy/
 
 # The project report FAQ question embeddings (app/project_report.py), rebuilt on demand
 data/projects/*/sales/faq_embeddings.npz
+# The same two caches for another local model (retrieval.model_cache_path, e.g. the robot's bge-m3 int8:
+# embeddings.xenova-bge-m3-int8.npz) -- built by scripts/build_embed_caches.py before a deploy, never source
+data/projects/*/presentations/slides/embeddings.*.npz
+data/projects/*/sales/faq_embeddings.*.npz
 
 # Offline mode (docs/emma-offline-mode.md): the two speech recognizers
 # (scripts/fetch_offline_models.py restores them, ~310 MB) and Emma's
@@ -194,6 +201,8 @@ data/events/*.spots.json
 data/events/.run/
 # the event's films (app/event_clips.py): big, and the owner's; deploy ships what the file names
 data/events/clips/
+# the hall laptop's own copies of them (27 Nov, its agent's ROOM_AGENT_HALL_FILMS; a fetch still going = .<sha>.part)
+data/hall-films/
 # Emma's recorded ceremony lines (scripts/render_event_script.py): rendered audio, rebuilt, not
 # history; deploy ships the index and the WAVs it names. Beside the ceremony's own file since
 # 9 Nov (the Emma Ceremony app, app/ceremony.py) -- the old place stays ignored for a copy left there
@@ -213,6 +222,9 @@ data/ceremony/assets/*
 # web-font copy or a renamed one is ignored too). scripts/robot_server.py ships the four faces by
 # name (ceremony_font_files) and a deploy without them stops.
 client/assets/ceremony-show/fonts/Kantalad*
+# The scan booth's copy of the same four faces (owner 27 Nov: "ฟ้อนก็เอา kantalad เหมือนที่ใช้ในโมชั่นพรีเซ้นต์"),
+# served by scripts/booth_app.py at /theme/fonts/ and shipped in the booth kit: the same licence, never in git.
+client/assets/booth-theme/fonts/Kantalad*
 # The PC bench for "listen to one enrolled voice" (scripts/voice_lock_try.py, 19 Nov): voice
 # prints and recordings of people -- biometric / personal data, never history.
 data/voice-lock/

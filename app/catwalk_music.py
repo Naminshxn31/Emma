@@ -12,7 +12,9 @@ from pathlib import Path
 from app.config import settings
 
 ROOT = Path(__file__).resolve().parent.parent
-NAMES = ("walk", "guests", "hit")
+#: + `globe` (owner 26 Nov ~13:20): the globe's clip plays on the LED globe from its own laptop with no sound track; its sound
+#: comes from the hall's screen, once, started with the clip (face_mirror.globe_sound) -- `catwalk_globe` in the same folder.
+NAMES = ("walk", "guests", "hit", "globe")
 #: Opus first: Chromium decodes it to exactly the source's samples (measured 24 Nov: same length, lag 0 -- the loop has no
 #: gap) at a tenth of the FLAC's bytes, over the hall's Wi-Fi.
 TYPES = {".opus": "audio/ogg", ".flac": "audio/flac", ".mp3": "audio/mpeg", ".wav": "audio/wav"}

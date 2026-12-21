@@ -52,7 +52,10 @@
     var cards = items.map(function (it) {
       var c = row.appendChild(el('div', 'fg-pt fg-in'));
       var pic = c.appendChild(el('div', 'fg-pt-pic'));
-      pic.appendChild(S.img(it.asset, 'fg-pt-img'));
+      // the event screen's own tall cut when the item has one (marketing 25 Nov: the seated set, one face size, the
+      // eyes on one line, the card's own shape); the robot face's cards are wide and keep `asset`
+      pic.appendChild(S.img(it.wide_asset || it.asset, 'fg-pt-img'));
+      if (it.wide_asset) { c.classList.add('fg-pt-seated'); pic.appendChild(el('i', 'fg-pt-tone')); }
       c.appendChild(el('i', 'fg-pt-shade'));
       var t = c.appendChild(el('div', 'fg-pt-txt'));
       t.appendChild(el('div', 'fg-pt-n', tidy(it.label_en)));
@@ -137,14 +140,28 @@
     var plan = S.data.id === 'site_area';
     var u = unit(S);
     var parts = arr(p.parts), line = num(p.line) != null ? p.line : 0;
-    var pic = null, shot = null;
+    var pic = null, shots = [], at = -1;
+    var nLines = Math.max(1, S.n || (S.data.beats || []).length);
     if (plan) {
       pic = S.add(el('div', 'fg-plan fg-in'));
       pic.style.bottom = 'calc(' + (S.LH - S.TF) + 'px + 22 * var(--es-vw))';
       pic.appendChild(S.img(p.bg_asset, 'fg-plan-img'));
     } else {
-      shot = SW.shot(S, p.bg_asset, { move: 'push', secs: total(S) + 3 });
+      // the picture, then `shots` (more pictures of the project, marketing 25 Nov "there's a new picture set now"):
+      // cut in one after another across her lines, spread the way the spotlight spreads its own shots. One picture
+      // (no shots) = the one slow push it always was.
+      var refs = [p.bg_asset].concat(arr(p.shots).map(function (s) { return s && s.asset; })).filter(Boolean);
+      var moves = ['push', 'right', 'pull', 'left'];
+      shots = refs.map(function (r, k) { return SW.shot(S, r, { move: moves[k % 4], secs: total(S) / refs.length + 3 }); });
       S.add(el('i', 'fg-scrim fg-scrim-m on'));
+    }
+    function shotAt(k) {
+      if (!shots.length) return;
+      k = Math.max(0, Math.min(shots.length - 1, k));
+      if (k === at) return;
+      var from = at >= 0 ? shots[at] : null;
+      at = k;
+      SW.cut(S, shots[k], from);
     }
     var col = S.add(el('div', 'fg-col' + (plan ? ' fg-col-row' : '')));
     col.style.bottom = floorCss(S, 1.2);
@@ -168,7 +185,7 @@
     var opened = false, counted = false;
     function open() {
       if (opened) return; opened = true;
-      if (pic) S.reveal(pic); else SW.cut(S, shot, null);
+      if (pic) S.reveal(pic); else shotAt(0);
     }
     function showFig() {
       if (counted) return; counted = true;
@@ -183,6 +200,7 @@
       beat: function (i) {
         if (i === 0) open();
         if (i === line) { open(); showFig(); }
+        if (opened && i > 0) shotAt(Math.floor(i * shots.length / nLines));
         var j = 0;
         plates.forEach(function (x) {
           var at = num(x.q.line) != null ? x.q.line : line;
@@ -191,7 +209,8 @@
       },
       rest: function () {
         open(); showFig();
-        fig.classList.add('on'); if (pic) pic.classList.add('on'); if (shot) shot.classList.add('on');
+        fig.classList.add('on'); if (pic) pic.classList.add('on');
+        if (shots.length) { shotAt(shots.length - 1); shots[at].classList.add('on'); }
         plates.forEach(function (x) { showPart(x, 0); x.el.classList.add('on'); });
       }
     };

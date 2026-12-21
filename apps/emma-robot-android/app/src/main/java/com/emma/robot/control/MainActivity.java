@@ -10,6 +10,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.hardware.input.InputManager;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -32,6 +33,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.slamtec.slamware.SlamwareCorePlatform;
 import com.slamtec.slamware.action.ActionStatus;
@@ -138,6 +140,66 @@ public final class MainActivity extends Activity
     private Button upperBodyButton;
 
     private volatile boolean screenArmed = false;
+    /** The gamepad drives with her face up (START held + A; owner 30 Nov, the debut by hand): the operator screen's
+     *  own drive -- screenArmed, the pump, its lidar stop -- with the face, her call and the arm gate where they are.
+     *  Reported to the server as nav_status.hand_drive (faceDriveState). */
+    private volatile boolean faceDrive = false;
+    /** elapsedRealtime of the last wheel pulse while faceDrive: "moving" until FACE_DRIVE_STILL_MS after it. */
+    private volatile long faceDriveLastPulse = 0L;
+    /** elapsedRealtime of the last velocity command the board took (SENT / RENEWED) -- what a stop's DELETE asks about.
+     *  Not faceDriveLastPulse: that is marked BEFORE the first send (so "moving" reaches the server first), and the first
+     *  push's takeover runs inside that send -- a stop then must leave the other driver's action alone (review round 3). */
+    private volatile long faceDriveLastSent = 0L;
+    private static final long FACE_DRIVE_STILL_MS = 1200L;
+    /** START pressed, then A within this (owner 30 Nov on the pad: pressed one after the other, not held). */
+    private static final long START_THEN_A_MS = 1500L;
+    private volatile long startPressedAt = 0L;
+    /** The "hand is out" note said once per hold (the velocity loop's). */
+    private volatile boolean faceDriveHoldSaid = false;
+    /** The gamepad's drive with her face up is the board's velocity control (owner 30 Nov 21:10, the first drive: "เวลาโค้ง
+     *  เหมือนจะต้องหยุดก่อนค่อยโค้งดูไม่สมูทเลย" -- moveBy's pulses were one direction at a time): a forward speed and a turn
+     *  together, eased (FaceDriveMath), over its own SDK socket (BoardVelocity), on its own thread -- never `io`, where the
+     *  arm's work and the stops run. One loop at a time; it runs while the drive is armed. */
+    private final ExecutorService faceVelIo = Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean faceVelRunning =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    /** A command every 100 ms: the board's watchdog stops the wheels ~1 s without one (app/slamware_sdk.py). */
+    private static final long FACE_VEL_TICK_MS = 100L;
+    /** The board answers in a few ms on its own link; no answer in this = the link is gone (the drive ends, DELETE sent). */
+    private static final int FACE_VEL_TIMEOUT_MS = 600;
+    /** Each START+A arming attempt's own token: a late success post of an earlier attempt arms nothing (review 2). */
+    private final AtomicInteger faceDriveAttempt = new AtomicInteger(0);
+    /** The pageant asked while the gamepad may drive (owner 30 Nov ~19:00: "โบกท่านางงามพร้อมพูดระหว่างขับ" -- card 1's own
+     *  exception, the one arm that may be up while the wheels turn): set before its request, down once it is over. */
+    private volatile boolean pageantWithDrive = false;
+    /** A stop froze a gesture (its record "stopped"): the arm may be out until a later one comes to rest ("done") --
+     *  kept here, so a refusal recorded "failed" since (it never moved the arm) does not read as "down" (review 3). */
+    private volatile boolean armFrozen = false;
+    /** The lidar off the drive's path with her face up (owner 30 Nov: "ไม่อยากให้มันสะดุ้ด ให้มันขับแบบไม่หยุดเอง"): read on
+     *  its own thread every FACE_SCAN_MS; the velocity loop reads the last one -- its points in her frame (x ahead, y left)
+     *  and when it was asked for, ONE object, so the age always belongs to the points (review 30 Nov: two fields could
+     *  pair a new time with an old scan). Points, not one figure: the strip they are read in bends with the curve she is
+     *  on at that tick (FaceDriveMath.frontFree's kappa, review round 2). */
+    private final ExecutorService faceScanIo = Executors.newSingleThreadExecutor();
+    private volatile FaceScan faceFront = null;
+
+    private static final class FaceScan {
+        final double[] xs, ys;
+        final int n;
+        final long at;
+
+        FaceScan(double[] xs, double[] ys, int n, long at) {
+            this.xs = xs;
+            this.ys = ys;
+            this.n = n;
+            this.at = at;
+        }
+    }
+    private volatile boolean faceScanRunning = false;
+    private static final long FACE_SCAN_MS = 150L;
+    /** A scan older than this is not one: nothing forward (never the drive ending) until a fresh one. 600 = the 150 ms
+     *  period + a slow 117 KB REST read, twice over (review 30 Nov: 350 braked hard on one slow read mid-drive). */
+    private static final long FACE_SCAN_STALE_MS = 600L;
     private volatile boolean controllerConnected = false;
     private volatile boolean baseConnected = false;
     private volatile boolean baseDocked = false;
@@ -182,6 +244,9 @@ public final class MainActivity extends Activity
     private int navLatchSetsAtLoss = 0;
     private boolean otherStopSinceLoss = false;
     private boolean stoppedSinceLoss = false;
+    /** The app's own media volume is due (`applyAppVolume`): at its start and whenever it comes back from behind another
+     *  screen (onStop) -- not on a dialog's pause, so a level staff set by hand stays while the app stays in front. */
+    private boolean appVolumeDue = true;
     private BroadcastReceiver siblingReceiver;
     private Button bodyEnabledButton;
     private Button directionKnownButton;
@@ -208,6 +273,16 @@ public final class MainActivity extends Activity
     private View operatorRoot;
     private volatile boolean operatorVisible = false;
     private boolean startHeld = false;
+    /** The staff code in front of the whole app (owner 7 Dec 2026, AppLock): while it is up the Emma page is not
+     *  loaded (cold start) or not resumed (back in front), the corner hold, the pad's START+SELECT and the stick do
+     *  nothing -- only B still stops. */
+    private AppLock appLock;
+    private View lockRoot;
+    private TextView lockDots;
+    private TextView lockMessage;
+    private final StringBuilder lockTyped = new StringBuilder();
+    /** emmaFace.start has run: the page was loaded once (the lock at a cold start holds it back). */
+    private boolean faceStarted = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -268,7 +343,11 @@ public final class MainActivity extends Activity
         body = new BodyController(this, upperBody, io, new BodyController.Host() {
             @Override public boolean foreground() { return faceForeground && windowFocused; }
             @Override public boolean operatorVisible() { return operatorVisible; }
-            @Override public String navBlock() { return nav == null ? "nav_unknown" : nav.bodyBlock(); }
+            @Override public String navBlock() {
+                // the gamepad driving with her face up (faceDrive, owner 30 Nov): no arm while the wheels turn
+                if ("moving".equals(faceDriveState()) && !pageantWithDrive) return "navigating";
+                return nav == null ? "nav_unknown" : nav.bodyBlock();
+            }
             @Override public void ensureArm() throws Exception {
                 if (!upperBody.isConnected()) {
                     stopConflictingVendorApp();
@@ -277,7 +356,13 @@ public final class MainActivity extends Activity
                 // a voice gesture unlocks none of the operator's manual controls
                 upperBodyArmed = false;
             }
-            @Override public void changed() { bodyOrNavChanged(true); }
+            @Override public void changed() {
+                if (pageantWithDrive && !pageantUp()) pageantWithDrive = false;   // its wave is over: the rule again
+                String last = lastBodyState();
+                if ("stopped".equals(last)) armFrozen = true;
+                else if ("done".equals(last)) armFrozen = false;
+                bodyOrNavChanged(true);
+            }
             @Override public boolean pageantApp() { return EmmaFace.playsPageant(MainActivity.this); }
         });
         nav = new NavLauncher(this, new NavLauncher.Host() {
@@ -323,6 +408,12 @@ public final class MainActivity extends Activity
         stack.addView(operatorRoot, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         operatorRoot.setVisibility(View.GONE);   // customer sees Emma; the operator UI stays hidden
+        appLock = new AppLock(getString(R.string.unlock_pin_sha256));
+        if (!appLock.enabled()) Log.w(TAG, "app lock: no staff code was built in -- this APK opens with no lock");
+        lockRoot = buildLockUi();
+        stack.addView(lockRoot, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        lockRoot.setVisibility(appLock.locked() ? View.VISIBLE : View.GONE);
         // No SafetyBar any more (owner, 10 Oct 2026: "ปุ่มแดงๆ ตรงนี้เอาออกได้ไหม"
         // -> "เอาออกทั้งหมด", after being told the other ways to stop). A walk
         // stops on the robot's E-stop button, gamepad B, the operator screen's
@@ -339,9 +430,112 @@ public final class MainActivity extends Activity
         // is tracked in dispatchTouchEvent (observes, never consumes the taps the
         // Emma page needs) and cancelled the moment the finger moves out or lifts.
         showState("ยังไม่เปิดควบคุม", 0xFFFFC857);
-        emmaFace.start(getIntent());
+        if (!appLock.locked()) startFace();     // locked: the page loads when staff type the code (unlockApp)
         autoReturn.start();
         registerSiblingReceiver();
+    }
+
+    /** Load the Emma page -- once; after that the lock only pauses and resumes it. */
+    private void startFace() {
+        faceStarted = true;
+        emmaFace.start(getIntent());
+    }
+
+    /** The keypad over everything (AppLock). Digits are shown as dots; the code never reaches a log. */
+    private View buildLockUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER);
+        root.setBackgroundColor(Color.rgb(6, 17, 30));
+        root.setClickable(true);                 // nothing under it gets a touch
+        root.setPadding(dp(48), dp(48), dp(48), dp(48));
+        TextView title = text("ใส่รหัสพนักงาน", 34, Color.WHITE);
+        title.setGravity(Gravity.CENTER);
+        TextView sub = text("Staff code", 20, Color.rgb(150, 170, 190));
+        sub.setGravity(Gravity.CENTER);
+        lockDots = text("", 44, Color.WHITE);
+        lockDots.setGravity(Gravity.CENTER);
+        lockDots.setPadding(0, dp(28), 0, dp(12));
+        lockMessage = text("", 20, 0xFFFFC857);
+        lockMessage.setGravity(Gravity.CENTER);
+        lockMessage.setPadding(0, 0, 0, dp(28));
+        root.addView(title, matchWrap());
+        root.addView(sub, matchWrap());
+        root.addView(lockDots, matchWrap());
+        root.addView(lockMessage, matchWrap());
+        String[][] rows = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"ลบ", "0", "ตกลง"}};
+        for (String[] row : rows) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setGravity(Gravity.CENTER);
+            for (String key : row) {
+                Button b = button(key, "ตกลง".equals(key) ? Color.rgb(28, 120, 80) : Color.rgb(28, 44, 66));
+                b.setTextSize("ลบ".equals(key) || "ตกลง".equals(key) ? 26 : 38);
+                b.setOnClickListener(v -> lockKey(key));
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(170), dp(130));
+                p.setMargins(dp(10), dp(10), dp(10), dp(10));
+                line.addView(b, p);
+            }
+            root.addView(line, matchWrap());
+        }
+        return root;
+    }
+
+    private void lockKey(String key) {
+        long now = SystemClock.elapsedRealtime();
+        if (appLock.waitLeftMs(now) > 0) {
+            lockMessage.setText(String.format(java.util.Locale.ROOT, "ใส่ผิดหลายครั้ง รอ %d วินาที",
+                    (appLock.waitLeftMs(now) + 999) / 1000));
+            return;
+        }
+        if ("ลบ".equals(key)) {
+            if (lockTyped.length() > 0) lockTyped.setLength(lockTyped.length() - 1);
+        } else if ("ตกลง".equals(key)) {
+            // nothing typed is no try (review 7 Dec: five empty taps by anybody started the 30 s wait, again and again)
+            if (lockTyped.length() == 0) return;
+            String result = appLock.tryPin(lockTyped.toString(), now);
+            lockTyped.setLength(0);
+            if (AppLock.OK.equals(result)) {
+                lockMessage.setText("");
+                lockDots.setText("");
+                unlockApp();
+                return;
+            }
+            lockMessage.setText(AppLock.WAIT.equals(result)
+                    ? String.format(java.util.Locale.ROOT, "ใส่ผิดหลายครั้ง รอ %d วินาที", AppLock.WAIT_MS / 1000)
+                    : "รหัสไม่ถูกต้อง");
+        } else if (lockTyped.length() < AppLock.MAX_DIGITS) {
+            lockTyped.append(key);
+            lockMessage.setText("");
+        }
+        StringBuilder dots = new StringBuilder();
+        for (int i = 0; i < lockTyped.length(); i++) dots.append("● ");
+        lockDots.setText(dots.toString().trim());
+    }
+
+    /** The code was right: the keypad goes, and Emma loads (first time) or comes back (after the app was left). */
+    private void unlockApp() {
+        lockRoot.setVisibility(View.GONE);
+        Log.i(TAG, "app lock: unlocked");
+        if (!faceStarted) startFace();
+        if (faceForeground) {
+            emmaFace.onUnlocked();               // (not onActivityResume: a swallowed pause would leave her paused)
+            if (array != null && !operatorVisible) array.resume();
+        }
+    }
+
+    /** The app left the front: the next time it is in front the keypad asks again (owner: "ทุกครั้งที่เข้าแอพ"). */
+    private void lockApp() {
+        if (appLock == null || !appLock.enabled()) return;
+        appLock.lock();
+        lockTyped.setLength(0);
+        if (lockDots != null) lockDots.setText("");
+        if (lockMessage != null) lockMessage.setText("");
+        if (lockRoot != null) lockRoot.setVisibility(View.VISIBLE);
+    }
+
+    private boolean appLocked() {
+        return appLock != null && appLock.locked();
     }
 
     private View buildUi() {
@@ -542,6 +736,8 @@ public final class MainActivity extends Activity
      * DELETE, in order (review #21).
      */
     private boolean stopBodyAndNav(String bodyReason, String navReason, boolean explicit) {
+        // the gamepad's drive with her face up ends with every stop (review 30 Nov: the page's red stop left it pulsing)
+        if (faceDrive) stopFaceDrive("หยุดแล้ว — ปิดขับด้วยจอย");
         boolean navWasActive = nav != null && nav.stop(navReason, explicit);
         if (body != null) body.stop(bodyReason);
         return navWasActive;
@@ -667,7 +863,15 @@ public final class MainActivity extends Activity
     }
 
     @Override public String bodyPageant(boolean start) {
-        return start ? body.requestPageant() : body.endPageant();
+        if (!start) return body.endPageant();
+        // the pageant may come up while the gamepad drives (owner 30 Nov ~19:00, card 1's exception): its own request
+        // passes "navigating" -- every other gesture still waits for still wheels (navBlock, faceDriveHeld)
+        boolean before = pageantWithDrive;
+        pageantWithDrive = faceDrive || before;
+        String ack = body.requestPageant();
+        // refused (busy: the last wave still up or coming down) = as it was -- that wave keeps its exception
+        if (ack == null || !ack.contains("\"accepted\":true")) pageantWithDrive = before && pageantUp();
+        return ack;
     }
 
     @Override public String navPlaces() {
@@ -675,7 +879,15 @@ public final class MainActivity extends Activity
     }
 
     @Override public String navStatus() {
-        return nav.status();
+        String status = nav.status();
+        // the event-day apps say whether the gamepad drives with her face up (faceDrive): the server's arm gate
+        // and its walks read it (robot_face_link.hand_drive). The sales app's status is as it was.
+        if (!EmmaFace.playsPageant(this)) return status;
+        try {
+            return new JSONObject(status).put("hand_drive", faceDriveState()).toString();
+        } catch (Exception e) {
+            return status;
+        }
     }
 
     @Override public String navGo(String placeId, String origin) {
@@ -767,18 +979,24 @@ public final class MainActivity extends Activity
      *  anyway (stopConflictingVendorApp). Not installed -- or not visible to this package: the
      *  ceremony build's manifest declares the <queries> that makes it so. */
     @Override public String openApp(String app) {
-        if (!EmmaFace.isCeremonyApp(this)) return openRefusal("not_ceremony_app");
-        if (!"event".equals(app)) return openRefusal("unknown_app");
-        Intent launch = getPackageManager().getLaunchIntentForPackage(EmmaFace.EVENT_PACKAGE);
+        // ...and the other way (owner 26 Nov 2026, the cards page's "เปิดแอป Emma Ceremony"): after a boot the robot
+        // is in Emma Event (BootReceiver); Emma Event opens Emma Ceremony, and leaves the same way. Each app opens the
+        // other one only; the sales build answers not_ceremony_app as before.
+        String target;
+        if (EmmaFace.isCeremonyApp(this)) target = "event".equals(app) ? EmmaFace.EVENT_PACKAGE : null;
+        else if (EmmaFace.isEventApp(this)) target = "ceremony".equals(app) ? EmmaFace.CEREMONY_PACKAGE : null;
+        else return openRefusal("not_ceremony_app");
+        if (target == null) return openRefusal("unknown_app");
+        Intent launch = getPackageManager().getLaunchIntentForPackage(target);
         if (launch == null) return openRefusal("not_installed");
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             startActivity(launch);
         } catch (RuntimeException e) {          // ActivityNotFoundException, SecurityException
-            Log.w(TAG, "could not open " + EmmaFace.EVENT_PACKAGE, e);
+            Log.w(TAG, "could not open " + target, e);
             return openRefusal("launch_failed");
         }
-        Log.i(TAG, "opened " + EmmaFace.EVENT_PACKAGE + ": the ceremony handed the robot over");
+        Log.i(TAG, "opened " + target + ": the robot handed over to the other app");
         // ...and this app LEAVES, not just pauses (review of the split, 9 Nov): paused, its face
         // page kept its status link and kept reporting the 60 s latch a pause sets
         // (NavLauncher.stop, BodyController.stop) -- the server's _app_latched reads every live
@@ -1043,8 +1261,45 @@ public final class MainActivity extends Activity
         inputManager.registerInputDeviceListener(this, ui);
         scanControllers();
         if (operatorVisible) refreshBaseStatus();   // only the operator screen touches the chassis / Aobo
-        if (emmaFace != null) emmaFace.onActivityResume();
-        if (array != null && !operatorVisible) array.resume();
+        // locked (AppLock): the page and the array wait for the code -- unlockApp resumes them
+        if (emmaFace != null && !appLocked()) emmaFace.onActivityResume();
+        if (array != null && !operatorVisible && !appLocked()) array.resume();
+        if (appVolumeDue) {
+            appVolumeDue = false;
+            applyAppVolume();
+        }
+    }
+
+    /** The robot's media volume as this app wants it (owner 30 Nov 2026: "เวลาเปิด emma ceremony ให้หุ่นเสียงเต็มเลย แต่
+     *  event เสียงครึ่งเดียวพอ"): Emma Ceremony = the speaker's top, Emma Event = half of it, the sales app = nothing set
+     *  (its level is whatever the robot has). STREAM_MUSIC: the face's WebView plays her voice and the recorded lines as
+     *  media. The ceremony handing over to Event (open_app) brings Event back from behind = its half again. Never
+     *  throws: a level the system refuses (do-not-disturb) is logged and the app goes on. */
+    private void applyAppVolume() {
+        Float share = appVolumeShare(this);
+        if (share == null) return;
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int want = appVolumeLevel(max, share);
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, want, 0);
+            Log.i(TAG, "app volume: " + want + " of " + max + " (" + getPackageName() + ")");
+        } catch (RuntimeException e) {
+            Log.w(TAG, "app volume not set", e);
+        }
+    }
+
+    /** The share of the speaker's top this app sets: 1.0 Emma Ceremony, 0.5 Emma Event, null = the sales app sets none. */
+    static Float appVolumeShare(Context context) {
+        if (EmmaFace.isCeremonyApp(context)) return 1.0f;
+        if (EmmaFace.isEventApp(context)) return 0.5f;
+        return null;
+    }
+
+    /** `share` of `max` steps, rounded, never 0 (a silent robot is a broken robot to the room) and never over `max`. */
+    static int appVolumeLevel(int max, float share) {
+        return Math.max(1, Math.min(max, Math.round(max * share)));
     }
 
     @Override
@@ -1074,6 +1329,8 @@ public final class MainActivity extends Activity
         // Home, the launcher, Recents or any other app came in between: a sibling tapped after
         // that is not the cause of the pause, and the pause's latch stays (NavRules.siblingTakeover)
         stoppedSinceLoss = true;
+        appVolumeDue = true;                     // back in front from elsewhere = this app's level again
+        lockApp();                               // left the app: the code again next time (AppLock)
         super.onStop();
     }
 
@@ -1101,6 +1358,8 @@ public final class MainActivity extends Activity
         }
         disconnectSdk();
         io.shutdownNow();
+        faceScanIo.shutdownNow();
+        faceVelIo.shutdownNow();
         super.onDestroy();
     }
 
@@ -1123,7 +1382,8 @@ public final class MainActivity extends Activity
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (emmaFace != null) emmaFace.onNewIntent(intent);
+        // (not loaded yet behind the lock: startFace reads getIntent(), this one, when the code is typed)
+        if (emmaFace != null && faceStarted) emmaFace.onNewIntent(intent);
     }
 
     @Override
@@ -1167,6 +1427,7 @@ public final class MainActivity extends Activity
     }
 
     private void showOperator() {
+        if (faceDrive) stopFaceDrive("เปิดหน้าคุม — ปิดขับด้วยจอยกับหน้า Emma");
         operatorVisible = true;
         // Review2 #24: every operator visit starts with the manual arm keys
         // locked until X, whatever a voice gesture's connect left behind.
@@ -1304,6 +1565,7 @@ public final class MainActivity extends Activity
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (appLocked()) return super.dispatchTouchEvent(event);   // the keypad only: no corner hold behind it
         trackCornerHold(event);        // observes only, never consumes
         // any finger on the face is somebody being served: the walk back to
         // the dock waits (observes only, like the corner hold)
@@ -1337,6 +1599,11 @@ public final class MainActivity extends Activity
         }
     }
 
+    /** The pad's stop (B): the one key the staff-code keypad lets through (AppLock). */
+    private static boolean isStopKey(int key) {
+        return key == KeyEvent.KEYCODE_BUTTON_B;
+    }
+
     private static boolean isGamepadButton(int key) {
         return KeyEvent.isGamepadButton(key)
                 || key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN
@@ -1348,11 +1615,14 @@ public final class MainActivity extends Activity
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
+        // Locked (AppLock): the pad opens nothing and drives nothing -- B, the stop, still stops (below)
+        if (appLocked() && isGamepadButton(key) && !isStopKey(key)) return true;
         if (down && autoReturn != null) autoReturn.activity("key");   // somebody is at the robot
         // Hidden staff toggle between the Emma face and the operator screen:
         // hold START, then press SELECT. Invisible to a customer bumping the pad.
         if (key == KeyEvent.KEYCODE_BUTTON_START) {
             startHeld = down;
+            if (down && event.getRepeatCount() == 0) startPressedAt = SystemClock.elapsedRealtime();
             return true;
         }
         if (key == KeyEvent.KEYCODE_BUTTON_SELECT && down && event.getRepeatCount() == 0) {
@@ -1393,6 +1663,17 @@ public final class MainActivity extends Activity
                 playSelectedArmGroup();
                 return true;
             }
+        }
+        // The gamepad drives with her face up (owner 30 Nov ~18:00, the debut by hand: "จะเชื่อมจอยแล้วบังคับเองเลย"):
+        // START held + A arms it, the same again disarms -- the operator screen's own drive (A, the stick, its
+        // lidar stop), without hiding the face, pausing her call or the 60 s latch that screen sets. The event-day
+        // apps only (startFaceDrive); B stops and latches as ever (above).
+        if (!operatorVisible && key == KeyEvent.KEYCODE_BUTTON_A && down && event.getRepeatCount() == 0
+                && (startHeld || SystemClock.elapsedRealtime() - startPressedAt < START_THEN_A_MS)) {
+            startPressedAt = 0L;                 // one START, one toggle
+            if (faceDrive) stopFaceDrive("ปิดขับด้วยจอยแล้ว");
+            else startFaceDrive();
+            return true;
         }
         // In customer mode, swallow every other gamepad button so a stray press
         // cannot trigger a framework fallback (e.g. B->BACK) that backgrounds the
@@ -1668,6 +1949,221 @@ public final class MainActivity extends Activity
         });
     }
 
+    /** "off" / "moving" / "still": the gamepad driving with her face up. Moving = a pulse in flight or within
+     *  FACE_DRIVE_STILL_MS of the last one (the stick's own gaps are not stops). */
+    String faceDriveState() {
+        if (!faceDrive || operatorVisible) return "off";
+        boolean moving = pumping.get() || SystemClock.elapsedRealtime() - faceDriveLastPulse < FACE_DRIVE_STILL_MS;
+        return moving ? "moving" : "still";
+    }
+
+    /** START held + A with her face up: the operator screen's drive (armControls), the face staying. The event-day
+     *  apps only -- the sales app's gamepad is as it was. Refused while this app walks (two drivers on the wheels). */
+    private void startFaceDrive() {
+        if (!EmmaFace.playsPageant(this) || operatorVisible || faceDrive) return;
+        String why = faceDriveRefusal();
+        if (why != null) {
+            faceDriveNote(why);
+            return;
+        }
+        lastX = 0f;                                  // only a stick moved after this arming drives (review 30 Nov)
+        lastY = 0f;
+        faceDrive = true;
+        screenArmed = false;                         // the wheels only once the base is known off the dock (below)
+        faceDriveLastPulse = 0L;
+        faceDriveHoldSaid = false;
+        final int attempt = faceDriveAttempt.incrementAndGet();
+        Log.i(TAG, "face drive: arming (START+A)");
+        bodyOrNavChanged(false);
+        io.execute(() -> {
+            try {
+                stopConflictingVendorApp();
+                ensureSdkConnected();
+                baseConnected = sdkPlatform != null;
+                // Never off the dock by itself (review 30 Nov): the operator screen's arm undocks 15 cm forward
+                // (leaveDockIfNeeded) -- with her face up that is a move nobody asked for, in the box before card 1.
+                // Card 1 walks her out of the box; the gamepad takes over from there.
+                JSONObject power = getRequiredJson(POWER, 3);
+                if ("on_dock".equalsIgnoreCase(power.optString("dockingStatus", ""))) {
+                    ui.post(() -> {
+                        if (attempt == faceDriveAttempt.get()) {
+                            stopFaceDrive("หุ่นยังอยู่บนแท่น — ให้การ์ด 1 พาออกจากกล่องก่อน แล้วค่อยเปิดขับ");
+                        }
+                    });
+                    return;
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "face drive: the base could not be connected", e);
+                ui.post(() -> {
+                    if (attempt == faceDriveAttempt.get()) stopFaceDrive("เชื่อมฐานล้อไม่ได้ — ขับด้วยจอยไม่ได้");
+                });
+                return;
+            }
+            ui.post(() -> {
+                // disarmed meanwhile, or a later attempt (START+A off and on again) owns the arming now
+                if (!faceDrive || operatorVisible || attempt != faceDriveAttempt.get()) return;
+                String late = faceDriveRefusal();
+                if (late != null) {
+                    stopFaceDrive(late);
+                    return;
+                }
+                screenArmed = true;
+                startFaceScan();
+                Log.i(TAG, "face drive: armed");
+                faceDriveNote("เปิดขับด้วยจอยแล้ว — ☰+A อีกครั้งเพื่อปิด, B = หยุดฉุกเฉิน");
+                startPumpIfReady();
+            });
+        });
+    }
+
+    /** Why the gamepad may not drive with her face up now, or null: this app's own walk, a walk state it cannot read
+     *  (unknown is not idle), or a hand a stop may have left out. A stop's 60 s latch does NOT refuse it: every stop
+     *  ends this drive and only a person's START+A arms it again -- the operator screen's own drive never read the
+     *  latch either (review 2, 30 Nov: an ack timeout's STOP would have locked the pad out for a minute on stage). */
+    private String faceDriveRefusal() {
+        if (!controllerConnected) return "ยังไม่พบจอย";
+        String block = nav == null ? "nav_unknown" : nav.bodyBlock();
+        if ("navigating".equals(block)) return "หุ่นกำลังเดินเองอยู่ — ขับด้วยจอยไม่ได้";
+        if (block != null) return "ยังอ่านสถานะการเดินของหุ่นไม่ได้ — รอสักครู่แล้วกดใหม่";
+        if (armMaybeOut()) return "แขนอาจค้างจากการกดหยุด — กด \"เอามือลง\" ก่อน แล้วค่อยเปิดขับ";
+        return null;
+    }
+
+    /** No wheel turns with a hand out, her face up: a gesture in any phase (BodyController.moving -- its hold, its
+     *  lowering), or one a stop froze where it was (`armMaybeOut`). */
+    private boolean faceDriveHeld() {
+        if (body == null) return false;
+        if (pageantWithDrive && pageantUp()) return false;   // card 1's exception: the wave rides along (owner 30 Nov)
+        return body.moving() || armMaybeOut();
+    }
+
+    /** The pageant is the gesture under way now (BodyController's own status: `active`). */
+    private boolean pageantUp() {
+        if (body == null) return false;
+        try {
+            return "pageant".equals(new JSONObject(body.status()).optString("active", ""));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** One scan's valid points in her frame (x forward, y left: angle 0 = ahead, + = left, as nearestClearance reads it),
+     *  stamped `asked`. null = no scan read. */
+    private FaceScan scanFrontPoints(long asked) throws Exception {
+        JSONObject scan = getJson(LASER_SCAN);
+        if (scan == null) return null;
+        JSONArray points = scan.optJSONArray("laser_points");
+        if (points == null || points.length() == 0) return null;
+        int n = points.length(), k = 0;
+        double[] xs = new double[n], ys = new double[n];
+        for (int i = 0; i < n; i++) {
+            JSONObject pt = points.optJSONObject(i);
+            if (pt == null || !pt.optBoolean("valid", false)) continue;
+            double angle = normaliseAngle(pt.optDouble("angle", Double.NaN));
+            double distance = pt.optDouble("distance", Double.NaN);
+            if (!Double.isFinite(angle) || !Double.isFinite(distance) || distance <= 0) continue;
+            xs[k] = distance * Math.cos(angle);
+            ys[k] = distance * Math.sin(angle);
+            k++;
+        }
+        return new FaceScan(xs, ys, k, asked);
+    }
+
+    /** With her face up, the scan read beside the wheels: started when the drive arms, running while it is armed. */
+    private void startFaceScan() {
+        if (faceScanRunning) return;
+        faceScanRunning = true;
+        faceScanIo.execute(() -> {
+            try {
+                while (faceDrive) {
+                    try {
+                        long asked = SystemClock.elapsedRealtime();    // its age counts from the asking
+                        FaceScan got = scanFrontPoints(asked);
+                        if (got != null) faceFront = got;
+                    } catch (Exception e) {
+                        Log.w(TAG, "face drive: a scan could not be read (the last one stands until stale)", e);
+                    }
+                    SystemClock.sleep(FACE_SCAN_MS);
+                }
+            } finally {
+                faceScanRunning = false;
+                faceFront = null;
+            }
+        });
+    }
+
+
+    /** The last gesture was ended by a stop (BodyController.voidEverything records it "stopped" with the arm frozen
+     *  where it was -- review 2): the arm may be out until a later gesture comes to rest ("done": the staff's
+     *  "เอามือลง" or any gesture's own rest-return). Unreadable = maybe out. */
+    private boolean armMaybeOut() {
+        if (body == null) return false;
+        String last = lastBodyState();
+        return armFrozen || "stopped".equals(last) || last == null;
+    }
+
+    /** The last gesture's recorded end ("done" / "stopped" / "failed" / "started"), "" = none yet, null = unreadable. */
+    private String lastBodyState() {
+        if (body == null) return "";
+        try {
+            JSONObject last = new JSONObject(body.status()).optJSONObject("last");
+            return last == null ? "" : last.optString("state", "");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** What the gamepad's drive with her face up says to whoever holds the pad: the operator screen's line AND a
+     *  short toast over the face (that screen is hidden in this mode -- review 30 Nov). */
+    private void faceDriveNote(String text) {
+        showState(text, 0xFFFFC857);
+        ui.post(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
+    }
+
+    /** START held + A again (or any stop): the wheels stop, the SDK is let go (her face is not the wheel owner).
+     *  No latch: nothing went wrong -- B is the stop that latches. */
+    private void stopFaceDrive(String reason) {
+        stopFaceDrive(reason, true);
+    }
+
+    /** `endMotion` false = the loop ended because the base is someone else's now (taken, this app's walk) or it already
+     *  sent its own DELETE (a failed link): no DELETE here (review round 2 -- it would end that other action). */
+    private void stopFaceDrive(String reason, boolean endMotion) {
+        boolean was = faceDrive;
+        // moving until a moment ago: the base's action is ended here too (review 30 Nov: an automatic stop otherwise left
+        // only the loop's own zero -- and the board's watchdog -- the body-and-nav stop's cancel finding no SDK)
+        final boolean wasMoving = endMotion && was
+                && SystemClock.elapsedRealtime() - faceDriveLastSent < FACE_DRIVE_STILL_MS;
+        faceDrive = false;
+        lastX = 0f;
+        lastY = 0f;
+        screenArmed = false;
+        generation.incrementAndGet();
+        direction = DIR_NONE;
+        showState(reason, 0xFFFFC857);
+        if (!io.isShutdown()) {
+            io.execute(() -> {
+                cancelSdkMove();
+                if (wasMoving) {
+                    try {
+                        request("DELETE", CURRENT_ACTION, null);
+                    } catch (Exception ignored) {
+                        // the loop's zero and the board's watchdog stop her
+                    }
+                }
+                if (!operatorVisible) {
+                    disconnectSdk();
+                    baseConnected = false;
+                }
+            });
+        }
+        if (was) {
+            Log.i(TAG, "face drive: off (" + reason + ")");
+            ui.post(() -> Toast.makeText(this, reason, Toast.LENGTH_SHORT).show());
+            bodyOrNavChanged(false);
+        }
+    }
+
     private void ensureSdkConnected() {
         if (sdkPlatform != null) return;
         sdkPlatform = SlamwareCorePlatform.connect(SDK_HOST, SDK_PORT);
@@ -1766,12 +2262,29 @@ public final class MainActivity extends Activity
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        if (appLocked()) return true;             // no stick drive behind the keypad (AppLock)
         int source = event.getSource();
         boolean joystick = (source & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
         if (joystick && event.getAction() == MotionEvent.ACTION_MOVE) {
             InputDevice device = event.getDevice();
             lastX = centredAxis(event, device, MotionEvent.AXIS_X);
             lastY = centredAxis(event, device, MotionEvent.AXIS_Y);
+            if (faceDrive) {
+                // with her face up the arrows drive too (owner 30 Nov, the pad test: the arrows were pressed): the
+                // hat's -1/0/1 in the stick's own sense (up = -Y), the arrows winning while held
+                float hx = event.getAxisValue(MotionEvent.AXIS_HAT_X), hy = event.getAxisValue(MotionEvent.AXIS_HAT_Y);
+                if (Math.abs(hx) > 0.5f || Math.abs(hy) > 0.5f) {
+                    lastX = hx;
+                    lastY = hy;
+                }
+                // the velocity loop reads the stick every tick (faceVelocityLoop): no direction, no pulse, no stop
+                // here -- the stick back to centre is a speed easing to zero, not stopMotion's DELETE of the base
+                if (autoReturn != null && (lastX != 0f || lastY != 0f)) autoReturn.activity("stick");
+                startFaceVelocity();
+                final float fx = lastX, fy = lastY;
+                ui.post(() -> axesText.setText(String.format(Locale.US, "ก้านซ้าย  X %.2f  Y %.2f", fx, fy)));
+                return true;
+            }
             int next = directionFromAxes(lastX, lastY);
             if (next != direction) {
                 generation.incrementAndGet();
@@ -1803,6 +2316,12 @@ public final class MainActivity extends Activity
     }
 
     private void startPumpIfReady() {
+        if (faceDrive) {
+            // her face up: the velocity loop, never moveBy's pulses (one direction at a time = a stop before every
+            // curve, owner 30 Nov 21:10)
+            startFaceVelocity();
+            return;
+        }
         if (!screenArmed || !controllerConnected || !baseConnected ||
                 direction == DIR_NONE || pumping.get()) return;
         final int run = generation.incrementAndGet();
@@ -1810,12 +2329,174 @@ public final class MainActivity extends Activity
         io.execute(() -> driveLoop(run));
     }
 
+    /** The velocity loop for this arming, if none runs (one at a time; a loop of an earlier arming that is still on its
+     *  way out hands over in its finally). */
+    private void startFaceVelocity() {
+        if (!faceDrive || !screenArmed || operatorVisible || faceVelIo.isShutdown()) return;
+        if (!faceVelRunning.compareAndSet(false, true)) return;
+        final int attempt = faceDriveAttempt.get();
+        try {
+            faceVelIo.execute(() -> faceVelocityLoop(attempt));
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            faceVelRunning.set(false);           // the app is going away
+        }
+    }
+
+    private boolean faceVelocityLive(int attempt) {
+        return faceDrive && screenArmed && controllerConnected && !operatorVisible
+                && attempt == faceDriveAttempt.get() && !appWalking();
+    }
+
+    /** This app's own walk is live (NavLauncher -- AutoReturn, a page tap): never two drivers. */
+    private boolean appWalking() {
+        return nav != null && "navigating".equals(nav.bodyBlock());
+    }
+
+    /** The last fresh scan (faceScanIo), null = none or older than FACE_SCAN_STALE_MS (= not clear). */
+    private FaceScan faceFrontScan() {
+        FaceScan front = faceFront;
+        if (front == null || SystemClock.elapsedRealtime() - front.at > FACE_SCAN_STALE_MS) return null;
+        return front;
+    }
+
+    /**
+     * The gamepad's drive with her face up, every FACE_VEL_TICK_MS while it is armed: what the stick asks (FaceDriveMath:
+     * forward, or slowly backward -- blind there, the one with the pad looks -- a turn with it, eased in and out), held at
+     * zero while a hand is out (faceDriveHeld -- the
+     * pageant's exception inside it), forward held under what the lidar ahead allows (at once, not eased) -- and sent as one
+     * velocity command (BoardVelocity). Nothing asked and nothing moving = nothing sent: the board's watchdog lets the
+     * action go, and the next push takes one up again from standstill.
+     * Ends with the drive (every stop path sets faceDrive false; B's DELETE ends the board's action too). A person taking
+     * the base (the board answers operation_fail: B on another app, the robot's own screen) ends the drive -- never taken
+     * back. The link failing ends it with a DELETE: the base stops now, not at the watchdog.
+     */
+    private void faceVelocityLoop(int attempt) {
+        BoardVelocity link = new BoardVelocity(SDK_HOST, SDK_PORT, FACE_VEL_TIMEOUT_MS, SystemClock::elapsedRealtime,
+                () -> {
+                    // another driver's action (a card's walk, the phone's pad): ended, as moveBy's takeover always did --
+                    // its driver hears operation_fail and stops (board_walk's "taken"); never shared
+                    Log.i(TAG, "face drive: taking the base over from another action");
+                    try {
+                        request("DELETE", CURRENT_ACTION, null);
+                    } catch (Exception e) {
+                        throw new java.io.IOException("could not end the base's current action", e);
+                    }
+                });
+        // a stop while the link still takes the base over (its wait can be seconds): nothing of ours goes out
+        link.wantedWhile(() -> faceVelocityLive(attempt));
+        double vx = 0.0, w = 0.0;                 // what was last sent
+        long last = SystemClock.elapsedRealtime();
+        boolean taken = false, moving = false;
+        int sends = 0;
+        Log.i(TAG, "face drive: velocity loop on");
+        try {
+            while (faceVelocityLive(attempt)) {
+                long now = SystemClock.elapsedRealtime();
+                double dt = Math.min(0.3, Math.max(0.0, (now - last) / 1000.0));
+                last = now;
+                double[] want = FaceDriveMath.target(lastX, lastY, STICK_DEAD_ZONE);
+                boolean asked = want[0] != 0.0 || want[1] != 0.0;
+                if (faceDriveHeld()) {
+                    if (asked && !faceDriveHoldSaid) {
+                        faceDriveHoldSaid = true;
+                        faceDriveNote(armMaybeOut() ? "แขนอาจค้างจากการกดหยุด — กด \"เอามือลง\" ก่อนขับ"
+                                                    : "แขนยังยกอยู่ — รอแขนลงก่อนขับ");
+                    }
+                    want[0] = 0.0;
+                    want[1] = 0.0;
+                } else {
+                    faceDriveHoldSaid = false;
+                }
+                // the room ahead in her strip bent along the curve she is on (the last command), and the scan's own
+                // age added to the braking budget (review round 2) -- no fresh scan = nothing forward
+                FaceScan scan = faceFrontScan();
+                double front = scan == null ? Double.NaN
+                        : FaceDriveMath.frontFree(scan.xs, scan.ys, scan.n, FaceDriveMath.kappa(vx, w));
+                double age = scan == null ? 0.0 : (now - scan.at) / 1000.0;
+                double[] next = FaceDriveMath.step(vx, w, want[0], want[1], FaceDriveMath.forwardCap(front, age), dt);
+                if (next[0] == 0.0 && next[1] == 0.0 && vx == 0.0 && w == 0.0) {
+                    // standing and nothing asked: no send (the last one was a zero)
+                    if (moving) {
+                        moving = false;
+                        Log.i(TAG, "face drive: still");
+                        ui.postDelayed(() -> bodyOrNavChanged(false), FACE_DRIVE_STILL_MS + 100L);
+                    }
+                    SystemClock.sleep(FACE_VEL_TICK_MS);
+                    continue;
+                }
+                faceDriveLastPulse = now;
+                if (!moving) {
+                    moving = true;
+                    bodyOrNavChanged(false);      // "moving" reaches the server before the wheels do
+                }
+                if (!faceVelocityLive(attempt)) break;
+                BoardVelocity.Sent sent = link.set(next[0], next[1]);
+                if (sent != BoardVelocity.Sent.TAKEN) faceDriveLastSent = SystemClock.elapsedRealtime();
+                if (sent == BoardVelocity.Sent.TAKEN) {
+                    taken = true;
+                    Log.i(TAG, "face drive: the board's velocity action was taken (B / the robot's screen)");
+                    ui.post(() -> {
+                        if (faceDrive && attempt == faceDriveAttempt.get()) {
+                            stopFaceDrive("ฐานล้อถูกหยุดจากที่อื่น — กด ☰+A เพื่อขับใหม่", false);
+                        }
+                    });
+                    break;
+                }
+                if (sent == BoardVelocity.Sent.RENEWED) {
+                    vx = 0.0;                     // the wheels stood still: ease up from zero
+                    w = 0.0;
+                } else {
+                    vx = next[0];
+                    w = next[1];
+                }
+                sends++;
+                if (sends == 1 || sends % 10 == 0) {
+                    Log.i(TAG, String.format(Locale.US, "face drive: send=%d vx=%.2f w=%.2f front=%.2f age=%.2f",
+                            sends, vx, w, front, age));
+                }
+                SystemClock.sleep(FACE_VEL_TICK_MS);
+            }
+        } catch (BoardVelocity.StoppedException e) {
+            // stopped during the takeover's wait: nothing of ours was sent; the stop path does the rest
+            Log.i(TAG, "face drive: stopped while taking the base over");
+        } catch (Exception e) {
+            Log.e(TAG, "face drive: velocity control failed", e);
+            final boolean busy = e instanceof BoardVelocity.BaseBusyException;
+            try {
+                request("DELETE", CURRENT_ACTION, null);   // stop now, not at the board's watchdog
+            } catch (Exception ignored) {
+                // the board's watchdog stops the wheels ~1 s after the last send
+            }
+            ui.post(() -> {
+                if (faceDrive && attempt == faceDriveAttempt.get()) {
+                    stopFaceDrive(busy ? "หุ่นยังมีการเดินอื่นค้างอยู่ — ยังขับแทนไม่ได้ กด ☰+A อีกครั้ง"
+                                       : "ติดต่อฐานล้อขัดข้อง — หยุดแล้ว กด ☰+A เพื่อขับใหม่", false);
+                }
+            });
+        } finally {
+            if (faceDrive && attempt == faceDriveAttempt.get() && appWalking()) {
+                ui.post(() -> {
+                    if (faceDrive && attempt == faceDriveAttempt.get()) {
+                        // (no DELETE: the action now current is this app's own walk -- review round 2)
+                        stopFaceDrive("หุ่นเริ่มเดินเอง — ปิดขับด้วยจอยแล้ว", false);
+                    }
+                });
+            }
+            link.stop(taken);                     // a zero (unless a person took the base) and the socket closed
+            faceVelRunning.set(false);
+            Log.i(TAG, "face drive: velocity loop off");
+            if (moving) ui.postDelayed(() -> bodyOrNavChanged(false), FACE_DRIVE_STILL_MS + 100L);
+            ui.post(this::startFaceVelocity);    // a later arming that found this loop still running starts its own
+        }
+    }
+
     private void driveLoop(int run) {
         try {
             int commandDirection = direction;
             int pulseCount = 0;
             while (run == generation.get() && screenArmed && controllerConnected &&
-                    direction == commandDirection) {
+                    direction == commandDirection && !faceDrive) {
+                // the operator screen's drive only: with her face up it is the velocity loop (faceVelocityLoop)
                 if (!safeToMove(commandDirection)) {
                     stopFromWorker("มีสิ่งกีดขวางหรืออ่านลิดาร์ไม่ได้ — หยุดและล็อก");
                     return;
@@ -1932,6 +2613,12 @@ public final class MainActivity extends Activity
 
     private void stopAndDisarm(String reason, boolean explicit, boolean deleteNow) {
         armStops.incrementAndGet();
+        boolean wasFaceDrive = faceDrive;
+        faceDrive = false;                       // every stop path ends the gamepad's drive with her face up too
+        lastX = 0f;                              // (and no stick value outlives it -- review 30 Nov)
+        lastY = 0f;
+        final boolean dropSdk = wasFaceDrive && !operatorVisible;   // her face is not the wheel owner
+        if (wasFaceDrive) bodyOrNavChanged(false);
         screenArmed = false;
         upperBodyArmed = false;
         generation.incrementAndGet();
@@ -1956,11 +2643,31 @@ public final class MainActivity extends Activity
             io.execute(() -> {
                 if (deleteNow) cancelCurrent(explicit);
                 else cancelSdkMove();
+                if (dropSdk) {                   // (after the cancel: a DELETE needs the SDK it was sent through)
+                    disconnectSdk();
+                    baseConnected = false;
+                }
             });
         }
     }
 
     private void stopFromWorker(String reason) {
+        lastX = 0f;
+        lastY = 0f;
+        if (faceDrive) {
+            // an obstacle or a lost base with her face up: the drive ends (START+A arms it again)
+            faceDrive = false;
+            bodyOrNavChanged(false);
+            final String said = reason;
+            ui.post(() -> Toast.makeText(this, said, Toast.LENGTH_LONG).show());
+            if (!io.isShutdown()) {
+                io.execute(() -> {
+                    cancelSdkMove();
+                    disconnectSdk();
+                    baseConnected = false;
+                });
+            }
+        }
         screenArmed = false;
         generation.incrementAndGet();
         direction = DIR_NONE;

@@ -363,7 +363,10 @@ def test_every_frame_on_the_mirror_socket_says_the_link_is_alive():
 
 def test_only_the_ceremonys_call_turns_the_screen_into_the_show():
     source = PAGE.read_text(encoding="utf-8")
-    assert source.count("mirrorShowMode(") == 2                      # its definition and one caller
+    # (code lines only: comments name it since 25 Nov -- the ?show=1 boot's. The hall's event-day screen RESTS on another
+    # call's `ready` instead of leaving the show, inside this one caller: tests/test_room_screen_rest.py)
+    code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
+    assert code.count("mirrorShowMode(") == 2                        # its definition and one caller
     assert "if (t === 'ready') mirrorShowMode(said.profile === 'ceremony');" in source
     # no Emma, no bubble, no status pill -- and only under the mode's class
     rule = re.search(r"html\.mirror\.mirror-show \.mascot-wrap, html\.mirror\.mirror-show \.reply,\s*"

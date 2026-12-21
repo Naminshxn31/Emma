@@ -550,3 +550,17 @@ def test_a_new_arrival_gets_a_new_wait(monkeypatch):
     _sees_face(monkeypatch, UNKNOWN)
     assert w.see(BLURRED, now=3.4) is None
     assert w.status.get("held") is True
+
+
+def test_a_name_after_the_second_of_two_strangers_does_not_stop_the_camera(monkeypatch):
+    """Robot 29 Nov ~14:20 (Emma Event): two strangers remembered, then a colleague matching the SECOND one --
+    `list.remove` compared dicts holding numpy vectors on the way ("truth value of an array is ambiguous"),
+    `see()` raised and the camera greeting loop stopped for the rest of the server's life."""
+    w = _watcher(confirm_frames=1)
+    carol = _unit(0, 0, 1)
+    for vec, at in ((carol, -30.0), (ALICE, -20.0)):
+        w._strangers.append({"vec": np.array(vec, copy=True), "at": at, "greeted_at": at,
+                             "bbox": (300, 300, 400, 400), "head": None})
+    _sees(monkeypatch, ALICE)
+    assert w.see(FRAME, now=0) is None                  # the same arrival: not greeted twice, and no exception
+    assert [e["vec"] is not None and float(np.dot(e["vec"], carol)) for e in w._strangers] == [1.0]

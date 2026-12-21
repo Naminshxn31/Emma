@@ -131,7 +131,7 @@ def _ceremony_on() -> bool:
 
 def page_alive() -> bool:
     beat = event_walk.STATE.get("heartbeat")
-    return beat is not None and time.monotonic() - beat <= settings.event_walk_heartbeat_s
+    return beat is not None and time.monotonic() - beat <= event_walk.heartbeat_window_s()
 
 
 def _session():

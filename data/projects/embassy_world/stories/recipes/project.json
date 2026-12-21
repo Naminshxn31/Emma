@@ -175,14 +175,32 @@
   "source": "../../data/projects/embassy_world/presentations/slides/intro_003.jpg",
   "source_sha256": "8e1319c3c2c563f861ba416ae2ba57c2b2be07cf03242b74997d03373c0395a6",
   "crop": [
-   190,
-   198,
-   1730,
-   1020
+   0,
+   160,
+   1920,
+   1080
   ],
-  "max_w": 1540,
+  "max_w": 1920,
   "format": "webp",
-  "why": "Approved slide intro-003, the ten award plaques 2011-2025 with their year labels; the AWARDS title and the Embassy World logo at the top right are cut. None of the plaques names Embassy World (report 2.5) and her line says the group's work received them.",
-  "max_kb": 420
+  "why": "Approved slide intro-003, the ten award plaques 2011-2025 with their year labels, whole: the slide's full width and everything under y 160, so the AWARDS title (to y ~140) and the Embassy World logo at the top right (to y ~118) are cut and nothing else is. Marketing 25 Nov on the hall screen: 'ไม่เต็มจอ ปรับเป็นแบบเต็มจอ อย่าครอปภาพ' -- the 1.87:1 cut of the plaques alone was covered to 16:9 and lost the year labels and an edge; this one is shown across the whole width with every plaque above the subtitle. None of the plaques names Embassy World (report 2.5) and her line says the group's work received them.",
+  "max_kb": 450
+ },
+ {
+  "id": "n_prj_dev_logo",
+  "source": "marketing_1125/logo/empire_logo_black.png",
+  "source_sha256": "4a5511ebc2a376d739d449627d919ff191c4e487e7a23d0a587ffd18827e9959",
+  "crop": [
+   193,
+   34,
+   896,
+   1025
+  ],
+  "post": [
+   "pad:2400,1150"
+  ],
+  "max_w": 1600,
+  "format": "webp",
+  "why": "Marketing 25 Nov (review p0, their file 'COMING SOON - 3.png'): the Empire Group lion and wordmark, white on transparent, in place of the cut from slide intro-002 that stood on the dark stage as a white box. Crop = the logo's own extent; `pad` centres it on a transparent canvas of the awards picture's shape (2400x1150 = 1920:920, n_prj_dev_awards), so the robot's box -- which takes the awards' shape and covers its first frame -- shows the whole logo and the fade to the awards does not jump. No words but the logo's own EMPIRE GROUP.",
+  "max_kb": 160
  }
 ]

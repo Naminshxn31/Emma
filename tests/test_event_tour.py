@@ -284,7 +284,10 @@ OUT_OF_THE_BOX = (-8.08, -6.63, 168.0)
 
 
 def _points(steps):
-    return [tuple(s["to"]) for s in steps or [] if s.get("to")]
+    # the points walked to: a MoveTo's, and the dock's way out of its lane (since the walking audit of 29 Nov our own
+    # glide along the lane, `lane`, where it was a MoveTo to the approach point)
+    return [tuple(p) for s in steps or []
+            for p in ([s["to"]] if s.get("to") else s.get("glide") or [] if s.get("lane") else [])]
 
 
 def test_the_walk_to_khun_mikis_hand_comes_straight_in_and_the_way_back_does_not():
@@ -541,7 +544,9 @@ def _stopper(kind):
             "ceremony": ceremony, "press": press, "spot": spot, "nowhere": nowhere}[kind]
 
 
-ENDS = {"red": "staff", "voice": "voice", "desk": "desk", "quiet": "control_lost", "face": "face_gone",
+# "quiet" (the staff page silent) is NOT an end since 27 Nov (owner: "เดินให้เสร็จแม้กรณีไม่มีไวไฟหรือหลุด"):
+# test_a_silent_page_does_not_end_the_card
+ENDS = {"red": "staff", "voice": "voice", "desk": "desk", "face": "face_gone",
         "latch": "app_stop", "ceremony": "ceremony_app", "press": "replaced", "spot": "replaced", "nowhere": "replaced"}
 
 
@@ -579,6 +584,34 @@ def test_every_way_it_ends_ends_all_of_it(tour, kind, when):
     assert v["by_hand_th"][-1] == "ไปข้างคุณมิกิ"
     assert [h["text_th"] for h in v["hand"]] == v["by_hand_th"]
     assert not event_tour.active()
+
+
+@pytest.mark.timeout(45)
+@pytest.mark.parametrize("when", ["walking", "handshake"])
+def test_a_silent_page_does_not_end_the_card(tour, when):
+    """Owner 27 Nov ("เรื่องเดินอยากให้มันเดินให้เสร็จแม้กรณีไม่มีไวไฟหรือหลุด"): the phone's Wi-Fi gone mid-card (the
+    multimedia room door's dead zone ended card 1 at guest 2 on 25 Nov) -- the leg under way and every one after it
+    walk, the handshakes are given, the card ends done. Before: `control_lost` at the next tick."""
+    if when == "walking":
+        # guest 1's leg 1.5 s long: the page goes silent on it (the old rule ended it within 0.5 s)
+        tour["walkers"] = {3: STARTED + "import time; print('[ 0.1] step 1', flush=True); time.sleep(1.5); "
+                                        "print('[ 1.6] step 1 done', flush=True)"}
+    else:
+        tour["hold"] = 1.0
+
+    async def then(box):
+        if when == "walking":
+            assert await _until(lambda: "guest_1" in _walks(box["log"]))
+        else:
+            assert await _until(lambda: len(_handshakes(box["log"])) >= 1)
+        box["polling"] = False
+        event_walk.STATE["heartbeat"] = time.monotonic() - 60.0
+
+    _run(tour, then, timeout=40.0)
+    v = tour["view"]
+    assert v["ok"] and v["ended"] == "done" and all(s["state"] == "done" for s in v["steps"]), v
+    assert _walks(tour["log"])[:3] == ["stage_centre", "beside_host", "guest_1"]
+    assert len(_handshakes(tour["log"])) == 4
 
 
 def test_a_leg_that_does_not_arrive_ends_it(tour):

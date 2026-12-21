@@ -149,6 +149,14 @@ _commanded: dict[int, int] = {}
 #: Latched by `stop()`, cleared by `arm()`. Starts armed only in the sense
 #: that `ROBOT_ARM_ENABLED` has to be on for any of this to run at all.
 _armed = True
+#: When the greeting hand was last asked for (monotonic) -- app/greet_back.py spaces its own by it.
+LAST_GREET = [0.0]
+
+
+def _monotonic() -> float:
+    import time
+
+    return time.monotonic()
 
 #: Every line actually written, newest last, for the page's log. Bounded so a
 #: long session cannot grow it without limit.
@@ -565,6 +573,7 @@ async def greet(session=None) -> bool:
                 raise ValueError("Android face handshake is verified only for group 6")
             await session.ws.send_text(json.dumps({"type": "arm_greeting", "group": 6}))
             logger.info("arm: greeting group 6 requested from Android face SDK")
+            LAST_GREET[0] = _monotonic()
             return True
         await prepare()
         await run_group(group)

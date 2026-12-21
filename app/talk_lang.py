@@ -33,9 +33,16 @@ The rule, in order:
 * short ones ("ใช่", "OK", "de") say too little to count either way;
 * a language chosen on the robot face's language menu (`pin`, owner 29 ต.ค.:
   "เพิ่มปุ่มภาษา ... หุ่นจะได้ตอบแค่ภาษานั้นๆ จะได้ไม่มีการเปลี่ยนภาษาระหว่างคุย")
-  is above all of the above: no run in another language, no accent, no short
-  word moves it -- only another pick, or a guest plainly asking for another
-  language ("Can you speak English please?"), which then holds the same way.
+  is where the talk starts: no accent and no short word moves it -- but since
+  30 พ.ย. (owner: "เวลาคนถามภาษาอะไรก็ตอบภาษานั้นเลย"; the robot's Event-app logs
+  25-29 Nov: the pick and spoken requests held replies in one language while
+  guests asked in another) a guest's WHOLE SENTENCE in another script does
+  (SCRIPT_SWITCH_LETTERS), and in the same script two in a row (SWITCH_RUN), as
+  in a talk with no pick. Another pick, or a plain request, moves it at once --
+  and a spoken request still HOLDS (LOCKED_RUN, as without a pick): "ต่อไปนี้ตอบ
+  เป็นภาษาอังกฤษเท่านั้นนะ" and then a Thai question is somebody who wants English.
+  A pick is a tap anybody standing there may have made; a request is the guest's
+  own word.
   Measured live (eval cat 32, 29 ต.ค.): pinned Chinese, that request got
   "...using the language button ... I will continue in English now." -- in a
   turn with no tool result the prompt's own rule (a request is used at once)
@@ -48,8 +55,25 @@ language Emma answered in 10 times -- the 19 ต.ค. slips above, a Chinese rep
 to "快去外面玩了吧" in a Thai talk, a Thai reply to a knock heard as words.
 
 Pure: no I/O, no settings. Script for th/zh/ja/ko/ru/he/ar/hi; inside Latin
-Vietnamese by its own letters, and a handful of function words tells English
-from German/French/Spanish/Italian.
+Vietnamese by its own letters, and function words plus the letters only one
+of them writes (ñ ¿, ü ß, ç) tell English from German/French/Spanish/Italian,
+a tie staying with the talk's language. Robot 29 Nov (Emma Event): with 16
+Spanish words a Spanish talk read as English and the stories were told in
+English; replayed over every robot call 3-29 Nov (1,420 calls, 249 tool
+results) the fix moved the note of 3 tool results, all three that Spanish
+talk's, English -> Spanish.
+
+Emma Event 29-30 Nov (agent C's review of the day's logs), three more, each
+commented where it lives: a sentence in another script wins on a fifth of its
+letters as a Thai one does, CJK counted CJK_WEIGHT times (`detect`: Hebrew and
+Japanese lines with our Latin names read English); "พูดภาษา X ได้ด้วย" says
+what she can do and asks for nothing (`_ABLE_TH_AFTER`); pieces heard before
+she spoke again that are in different scripts are told by the longer one
+(`_decisive`). Replayed over every robot call on this PC 9 Oct - 30 Nov (329
+calls with words, 484 tool results): 12 notes move, 11 to the language the
+guest spoke (a Hebrew talk's ground floor, a Japanese talk the Chinese lock
+held, an English question after a staff member's Thai), 1 a short Thai body
+command inside an English talk read English.
 """
 from __future__ import annotations
 
@@ -72,18 +96,50 @@ _LATIN = re.compile(r"[A-Za-zÀ-ɏ\u1e00-\u1eff]")
 #: Letters only Vietnamese uses among the Latin languages here: ă đ ơ ư and
 #: the stacked tone marks of U+1EA0-1EF9 (not â ê ô: French has those).
 _VIET = re.compile(r"[ăđơưĂĐƠƯ\u1ea0-\u1ef9]")
+#: Function words (and a guest's everyday words) per Latin language. Robot 29 Nov, Emma Event, a Spanish talk: the
+#: lists had 16 Spanish words, so "Me gusta conocer más. Sobre Embassy World." and "Muchas gracias." matched none and
+#: counted ENGLISH -- the talk was English again by the time the guest asked something deep, the facilities story's
+#: result said "answer in English", and she told it in English (twice); a German talk went the same way on
+#: "Vielen Dank für diese Hilfe." / "Nein, vielen Dank." The chit-chat stayed Spanish only because no tool ran (no
+#: note). Words a guest says in a short line ("gracias", "danke", "merci", "grazie") belong here; a word English also
+#: uses a lot ("me", "die", "was", "come", "son") either is left out or loses to the English list, which is longer
+#: for that reason -- and not at all a word an English guest says in a sales lobby: "per" (price per square metre
+#: read Italian) and "c" (Building C read French) came off in review. A word on several lists ("la") counts for each;
+#: a tie goes to the talk's language (`detect`).
 _WORDS = {
     "en": {"the", "is", "are", "you", "what", "how", "do", "does", "can", "i", "we", "my", "it", "this",
-           "there", "have", "a", "an", "of", "to", "in", "and", "for", "where", "much", "many", "room"},
+           "there", "have", "a", "an", "of", "to", "in", "and", "for", "where", "much", "many", "room",
+           "with", "me", "your", "yes", "not", "be", "will", "would", "could", "should", "about", "from",
+           "on", "at", "that", "thank", "thanks", "hello", "hi", "please", "okay", "all", "just", "like",
+           "want", "know", "show", "tell", "more", "some", "any", "which", "who", "when", "why", "if", "or",
+           "but", "they", "he", "she", "them", "our", "us", "has", "had", "was", "here", "near", "far", "s",
+           "m", "t", "ll", "don", "very", "good", "great", "nice", "see", "look", "get", "go", "one", "two"},
     "de": {"der", "die", "das", "und", "ist", "sind", "ich", "wir", "sie", "nicht", "mit", "wie", "was",
-           "wo", "ein", "eine", "einem", "haben", "gibt", "es", "auch", "zimmer", "wohnung", "bitte"},
+           "wo", "ein", "eine", "einem", "haben", "gibt", "es", "auch", "zimmer", "wohnung", "bitte",
+           "einen", "einer", "danke", "vielen", "dank", "für", "diese", "dieser", "diesem", "dieses", "kann",
+           "kannst", "können", "möchte", "möchten", "gut", "sehr", "ja", "nein", "hallo", "guten", "schön",
+           "schönen", "über", "auf", "aus", "bei", "von", "zu", "im", "dem", "den", "mein", "meine", "ihnen",
+           "du", "uns", "noch", "schon", "alles", "welche", "welcher", "gern", "gerne", "projekt", "wohnungen",
+           "sprechen", "deutsch", "wünsche", "tschüss"},
     "fr": {"le", "la", "les", "est", "sont", "je", "nous", "vous", "avec", "comment", "que", "où", "une",
-           "des", "il", "y", "pas", "chambre"},
+           "des", "il", "y", "pas", "chambre", "bonjour", "merci", "oui", "qu", "du", "au", "aux", "et",
+           "mais", "pour", "dans", "sur", "très", "bien", "beaucoup", "ce", "cette", "ces", "mon", "ma", "votre",
+           "piscine", "appartement", "voudrais", "pouvez", "avez", "parler", "français", "projet", "plaît"},
     "es": {"el", "la", "los", "las", "es", "son", "yo", "usted", "con", "cómo", "qué", "dónde", "una",
-           "hay", "cuánto", "habitación"},
+           "hay", "cuánto", "habitación", "hola", "gracias", "muchas", "muy", "bien", "por", "para", "sobre",
+           "más", "también", "está", "están", "estás", "tiene", "tienen", "quiero", "puedo", "puede", "puedes",
+           "gusta", "gustó", "gustaría", "conocer", "información", "proyecto", "piscina", "del", "al", "pero",
+           "porque", "cuando", "aquí", "este", "esta", "eso", "mi", "su", "tu", "nos", "señor", "señora",
+           "buenos", "días", "tardes", "hablar", "español", "sí", "como", "que", "donde", "cuántos", "dime"},
     "it": {"il", "la", "è", "sono", "io", "noi", "con", "come", "che", "dove", "una", "quanto",
-           "camera", "non"},
+           "camera", "non", "ciao", "grazie", "buongiorno", "buonasera", "molto", "bene", "anche",
+           "questo", "questa", "ho", "hai", "abbiamo", "vorrei", "posso", "può", "appartamento", "parlare",
+           "italiano", "della", "delle", "nel", "nella", "gli", "mi", "ti", "ci", "progetto", "piscina"},
 }
+#: Letters only one of these languages writes, each worth one word: ñ ¿ ¡ and the acute á í ó ú are Spanish (é is
+#: French too), ä ö ü ß German, ç œ and the circumflexes French, ì ò Italian. Vietnamese is decided before this.
+_MARKS = (("es", re.compile(r"[ñ¿¡áíóúÑÁÍÓÚ]")), ("de", re.compile(r"[äöüßÄÖÜ]")),
+          ("fr", re.compile(r"[çœêâîôûëïÇŒÊÂÎÔÛ]")), ("it", re.compile(r"[ìòÌÒ]")))
 #: Enough letters to count: a "ใช่"/"OK"/"de" says nothing about the language.
 MIN_LETTERS = 8
 #: Utterances in a row in another language that move it: SWITCH_RUN as a
@@ -130,6 +186,36 @@ _ASK = [
     ("ar", re.compile(_VERB_EN + r"arabic\b|" + _VERB_TH + r"ภาษาอาหรับ", re.I)),
     ("he", re.compile(_VERB_EN + r"hebrew\b|" + _VERB_TH + r"ภาษาฮีบรู", re.I)),
 ]
+#: ...and a verb of telling with the language at the end of its clause: robot 29 Nov, Emma Event, "Emma, can you talk
+#: about facilities of Project Embassy World in Spanish?" asked for nothing by the rule above (the verb is not next to
+#: the name), the talk was English by then, and the facilities story was told in English to the guest who had just
+#: asked for Spanish; "can you speak? In Spanish to explain the whole project" (two clauses) the same. Only a verb of
+#: telling ("what is it called in English" has none -- the 15 ต.ค. replay above) within the clause, nothing about a word
+#: in between ("how do you say pool in Spanish" / "tell me the word for pool in Spanish" ask for a word, not a talk).
+#: Review 29 Nov (before it went up): the name must END its phrase -- "the price in Thai baht", "the promotion in
+#: Chinese New Year", "the onsen in Japanese style" name no language to talk in, and one of them flipped a menu-picked
+#: English talk to Thai for good; the gap may not run past another "in <language>" and "not in X" is no request
+#: ("explain in Thai, not in English" asked for English: en was simply tried first); the last request in the line
+#: wins (`asked_for`).
+_LANG_EN = {"en": "english", "th": "thai", "zh": "(?:chinese|mandarin)", "de": "german", "ja": "japanese",
+            "ko": "korean", "ru": "russian", "fr": "french", "es": "spanish", "vi": "vietnamese",
+            "it": "italian", "hi": "hindi", "ar": "arabic", "he": "hebrew"}
+_ANY_LANG_EN = "(?:" + "|".join(_LANG_EN.values()) + ")"
+_TELL_EN = r"(?:speak|talk|answer|reply|respond|explain|tell|describe|present|introduce|continue|repeat)"
+_A_WORD = re.compile(r"\b(say|said|called|call|mean|means|meaning|word|words|translate|translation|spell|spelled"
+                     r"|pronounce|pronounced|pronunciation)\b|\bwhat\b.*\b(is|are)\s+in\s+\w+\s*$", re.I)
+_IN_NAME = r"(?<!not )\bin\s+%s\b(?=\s*(?:[.,!?;:。？！]|$|(?:language|please|now|too|instead|only|to|and|again)\b))"
+_GAP = r"(?:(?!\bin\s+" + _ANY_LANG_EN + r"\b)[^.?!。？！]){0,80}?"
+_ASK_IN = [(code, re.compile(r"\b" + _TELL_EN + r"\b" + _GAP + _IN_NAME % name
+                             + r"|" + (r"(?<!not )\bin\s+%s\b" % name) + r",?\s+(?:to\s+|and\s+|please\s+)?"
+                             + _TELL_EN + r"\b", re.I))
+           for code, name in _LANG_EN.items()]
+#: ...and the guest, or somebody named before a modal, is no one asking her: "Let me explain to my wife in Thai",
+#: "I'll tell my wife in Thai", "The sales agent will explain in Thai" (review 29 Nov).
+_SELF_OR_OTHER_EN = re.compile(r"(\b(i|we)(['’](ll|d))?\s+((will|can|could|would|want to|need to|have to)\s+)?"
+                               r"|\blet\s+(me|us)\s+"
+                               r"|\b(the|a|an|my|our|his|her|their|this|that)\s+(\w+\s+){1,2}"
+                               r"(will|would|can|could|should|must|may|might)\s+)$", re.I)
 #: English "can you speak X?" is a question about her: it moves nothing
 #: (the eval's S21-speak-zh: say yes, switch only when told).
 _QUESTION_EN = re.compile(r"\b(can|could|do|does)\s+(you|she|emma)\s+(also\s+)?(speak|understand)\b", re.I)
@@ -158,7 +244,16 @@ _NEG_EN = re.compile(r"\b(\w+n['’]t|dont|cant|wont|cannot|not|never)"
 _WHY_EN = re.compile(r"\bwhy(\s+you)?\s+$", re.I)
 _PEOPLE_EN = (r"(wife|husband|son|daughter|kids?|child|children|friends?|family|mother|father|mom|mum|dad"
               r"|parents?|partner|boyfriend|girlfriend|brother|sister|colleagues?|boss|baby)")
-_THIRD_EN = re.compile(r"\b(he|she|they|(my|his|her|our|their|your)\s+" + _PEOPLE_EN + r")\s+"
+#: ...and people in general (robot 28 Nov, Emma Event: "It's uh people talk Thai and don't give me
+#: answer." -- a tester complaining -- pinned the call to Thai at 16:29:12; "people" had no possessive
+#: and was not on the list). A vocative "everyone, please speak English" is still a request: the
+#: clause ends at the comma, and "please" is no auxiliary. "guys" is not on it, and none of it counts
+#: right after "you" (review 28 Nov: "you guys speak English please" / "Hi guys speak English please"
+#: were requests before the list and must stay requests).
+_ANYONE_EN = (r"((the|these|those|some|many|most|other|all|thai|local|chinese|foreign)\s+)?"
+              r"(people|persons|guests|customers|visitors|buyers|staff|others|everyone|everybody"
+              r"|someone|somebody|nobody|no\s+one)")
+_THIRD_EN = re.compile(r"\b(he|she|they|(?<!you )" + _ANYONE_EN + r"|(my|his|her|our|their|your)\s+" + _PEOPLE_EN + r")\s+"
                        r"((can|could|will|would|does|do|did|also|only|just|really|even|to|wants? to|likes? to"
                        r"|\w+n['’]t|dont|cant|cannot|not|never)\s+){0,3}$", re.I)
 _NEG_TH_BEFORE = re.compile(r"(ไม่\s*ต้อง|ไม่\s*ค่อย|ไม่\s*ได้|ไม่\s*เคย|ไม่|อย่า|ห้าม)\s*$")
@@ -168,6 +263,12 @@ _NEG_TH_AFTER = re.compile(r"\s*((ก็|ยัง)?\s*ไม่\s*(ได้|�
 _THIRD_TH = re.compile(r"((?<!ให้)(?<!ให้ )เขา|ภรรยา|ภริยา|สามี|แฟน|ลูก(?!ค้า)|เพื่อน|พ่อ|แม่|ญาติ)(ชาย|สาว|ๆ)?\s*(ของ)?\s*"
                        r"(ผม|ฉัน|ดิฉัน|เรา|หนู)?\s*(ก็|จะ|เอง|ยัง)?\s*$")
 _THAI_START = re.compile(r"\s*[฀-๿]")
+#: ...nor is saying what she CAN do: "เอ็มม่าพูดภาษา X ได้ด้วย" (Emma speaks X too), a staff member telling a guest
+#: (Emma Event 29 Nov), was read as a request for Chinese and locked it -- the Japanese talk after it and two Thai
+#: questions kept "answer in Chinese" on every tool result for six minutes (LOCKED_RUN). "ได้" then ด้วย/ดี/เก่ง/คล่อง/
+#: เหมือนกัน says what she can do, "ได้เหรอ/ได้หรอ" asks whether, surprised. "ได้ไหม" (asking politely), "ได้เลย"/"ได้นะ"
+#: (go ahead) and a bare "ได้" are what they were.
+_ABLE_TH_AFTER = re.compile(r"\s*(ก็|ยัง)?\s*ได้\s*(ด้วย|ดี|เก่ง|คล่อง|เหมือนกัน|เหรอ|หรอ)")
 #: While a language is held (the menu): a request in a polite question's
 #: shape -- Thai ได้ไหม, Chinese 吗/能不能/会不会, Russian можете/можно ли -- is a
 #: question; what she answers decides (TalkLanguage._held). Unheld talks keep
@@ -186,7 +287,7 @@ _ASKS_HER_EN = re.compile(r"\b(can|could|do|does)\s+(you|she|emma)\s+(also\s+)?$
 
 def _not_a_request(text: str, match: re.Match) -> str | None:
     """Why this verb-and-language `match` is not the guest asking her for
-    that language ("negation" / "third person"), or None when it is."""
+    that language ("negation" / "third person" / "statement"), or None when it is."""
     head = _CLAUSE.split(text[:match.start()])[-1]
     if _THAI_START.match(match.group()):
         neg = _NEG_TH_BEFORE.search(head)
@@ -194,6 +295,8 @@ def _not_a_request(text: str, match: re.Match) -> str | None:
             return "negation"
         if _NEG_TH_AFTER.match(text, match.end()):
             return "negation"
+        if _ABLE_TH_AFTER.match(text, match.end()):
+            return "statement"
         if _THIRD_TH.search(head):
             return "third person"
     elif _LATIN.match(match.group()):
@@ -205,47 +308,131 @@ def _not_a_request(text: str, match: re.Match) -> str | None:
     return None
 
 
+def _decisive(parts: list) -> str:
+    """What an utterance heard in pieces (before she spoke again) is told by: all of it -- unless its pieces are in
+    different scripts, each saying enough to tell, when it is two people (or two sentences) and the one that says more
+    decides. Emma Event 30 Nov: a staff member's short Thai line and a guest's English question about the pool came
+    before she spoke, were read as one, the Thai fifth won, and the pool story's result said "answer in Thai" to an
+    English question. Not the LAST piece: a rehearsal of 26 Nov had the English question first and a staff member's
+    Thai remark about her after it. Names alone ("Embassy World", "Sky Pool") tell nothing and keep the whole."""
+    if len(parts) < 2:
+        return " ".join(parts)
+    told = {detect(p, prefer="-") for p in parts} - {None}
+    if len({"latin" if code in _LATIN_LANGS else code for code in told}) < 2:
+        return " ".join(parts)
+    return max(parts, key=weight)
+
+
 def letters(text: str) -> int:
     t = text or ""
     return sum(len(p.findall(t)) for _code, p in _SCRIPTS) + len(_LATIN.findall(t))
 
 
-def detect(text: str) -> str | None:
+#: A Chinese / Japanese / Korean character carries about a word (review 26 Nov, finding 7: "多少钱？", "有健身房吗？",
+#: "离海滩多远？" are whole questions in 3-6 characters, under MIN_LETTERS 8 -- the talk stayed English and every tool
+#: result said "answer in English"). Counted CJK_WEIGHT times -- ONLY in a question: the recogniser's own short CJK on a
+#: quiet room ("我们走吧。" 24 Aug, "你好。" 24 Nov) has no question mark or question word, and must not move her language.
+CJK_WEIGHT = 3
+_CJK_CODES = {"zh", "ja", "ko"}
+_CJK = re.compile(r"[぀-ヿ一-鿿가-힯]")
+#: A question: a question mark, a sentence-final particle (吗/呢, か, 까/나요/니 -- AT THE END: review 26 Nov, "가까이
+#: 오세요." (come closer) and "여기까지입니다." have 까 inside a word), or a question word (多少/什么/哪里 ..., 어디/얼마) --
+#: never a bare 几/哪 ("几乎" = almost).
+_CJK_QUESTION = re.compile(r"[?？]|(?:[吗嗎呢]|ですか|ますか|까|나요|니)[。.!！]?\s*$"
+                           r"|多少|什么|甚麼|怎么|怎麼|有没有|是不是|哪里|哪儿|哪個|哪个|几点|几个|几楼|어디|얼마")
+
+
+def cjk_question(text: str) -> bool:
+    """A caption with CJK characters that asks something (a question mark, a final particle, a question word).
+    TALK_CJK_QUESTIONS off (the default) = never: the sales room's language memory and noise gate as before."""
+    from app.config import settings
+
+    if not getattr(settings, "talk_cjk_questions", False):
+        return False
+    t = text or ""
+    return bool(_CJK.search(t)) and bool(_CJK_QUESTION.search(t))
+
+
+def weight(text: str) -> int:
+    """`letters`, with the CJK characters of a question counted CJK_WEIGHT times (`cjk_question`)."""
+    n = letters(text)
+    return n + (CJK_WEIGHT - 1) * len(_CJK.findall(text or "")) if cjk_question(text) else n
+
+
+def detect(text: str, prefer: str | None = None) -> str | None:
     """th/zh/ja/ko/ru/he/ar/hi by script, en/de/fr/es/it by function words
     inside Latin, None when `text` says too little to tell. Thai wins on a
-    fifth of the letters: a Thai sentence carries English names in it."""
+    fifth of the letters: a Thai sentence carries English names in it.
+    Inside Latin a tie goes to `prefer` (the talk's language) when it is one of
+    the tied -- "la información" is as French as Spanish by its words, and in a
+    Spanish talk it is Spanish -- and English needs only to tie the rest."""
     t = text or ""
     counts = {code: len(p.findall(t)) for code, p in _SCRIPTS}
     latin = len(_LATIN.findall(t))
     total = sum(counts.values()) + latin
-    if total < MIN_LETTERS:
+    if weight(t) < MIN_LETTERS:                         # a short CJK question counts (`weight`, review 26 Nov)
         return None
     if counts["th"] >= 0.2 * total:
         return "th"
-    best = max(counts, key=counts.get)
-    if counts[best] > latin:
+    # Every other script carries our Latin names the way a Thai sentence does, so it wins on a fifth too -- a CJK
+    # character counted CJK_WEIGHT times (a syllable each). Emma Event 29-30 Nov: a Hebrew line asking for a floor by
+    # its English name ("Emma", "ground floor" outweighed the Hebrew letters) read English, and that floor was told in
+    # English in a Hebrew talk; a Japanese and a Chinese question carrying "Embassy World" read English / nothing, so
+    # the notes went on saying Chinese and Thai.
+    scaled = {code: n * (CJK_WEIGHT if code in _CJK_CODES else 1) for code, n in counts.items() if code != "th"}
+    best = max(scaled, key=scaled.get)
+    if scaled[best] and scaled[best] >= 0.2 * (sum(scaled.values()) + counts["th"] + latin):
         # kana marks Japanese even among kanji; kanji alone read as Chinese
         return "ja" if counts["ja"] else best
     if len(_VIET.findall(t)) >= max(2, latin // 6):
         return "vi"
-    words = re.findall(r"[a-zà-ɏ]+", t.lower())
+    words = re.findall(r"[a-zß-ɏ]+", t.lower())          # ß sits just below à: "heißt" is one word
     scores = {code: sum(w in vocab for w in words) for code, vocab in _WORDS.items()}
-    lang = max(scores, key=scores.get)
-    return lang if scores[lang] > scores["en"] else "en"
+    for code, mark in _MARKS:
+        scores[code] += len(mark.findall(t))
+    top = max(scores.values())
+    if top == 0:
+        # names only ("Sea view, high floor?", "Embassy World Water Lagoon"): no vote inside a talk -- it neither moves
+        # the talk nor resets a run (review 29 Nov: counted as the talk's language, a wrong first pick stuck); the
+        # first line of a talk still reads English, as before
+        return None if prefer else "en"
+    tied = [code for code in scores if scores[code] == top]
+    if prefer in tied:
+        return prefer
+    if "en" in tied:
+        return "en"
+    return tied[0]
 
 
 def asked_for(text: str) -> tuple[str | None, bool]:
     """(the language the guest names, True when it is only a question about
     her) -- (None, False) when no language is named as a choice."""
     t = text or ""
+    question = None
     for code, pattern in _ASK:
         # every mention, not only the first: "I don't speak English, please
         # speak Thai" refuses one and asks for the other
         for match in pattern.finditer(t):
             if _not_a_request(t, match):
                 continue
-            return code, bool(_QUESTION_EN.search(t) and not _PLEASE.search(t))
-    return None, False
+            if not (_QUESTION_EN.search(t) and not _PLEASE.search(t)):
+                return code, False
+            question = question or code
+    # "can you talk about the pool in Spanish?" asks her to DO it in Spanish: a request, not a question about her
+    # (that one is "can you speak Spanish?", above) -- and it still counts after one: "Can you speak Spanish? Tell
+    # me about the pool in Spanish." (review 29 Nov). The LAST in the line wins, by its place, not by this table's
+    # order: "Explain it in English. No wait, tell me in Spanish." is a guest correcting herself.
+    told = None
+    for code, pattern in _ASK_IN:
+        for match in pattern.finditer(t):
+            head = _CLAUSE.split(t[:match.start()])[-1]
+            if _A_WORD.search(match.group()) or _SELF_OR_OTHER_EN.search(head) or _not_a_request(t, match):
+                continue
+            if told is None or match.start() > told[1]:
+                told = (code, match.start())
+    if told is not None:
+        return told[0], False
+    return (question, True) if question else (None, False)
 
 
 class TalkLanguage:
@@ -255,6 +442,8 @@ class TalkLanguage:
 
     def __init__(self) -> None:
         self._utterances: list[str] = []
+        #: ...and the pieces each was heard in (`_decisive`).
+        self._parts: list[list[str]] = []
         self._open = False             # the last thing heard was the guest's
         self._pinned: str | None = None    # chosen on the language menu
         #: Both sides since the pick, as [role, text]: a held language follows
@@ -286,14 +475,17 @@ class TalkLanguage:
         joined = bool(self._open and self._utterances)
         if joined:
             self._utterances[-1] += " " + text
+            self._parts[-1].append(text)
         else:
             self._utterances.append(text)
+            self._parts.append([text])
             self._open = True
         if self._pinned is not None:
             if joined and self._after and self._after[-1][0] == "guest":
                 self._after[-1][1] += " " + text
+                self._after[-1][2].append(text)
             else:
-                self._after.append(["guest", text])
+                self._after.append(["guest", text, [text]])
 
     def emma(self, text: str) -> None:
         if (text or "").strip():
@@ -308,14 +500,15 @@ class TalkLanguage:
         if self._pinned is not None:
             return self._held()
         lang, locked, streak, run = None, False, None, 0
-        for u in self._utterances:
+        for u, parts in zip(self._utterances, self._parts):
             asked, question = asked_for(u)
             if asked and not question:
                 lang, locked, streak, run = asked, True, None, 0
                 continue
             if asked:
                 continue                  # "can you speak Chinese?" says nothing either way
-            got = detect(u)
+            u = _decisive(parts)
+            got = detect(u, prefer=lang)
             if got is None:
                 continue
             if lang is None:
@@ -334,7 +527,7 @@ class TalkLanguage:
                 if locked:
                     move = run >= LOCKED_RUN
                 else:
-                    move = run >= SWITCH_RUN or (other_script and letters(u) >= SCRIPT_SWITCH_LETTERS)
+                    move = run >= SWITCH_RUN or (other_script and weight(u) >= SCRIPT_SWITCH_LETTERS)
                 if move:
                     lang, locked, streak, run = got, False, None, 0
         return lang
@@ -351,14 +544,17 @@ class TalkLanguage:
         while a language is held, a polite question form is a question, and
         what she answers decides."""
         lang, raised = self._pinned, None
-        for role, text in self._after:
+        streak, run, locked = None, 0, False
+        for role, text, *parts in self._after:
             if role == "emma":
                 if raised and detect(text) == raised:
                     lang, raised = raised, None        # she switched: follow her
+                    streak, run, locked = None, 0, True
                 continue
             asked, question = asked_for(text)
             if asked and not question and not _ASKS_POLITELY.search(text):
                 lang, raised = asked, None             # asked for plainly
+                streak, run, locked = None, 0, True
                 continue
             if asked:
                 raised = asked if asked != lang else None
@@ -366,7 +562,27 @@ class TalkLanguage:
             if raised and (detect(text) == raised
                            or (_YES.match(text) and letters(text) <= YES_LETTERS)):
                 lang = raised                          # the guest took her offer
+                raised, streak, run, locked = None, None, 0, True
+                continue
             raised = None
+            text = _decisive(parts[0]) if parts else text
+            # 30 Nov (owner "เวลาคนถามภาษาอะไรก็ตอบภาษานั้นเลย"): the guest speaking another language moves a picked
+            # talk as it moves any talk -- a whole sentence in another script at once, the same script two in a row;
+            # a short word or an accent still does not
+            got = detect(text, prefer=lang)
+            if got is None or got == lang:
+                streak, run = None, 0
+                continue
+            run = run + 1 if streak == got else 1
+            streak = got
+            other_script = (got in _LATIN_LANGS) != (lang in _LATIN_LANGS) or (
+                got not in _LATIN_LANGS and lang not in _LATIN_LANGS)
+            if locked:
+                move = run >= LOCKED_RUN               # a spoken wish holds as it does without a pick
+            else:
+                move = run >= SWITCH_RUN or (other_script and weight(text) >= SCRIPT_SWITCH_LETTERS)
+            if move:
+                lang, streak, run, locked = got, None, 0, False
         return lang
 
     def held_note(self) -> str | None:
@@ -385,9 +601,9 @@ class TalkLanguage:
             return None
         name = NAMES.get(lang, lang)
         if self._pinned is not None:
-            return ("ลูกค้าเลือกภาษา%sเอง (เมนูภาษาบนจอหรือขอตรงๆ): ตอบเป็นภาษา%sเท่านั้นทุกคำตอบ "
-                    "แม้ได้ยินภาษาอื่น หรือข้อความในผลนี้เป็นภาษาอื่น; เปลี่ยนเมื่อลูกค้าเลือกใหม่ที่ปุ่มภาษา "
-                    "หรือขอเปลี่ยนภาษาตรงๆ เท่านั้น" % (name, name))
+            return ("ภาษาของบทสนทนานี้ตอนนี้คือภาษา%s (ลูกค้าเลือกที่ปุ่มภาษา ขอ หรือพูดภาษานี้ล่าสุด): ตอบเป็นภาษา%s "
+                    "ทั้งคำตอบ แม้ข้อความในผลนี้เป็นภาษาอื่น; ลูกค้าพูดเป็นประโยคภาษาอื่นเมื่อไหร่ ตอบเป็นภาษาที่เขาพูด "
+                    "คำสั้นหรือสำเนียงไม่ใช่การเปลี่ยนภาษา" % (name, name))
         return ("ภาษาของบทสนทนานี้คือภาษา%s: ตอบเป็นภาษา%sทั้งคำตอบ แม้ข้อความในผลนี้เป็นภาษาอื่น; "
                 "คำสั้นหรือประโยคเดียวที่ฟังเหมือนภาษาอื่น (สำเนียง เสียงหลุด) ไม่ใช่การเปลี่ยนภาษา "
                 "เปลี่ยนเมื่อลูกค้าขอ หรือพูดภาษาใหม่สองประโยคติดเท่านั้น" % (name, name))

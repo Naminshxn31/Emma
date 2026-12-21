@@ -119,6 +119,7 @@ FENCE_REASONS = {
                    "หรือไม่ได้รายงานสถานะการเดิน) — เปิดแอปหน้าหุ่นบนหุ่นให้รายงานสถานะก่อน "
                    "หรือถ้าหุ่นกำลังเดินอยู่ให้หยุดจากปุ่มหยุดฉุกเฉิน (E-stop) บนตัวหุ่น",
     "relocalize": "ระบบระบุตำแหน่งปิดอยู่หรืออ่านไม่ได้ — กดตั้งตำแหน่งใหม่ก่อน",
+    "hand_drive": "มีคนบังคับหุ่นเองจากมือถืออยู่ (หน้าบังคับเอง) — ปล่อยมือแล้วรอ 3 วินาที",
 }
 
 
@@ -163,6 +164,12 @@ def run_fence() -> None:
     if activity in ("active", "stale") or event_walk.walking():
         logger.warning("chassis primitive refused — a route run is active on the robot")
         raise Fenced("run_active")
+    if event_walk._hand_driving():
+        # The staff phone's hand drive (app/event_drive.py) is a driver too: its own velocity session on the board's
+        # SDK port, which nothing here saw -- the desk joystick's MoveBy, a relocalize, a greeter's turn went on beside
+        # it (review 27 Nov #8). Its last speed within event_walk.HAND_DRIVE_GAP_S counts (the session's close).
+        logger.warning("chassis primitive refused — a person drives the robot from the staff phone")
+        raise Fenced("hand_drive")
     if activity == "unknown" and settings.robot_nav_routes_enabled:
         logger.warning("chassis primitive refused — the robot face is not reporting, "
                        "a route run cannot be ruled out")
@@ -975,6 +982,13 @@ async def _drive_deadman() -> None:
     logger.warning("drive: page went quiet while holding %r — stopping the chassis",
                    _drive_direction)
     await drive_stop(reason="deadman")
+
+
+def desk_driving() -> bool:
+    """The desk joystick drives now: a MoveBy burst whose dead man's switch (`_drive_deadman`) is still armed -- the
+    hand drive's question (app/event_drive.py, review 27 Nov #8). Not STATE["moving"]: `_tick` sets that from the
+    board's current action, which is the hand drive's own velocity action while it drives."""
+    return _drive_task is not None and not _drive_task.done()
 
 
 def desk_stopped_within(seconds: float) -> bool:

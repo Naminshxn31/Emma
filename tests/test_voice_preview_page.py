@@ -3019,7 +3019,8 @@ def test_a_turn_that_said_nothing_keeps_the_screen(_chromium_face):
         page.evaluate("() => window.__emit({type: 'turn_complete'})")       # no audio, no words
         page.wait_for_timeout(300)
         assert page.evaluate(_STAGED), "a turn that said nothing cleared the screen"
-        assert page.evaluate("() => document.querySelectorAll('.vp-stage .vp-card').length") == 1
+        # (the room card plays on the story engine on the robot face since 30 Nov: tests/test_answer_motion.py)
+        assert page.evaluate("() => document.querySelectorAll('.vp-stage .vp-card, .vp-stage .es-t-unit').length") == 1
         # her answer in words, no picture of its own: it owns the screen
         page.evaluate("() => window.__emit({type: 'speech_started'})")
         page.wait_for_timeout(200)

@@ -245,15 +245,25 @@ def night():
     return lay
 
 
+_TODAY_NEEDS_29NOV = (
+    "today's dock (floor1.json) is 29 Nov's -- the SW box in front of the multimedia room -- and 29 Nov's night "
+    "(.tmp/floor1-20261129, built by scripts/floor_sim_night.py from .tmp/dockmove-1128) is not on this machine: in 16 "
+    "Nov's furniture a wall fragment stands where that box is (every walk out stops in its first centimetres), so "
+    "today's walks out of and back onto the dock are NOT checked here")
+
+
 @pytest.fixture(scope="module")
 def today():
-    """16 Nov's furniture with the dock where today's files put it (floor1.json, or the pose
-    re-learnt at the robot): what the pre-flight walks today's paths in."""
+    """The CURRENT night's furniture (29 Nov when its files are here, else 16 Nov) with the dock where today's files
+    put it (floor1.json, or the pose re-learnt at the robot): what the pre-flight walks today's paths in."""
     if not (ROOT / "data/robot/waypoints/floor1.json").exists():
         pytest.skip(_NIGHT_SKIP)
     lay = fs.load_layout()
     if lay is None:
         pytest.skip(_NIGHT_SKIP)
+    x, y, _ = fs.LAYOUTS["20261129"]["dock"]
+    if fs.CURRENT != "20261129" and math.hypot(lay.dock[0] - x, lay.dock[1] - y) < 1.0:
+        pytest.skip(_TODAY_NEEDS_29NOV)
     return lay
 
 
@@ -292,6 +302,41 @@ def test_todays_way_home_docks_from_the_rehearsal_round(today):
     assert all(v >= 0.75 for r in runs for v in r["min_hazard"].values())  # never over the floor bump
 
 
+def test_todays_go_home_docks_from_the_ceremonys_spots(today):
+    """29 Nov (the dock moved to the SW box in front of the multimedia room; tonight the owner walked card 1 > card 3 >
+    home by hand and docked from 1.9-2.2 m out on the line, charging): the server's own way home (event_plan's
+    "event <spot> -> dock" = event_tour.leg_steps, as go_home sends it) from card 1's end, Khun Miki's place and the
+    globe docks within the bounds -- also with the box's pose jump (BOX_JUMP) -- touching nothing, the arms clear once
+    out of the box. From the guests' place facing them the lidar lies on the board's map (the 27 Nov SLAM map) with a fit
+    under event_walk.MIN_FIT, as on the robot that night (look 014232: fit 0.11, Q42): walked as the server sent it
+    before the walking audit of 29 Nov it does not set out at all -- asserted, so that a refreshed map (the night rebuilt
+    with it) turns this red ON PURPOSE. Since that audit go_home sends it with its first turn before the map's gates
+    (event_tour.turn_first, event_plan's walks the same): turned to the way out first, it docks like the others."""
+    if fs.CURRENT != "20261129":
+        pytest.skip(_TODAY_NEEDS_29NOV)
+    walks = fs.event_plan(today)["walks"]
+    doc = fs.route_doc(today, event=True)
+    for sid in ("screen_end", "beside_host", "beside_globe", "guest_2"):
+        steps, start = walks["event %s -> dock" % sid]
+        runs = [fs.run_walk(today, doc, steps, start, seed=k) for k in range(2)]
+        runs.append(fs.run_walk(today, doc, steps, start, seed=7, box_jump=dict(fs.BOX_JUMP)))
+        assert fs.judge("home from " + sid, runs, today.hazards, plain=True, ends_docked=True) == [], \
+            [(r["end"], r["reason"][:80], r["aside_m"], r["min_arm_gap"], r["arm_gap_at"]) for r in runs]
+        assert not any(r["touched"] for r in runs), [r["touched"] for r in runs]
+    steps, start = walks["event guest_2 -> dock"]
+    assert any(s.get("turn_first") for s in steps), steps
+    bare = [{k: v for k, v in s.items() if k != "turn_first"} for s in steps]
+    got = fs.run_walk(today, doc, bare, start, seed=0)
+    # 30 Nov ~16:15 the event walks lost the fit gate (event_walk.WALK_MIN_FIT 0.0: the first show's guests hid the walls
+    # and the gate refused card 2's walk again and again) -- and the simulator ran them under the old MIN_FIT until that
+    # evening (route_doc). The bare walk is no longer refused here; it sets out (its turn_first is what still turns it
+    # to the way out first). Red on purpose the day the event walks carry a fit gate again.
+    from app import event_walk
+
+    assert doc["min_fit"] == event_walk.WALK_MIN_FIT == 0.0, doc
+    assert "does not lie on this map" not in got["reason"] and got["moves"], got["reason"]
+
+
 def test_leaving_the_dock_for_the_entrance_side_goes_by_the_corridor(today):
     """The pre-flight's first finding: straight from the pre-dock spot to the entrance side
     the arms pass the furniture at (-8.0, -4.8) within a few cm (0.04 m at the least in 20
@@ -318,7 +363,10 @@ def test_leaving_the_dock_for_the_entrance_side_goes_by_the_corridor(today):
 def test_a_small_preflight_of_the_event_walks_out_of_the_dock_is_inside_the_bounds(today):
     if not fs.route_doc(today)["dock"].get("leave_by_approach"):
         pytest.skip("floor1.json's dock has no leave_by_approach on this machine: the event walks out of the dock are NOT checked here")
-    out_of_dock = [n for n in fs.event_plan(today)["walks"] if n.startswith("event dock ->")]
+    # (30 Nov evening: a walk the server refuses from there -- the dock to card 1's `straight` globe_miki, walked to only
+    # from on its line -- has no steps: the pre-flight says it NOT CHECKED, it no longer crashes on it (len(None)))
+    out_of_dock = [n for n, (steps, _) in fs.event_plan(today)["walks"].items()
+                   if n.startswith("event dock ->") and steps is not None]
     if len(out_of_dock) < 3:
         pytest.skip("the event file has %d spot(s) with a position on this machine: the pre-flight of the walks out of the "
                     "dock is NOT checked here" % len(out_of_dock))
@@ -445,6 +493,43 @@ def test_what_has_no_position_is_listed_not_dropped(gate):
     assert "NOT CHECKED (%d):" % len(plan["not_checked"]) in "\n".join(lines) and res["not_checked"] == plan["not_checked"]
 
 
+def test_an_event_walks_bars_are_the_ones_its_route_file_carries_on_the_robot(today, tmp_path, monkeypatch):
+    """30 Nov evening: event_walk's route file carries WALK_MIN_QUALITY / WALK_MIN_FIT (Q 30, no fit gate, since ~16:15)
+    while route_doc still wrote MIN_QUALITY / MIN_FIT (40, 0.20) -- the simulator gated walks the robot no longer
+    gates. The bars and the patience of an event walk here = the file event_walk writes for the robot's board_walk."""
+    import json
+
+    from app import event_walk
+
+    monkeypatch.setattr(event_walk, "RUN_DIR", tmp_path / ".run")
+    written = json.loads(event_walk._route_file([{"forward": 1.0}], None).read_text(encoding="utf-8"))
+    doc = fs.route_doc(today, event=True)
+    for key in ("events", "patience_s", "min_quality", "min_fit"):
+        assert doc[key] == written[key], (key, doc[key], written[key])
+
+
+def test_the_event_walks_turn_first_as_go_spot_and_go_home_send_them(gate):
+    """Walking audit 29 Nov: the staff list's go_spot, the ceremony order's walk step and go_home ("dock") send every walk
+    with its first turn before the map's gates (event_tour.turn_first -> board_walk `turn_first`); the pre-flight walks
+    them so. From `a` (facing north) the dock is behind her: the walk's leading watched turn carries the mark."""
+    from app import event_tour as et
+
+    lay, _ = gate
+    walks = fs.event_plan(lay)["walks"]
+    for name in ("event a -> dock", "ceremony end: a -> dock"):
+        steps, _start = walks[name]
+        assert steps[0].get("do") == "turn" and steps[0].get("turn_first") is True, (name, steps)
+        assert steps == et.turn_first([{k: v for k, v in s.items() if k != "turn_first"} for s in steps]), name
+
+
+def test_route_doc_keeps_the_docks_leave_lane_m():
+    """event_host.at_the_dock reads the dock's `leave_lane_m` (walking audit 29 Nov) and event_walk writes the whole dock
+    into the walk's file: a package's dock keeps it too (DOCK_KEYS), its notes and sources still left out."""
+    lay = _layout()
+    lay.route_dock = {"pose": [1.0, 3.0, 0.0], "approach": [3.0, 3.0], "leave_lane_m": 1.2, "source": "a test"}
+    assert fs.route_doc(lay)["dock"] == {"pose": [1.0, 3.0, 0.0], "approach": [3.0, 3.0], "leave_lane_m": 1.2}
+
+
 def test_positions_a_person_gives_are_walked_and_each_spot_is_looked_at_on_its_own(gate, tmp_path):
     lay, _ = gate
     marked = tmp_path / "marked.json"
@@ -517,6 +602,30 @@ def test_the_sims_dock_is_where_the_robot_docks_today(gate):
     # what the robot cannot read it does not walk by, and neither does the sim
     (tmp / "event.spots.json").write_text("{ half a file", encoding="utf-8")
     assert fs.apply_todays_dock(lay).dock == (1.0, 3.0, 0.0)
+
+
+def test_a_relearnt_dock_far_from_the_files_is_left_out_as_the_server_does(gate):
+    """29 Nov: the box moved 5.8 m (east → the multimedia door) and the robot's spots file still held the old
+    re-learnt dock. The server's dock_doc now leaves out a re-learnt pose beyond RELEARNT_MAX_M / RELEARNT_MAX_DEG
+    of floor1.json's and walks by the file; the sim must put the dock where the robot docks, not at the old box."""
+    from app import event_host as eh
+
+    _, tmp = gate
+    lay = _layout(name=fs.CURRENT, dock=(9.0, 5.0, 90.0))
+    spots = tmp / "event.spots.json"
+    for pose, kept in (([1.0 + eh.RELEARNT_MAX_M + 0.05, 3.0, 0.0], False),       # too far
+                       ([1.0, 3.0, eh.RELEARNT_MAX_DEG + 2.0], False),             # turned too far
+                       ([1.0 + eh.RELEARNT_MAX_M - 0.05, 3.0, 0.0], True)):        # near enough: the re-learn wins
+        spots.write_text(json.dumps({"spots": {}, "dock": {"pose": pose, "recorded_at": "x"}}), encoding="utf-8")
+        today = fs.todays_dock()
+        fs.apply_todays_dock(lay)
+        if kept:
+            assert lay.dock == tuple(pose) and lay.relearnt == tuple(pose), today
+            assert fs.route_doc(lay, event=True)["dock"]["pose"] == pose
+        else:
+            assert lay.dock == (1.0, 3.0, 0.0) and lay.relearnt is None, today
+            assert "left out" in lay.dock_from and today["relearnt"] is None
+            assert fs.route_doc(lay, event=True)["dock"]["pose"] == [1.0, 3.0, 0.0]
 
 
 def test_a_touch_with_a_thing_in_the_way_is_counted_in_the_summary(gate, monkeypatch):
@@ -671,9 +780,17 @@ def test_the_paths_that_start_out_of_the_box_or_in_front_of_the_dock_start_there
     assert any(s == pytest.approx((2.76, 3.0, 0.0)) for s in fs.starts_for("to_dock", [{"do": "dock"}], lay))
 
 
-def test_the_dock_area_the_lidar_saw_empty_is_empty_today_only(today, night):
+def test_the_dock_area_the_lidar_saw_empty_is_empty_today_only(night, monkeypatch):
     """SEEN_EMPTY: 20 Nov's scans on the dock saw nothing within 1.2 m in the lidar's arc; the 16 Nov truth
-    there held the debut's walk ahead on its arm's side (the real one walked its metre in 10 s, n20j)."""
+    there held the debut's walk ahead on its arm's side (the real one walked its metre in 10 s, n20j).
+
+    29 Nov: SEEN_EMPTY is 16 Nov's furniture's (LAYOUTS["20261116"]["seen_empty"]) -- taken out when 16 Nov is the
+    night walked as today (a machine without 29 Nov's files), never from the replays of that night, and never from
+    29 Nov's night, whose own looks say what is in that corner now. Before, this read `today` (CURRENT), which is
+    29 Nov's on a machine that has its files: the same three facts, each asked of its own night."""
+    monkeypatch.setattr(fs, "CURRENT", "20261116")                       # 16 Nov's furniture walked as today
+    today = fs.load_layout("20261116")
+    assert today is not None
     x, y, deg = fs.SEEN_EMPTY[0]["at"]
 
     def inside(lay):
@@ -694,6 +811,10 @@ def test_the_dock_area_the_lidar_saw_empty_is_empty_today_only(today, night):
 
     assert cells(today, y0, y1) == 0 and cells(night, y0, y1) > 0
     assert cells(today, -6.55, -6.05) > 0
+    # 29 Nov's night as today (when its files are here): 20 Nov's empty is not its to claim
+    if all((ROOT / fs.LAYOUTS["20261129"][k]).is_file() for k in ("truth", "board")):
+        monkeypatch.setattr(fs, "CURRENT", "20261129")
+        assert fs.load_layout("20261129").cleared == 0
 
 
 def test_the_event_day_in_one_world(today, tmp_path, monkeypatch):
@@ -726,7 +847,9 @@ def test_the_event_day_in_one_world(today, tmp_path, monkeypatch):
     # the walk to the counter is the event layer's: out by the dock's corridor first
     legs = seqs[next(iter(seqs))]
     steps = legs[1]["steps"](fs.dock_line_pose(today, 1.0))
-    assert [s.get("to") for s in steps if s.get("to")][0] == pytest.approx(fs.route_doc(today)["dock"]["approach"])
+    # (the corridor's first point: a MoveTo's until the walking audit of 29 Nov, our own glide along the lane since)
+    first = next(s.get("to") or s["glide"][0] for s in steps if s.get("to") or s.get("glide"))
+    assert first == pytest.approx(fs.route_doc(today)["dock"]["approach"])
 
 
 def test_the_event_day_is_the_staff_pages_cards(today, tmp_path, monkeypatch):
@@ -947,11 +1070,44 @@ def test_the_guest_cases_judge_what_matters():
         "stopped, but not at the patience")
 
 
-def test_a_card_2_guest_counts_only_while_card_2_walks(today, monkeypatch):
+#: floor1.json's dock until 29 Nov (the box on the east side, 27 Nov ~02:06 -- its note keeps the values): the world the
+#: rehearsed event file of 23 Nov was walked in. 29 Nov the dock moved to the SW box in front of the multimedia room, and
+#: with it card 1's walk ahead and card 2's way to the counter: from there the board goes ROUND card 2's guest in the open
+#: lobby in every seed tried (100-129) -- the test's own clock (the guest starts counting on its card) had no wait left to
+#: time. A test of that clock keeps the world it was written for; tonight's dock has its own tests.
+DOCK_27NOV = {"pose": [-6.967, -6.822, 169.3], "estimated": False, "approach": [-9.0, -6.2], "back_from_m": 1.9,
+              "axis_offset_deg": 2.3, "leave_by_approach": True}
+
+
+def _east_dock_today(tmp_path, monkeypatch, event_file: Path):
+    """16 Nov's furniture walked as TODAY with floor1.json's dock of 27 Nov, and `event_file` routed to that dock --
+    copies in tmp_path; the real files are not touched. None when 16 Nov's files are not on this machine."""
+    if not (ROOT / "data/robot/waypoints/floor1.json").exists():
+        return None
+    route = json.loads((ROOT / "data/robot/waypoints/floor1.json").read_text(encoding="utf-8"))
+    route["dock"] = dict(DOCK_27NOV)
+    rp = tmp_path / "floor1_27nov.json"
+    rp.write_text(json.dumps(route, ensure_ascii=False), encoding="utf-8")
+    ev = json.loads(Path(event_file).read_text(encoding="utf-8"))
+    ev["route_file"] = str(rp)
+    ep = tmp_path / "event_27nov.json"
+    ep.write_text(json.dumps(ev, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(fs, "ROUTE_FILE", rp)
+    monkeypatch.setattr(fs, "EVENT_FILE", ep)
+    monkeypatch.setattr(fs, "CURRENT", "20261116")
+    return fs.load_layout("20261116")
+
+
+def test_a_card_2_guest_counts_only_while_card_2_walks(tmp_path, monkeypatch):
     """Review 21 Nov: the 20 s of card 2's guest started 4 s into card 1 (within 2 m of the walk ahead), so the
-    board waited 8 s, not 20. The guest of a card starts counting on that card."""
+    board waited 8 s, not 20. The guest of a card starts counting on that card.
+
+    29 Nov: walked in 16 Nov's furniture with the 27 Nov dock (`_east_dock_today`), not `today` -- see DOCK_27NOV.
+    The assertions are the same."""
     # 24 Nov evening: the owner moved Khun Miki's spot and the walk out grew to 1.3 m; this holds the numbers of 23 Nov
-    monkeypatch.setattr(fs, "EVENT_FILE", ROOT / "tests" / "data" / "floor1_event_rehearsed.json")
+    today = _east_dock_today(tmp_path, monkeypatch, ROOT / "tests" / "data" / "floor1_event_rehearsed.json")
+    if today is None:
+        pytest.skip(_NIGHT_SKIP)
     seqs = fs.event_day_sequences(today)
     legs = seqs[next(iter(seqs))]
     spec = next(v for k, v in fs.in_the_way_cases(legs, today).items()
@@ -959,8 +1115,11 @@ def test_a_card_2_guest_counts_only_while_card_2_walks(today, monkeypatch):
     # seed 102, not 100 (23 Nov): card 2 now goes to the counter's head-on point first (owner "ไกลกว่าโต๊ะเคาน์เตอร์แล้ว
     # ค่อยเดินเข้ามา"), its guest halfway along that, and with seed 100 the board went ROUND the guest in the open lobby
     # instead of waiting (the board's choice, its margin assumed) -- no wait, nothing to time the guest's clock by
-    run = fs.run_sequence(today, legs, seed=102, people=[dict(p) for p in spec["people"]])
-    plain = fs.run_sequence(today, legs, seed=102)
+    # seed 100 again (30 Nov evening): the event walks' bars as the robot's route file carries them (route_doc: Q 30, no
+    # fit gate) change the random stream, and with 102 the board went round the guest -- 100/106/108 wait, the rest of
+    # 100-111 do not; with the old bars 102-106 waited. The board's choice, as on 23 Nov: nothing of the guest's clock
+    run = fs.run_sequence(today, legs, seed=100, people=[dict(p) for p in spec["people"]])
+    plain = fs.run_sequence(today, legs, seed=100)
     card2, alone = run["parts"][1], plain["parts"][1]
     assert fs._held(card2) and alone["end"] == "done", (card2["events"], alone["reason"])
     # she meets the guest about 2 m before the guest's spot; the guest then stands 20 s: card 2 takes at least
@@ -1032,8 +1191,12 @@ def test_a_stop_the_board_drives_ends_with_its_attempt_under_way():
 
     board = {"card_leg": 1, "leaves": False, "ours": False}
     first = {"end": "done", "s": 9.0, "min_person_gap": 2.0, "events": []}
-    assert not any("not at the patience" in b for b in fs.in_the_way_verdict(board, {"parts": [first, part(56.7)]}))
-    assert any("not at the patience" in b for b in fs.in_the_way_verdict(board, {"parts": [first, part(450.0)]}))
+    # past our patience, inside the board's give-up on top of it (56.7 s when the patience was 45 s; event_walk.PATIENCE_S
+    # 120 since 30 Nov ~16:11, owner "ถ้ามีก็หยุด เดี๋ยวมีคนไปบอกให้เดิน")
+    late = fs.guest_stop_by_s() + 0.5 * fs.BOARD_GIVE_UP_S
+    assert not any("not at the patience" in b for b in fs.in_the_way_verdict(board, {"parts": [first, part(late)]}))
+    assert any("not at the patience" in b
+               for b in fs.in_the_way_verdict(board, {"parts": [first, part(10 * fs.guest_stop_by_s(board=True))]}))
     assert fs.guest_stop_by_s(board=True) == fs.guest_stop_by_s() + fs.BOARD_GIVE_UP_S
     ours = {"card_leg": 0, "leaves": False, "ours": True}
-    assert any("not at the patience" in b for b in fs.in_the_way_verdict(ours, {"parts": [part(56.7)]}))
+    assert any("not at the patience" in b for b in fs.in_the_way_verdict(ours, {"parts": [part(late)]}))

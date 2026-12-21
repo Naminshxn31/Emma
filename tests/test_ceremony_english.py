@@ -258,7 +258,8 @@ def test_the_real_ceremony_is_spoken_in_english_and_every_line_has_its_english()
     assert event_script.speak(doc) == "en"
     cues = event_script.cues(doc)
     lines = [c for c in cues if c["th"]]
-    assert len(lines) == 29 and all(c["en"] for c in lines)
+    # (30 since 30 Nov evening: s08_curtain_close, "Of course, Khun Miki. Closing the lobby curtains now.")
+    assert len(lines) == 30 and all(c["en"] for c in lines)
     # the one empty cue (the demo room's line waits for the room number) has no English either
     assert [c["id"] for c in cues if not c["th"]] == ["s05_l07"] and not event_script.cue("s05_l07", doc)["en"]
     for c in lines:
@@ -267,13 +268,20 @@ def test_the_real_ceremony_is_spoken_in_english_and_every_line_has_its_english()
         assert ("Khun Miki" in c["en"]) == ("คุณมิกิ" in c["th"]), c["id"]
     # the owner's numbers stay as approved (17 Nov: keep Emma's lines, the LED changes)
     assert "about 600 metres" in event_script.cue("s03_l03", doc)["en"] and "600 เมตร" in event_script.cue("s03_l03", doc)["th"]
-    assert "around 2,500 square metres" in event_script.cue("s06_l03", doc)["en"]
+    # (28 Nov 2026, owner for Khun Miki: the common facilities about 10,000 m2 and over 900 units, were 2,500 / 1,066)
+    assert "about 10,000 square metres" in event_script.cue("s06_l03", doc)["en"]
+    assert "over 900 units" in event_script.cue("s04_l03", doc)["en"] and "900 กว่ายูนิต" in event_script.cue("s04_l03", doc)["th"]
     # the owner cut the rooftop: no English name for a usable roof (review 17 Nov, "roof deck")
     assert "roof level" in event_script.cue("s06_l03", doc)["en"]
     assert not any(event_script._EN_OVERRULED.search(c["en"]) for c in lines)
-    assert all(event_script.problems(c, lookup=lambda name: None, speak="en") == [] or
-               all(p.startswith("number_row_") for p in event_script.problems(c, lookup=lambda name: None, speak="en"))
-               for c in lines)
+    # (a film's file is gitignored -- data/events/clips/ -- so on a test machine it may be "missing" or "unknown": the
+    # films the script rolls itself are the technology video after s07_l02, owner 26 Nov ~21:20, and the Embassy World
+    # Story after s09_l02, owner 29 Nov ~11:45 "วิดีโอสตอรี่ เพิ่มเข้าเลย")
+    def tolerated(p):
+        return p.startswith("number_row_") or p in ("clip_missing", "clip_unknown")
+    assert all(all(tolerated(p) for p in event_script.problems(c, lookup=lambda name: None, speak="en")) for c in lines)
+    assert {c["id"]: c["clip"] for c in lines if c.get("clip")} == {"s07_l02": "tech_presentation",
+                                                                     "s09_l02": "embassy_world_story"}
 
 
 def test_the_subtitle_csv_and_the_paired_script_are_in_step_with_the_ceremony_file():
@@ -290,11 +298,13 @@ def test_the_subtitle_csv_and_the_paired_script_are_in_step_with_the_ceremony_fi
     assert mod.words(text) == mod.words(mod.render(_real(), clips=False))
     state = mod.in_step(REAL, _real(), mod.DOC)
     assert all(state.values()), "run: python scripts/export_ceremony_subtitles.py -- %s" % state
+    assert "s07_l07" not in text                                 # out of the order and a draft since 30 Nov: no subtitle
     paired = mod.DOC.read_text(encoding="utf-8")
     assert "For the motion-presentation team" in paired and "lines in the running order" in paired
     assert "`s05_l07`" not in paired                                          # the empty line: out of the order (24 Nov)
     got = list(csv.DictReader(io.StringIO(text)))
     pressed = [r for r in got if r["order"]]
+    # (28 since 30 Nov evening: + s08_curtain_close, scene 8's "Closing the lobby curtains now." after the open pair)
     assert [int(r["order"]) for r in pressed] == list(range(1, len(pressed) + 1)) and len(pressed) == 28
     assert [r["cue"] for r in got if not r["order"]] == ["s05_backup_quote"]      # pressed by hand, not in the order
     assert all(r["en"] and r["th"] and float(r["seconds"]) > 0 and r["timing"] in ("clip", "estimate") for r in got)
@@ -336,20 +346,25 @@ def test_the_whole_running_order_walks_through_to_the_handover(event, calls, cal
     steps = [(sc["n"], st) for sc in event_script.order(doc) for st in sc["steps"]]
     said = [c[1] for c in calls if c[0] == "cue"]
     want = [st["cue"] for _n, st in steps if st["do"] == "cue" and st["cue"] != "s05_l07"]
-    assert said == want and len(said) == 28
+    assert said == want and len(said) == 28                         # (s07_l07 out of the order since 30 Nov (owner: "หุ่นจะไม่มีเป็นอันขาด"); s08_curtain_close in, 30 Nov evening)
     # 23 Nov (owner: "ช่วงพิธีอยู่แอปพิธีทั้งหมด"): the walks out to the stage and beside Khun Miki are card 1's, one
-    # `opening` step now (app/event_tour.py, its own walks -- not the order's walk steps); the globe's is the order's own
-    assert [c for c in calls if c[0] == "walk"] == [("walk", "beside_globe")]
+    # `opening` step now (app/event_tour.py, its own walks -- not the order's walk steps); since 30 Nov there is no card 3
+    # walk to the globe either (owner "เอาลูกโลกเริ่มกัน การ์ด 3 จะไม่มีเดินแล้ว"): the order walks nowhere itself
+    assert [c for c in calls if c[0] == "walk"] == []
     assert calls[-1] == ("handoff", "event")
     # what "ถัดไป" would not run, each named to the staff: the in-box tick (staff's word that she is in the box -- its
     # own button, two taps, never "ถัดไป": third review 23 Nov), card 1's opening on a desk with no room screen (its own
     # two-tap "without the screen" is staff's, on purpose -- never "ถัดไป"), and the line with no words
-    # (the demo room's empty line is out of the order since 24 Nov: question 9 goes straight on to the quotation's offer)
-    assert [(n, e) for n, _i, e, _w in refused] == [(1, "in_box_tap"), (1, "not_ready")], refused
+    # (the demo room's empty line is out of the order since 24 Nov: question 9 goes straight on to the quotation's offer),
+    # and the globe's clip (26 Nov) on a desk with no globe machine set (conftest: GLOBE_AGENT_URL empty -- staff skip it,
+    # the screen team plays the clip themselves as before)
+    # (30 Nov: the globe's clip is scene 1's second step, before card 1)
+    assert [(n, i, e) for n, i, e, _w in refused] == [(1, 0, "in_box_tap"), (1, 1, "not_ready"), (1, 2, "not_ready")], refused
+    assert refused[1][3] == event_order.GLOBE_UNSET_TH, refused
     assert all(w for _n, _i, _e, w in refused), refused
     snap = asyncio.run(event_order.snapshot())
     spoken_rows = [st for sc in snap["scenes"] for st in sc["steps"] if st.get("line_en")]
-    assert len(spoken_rows) == 28 and all(st["line_th"] for st in spoken_rows)   # the page has both texts
+    assert len(spoken_rows) == 28 and all(st["line_th"] for st in spoken_rows)   # the page has both texts (s07_l07 out, s08_curtain_close in)
 
 
 def test_the_export_check_goes_red_when_a_line_changes_under_the_csv(tmp_path, capsys):

@@ -820,16 +820,27 @@ def test_every_other_stop_path_stops_the_event_walk():
     assert 'await event_walk.stop_from("desk")' in desk
 
 
-def test_a_walk_stops_when_the_staff_page_goes_quiet(event, said, monkeypatch):
+def test_a_pressed_walk_walks_on_when_the_staff_page_goes_quiet(event, said, monkeypatch):
+    """Owner 27 Nov ("เรื่องเดินอยากให้มันเดินให้เสร็จแม้กรณีไม่มีไวไฟหรือหลุด"): the phone's Wi-Fi gone, a walk a
+    person pressed walks on (its stops are then the E-stop, B, the robot screen); a walk NOBODY pressed (a roaming leg,
+    a walk up to a guest) still stops `control_lost` -- the page is its dead man's switch."""
     _walker(monkeypatch, WALKS_ON)
     monkeypatch.setattr(settings, "event_walk_heartbeat_s", 0.3)
 
     async def go():
         await event_host.start_scene("welcome")
+        await asyncio.sleep(1.5)                          # five windows of silence
+        pressed, on = event_walk.current(), event_walk.walking()
+        await event_walk.stop("staff")
         assert await _settle(lambda: not event_walk.walking(), 8)
+        out = await event_walk.start("stage_centre", "กลางเวที", [{"to": [0.0, 0.0]}], dock=None, autonomous=True)
+        assert out["ok"], out
+        assert await _settle(lambda: not event_walk.walking(), 8)
+        return pressed, on, event_walk.current()
 
-    asyncio.run(go())
-    assert event_walk.current().reason == "control_lost"
+    pressed, on, nobodys = asyncio.run(go())
+    assert on and pressed.pressed and pressed.reason == "staff"
+    assert not nobodys.pressed and nobodys.reason == "control_lost"
 
 
 def test_a_walk_stops_when_the_robot_face_goes_away(event, said, monkeypatch):
@@ -1389,8 +1400,8 @@ def test_an_event_walk_asks_for_patience_and_nothing_else_does(event, monkeypatc
         await event_host.go_spot("reception")
         doc = _steps_written()
         assert doc["events"] is True and doc["patience_s"] == event_walk.PATIENCE_S
-        assert doc["min_quality"] == event_walk.MIN_QUALITY
-        assert doc["min_fit"] == event_walk.MIN_FIT
+        assert doc["min_quality"] == event_walk.WALK_MIN_QUALITY
+        assert doc["min_fit"] == event_walk.WALK_MIN_FIT
 
     asyncio.run(go())
     route = json.loads(TRACKED.read_text(encoding="utf-8"))
@@ -1415,6 +1426,99 @@ def test_dock_pose_recovery_takes_the_lidars_word(event, tmp_path, monkeypatch):
     asyncio.run(go())
 
 
+@pytest.mark.parametrize("breaks", ["approach", "live", "roam", "all"])
+def test_the_red_stop_stops_the_walk_whatever_else_raises(event, monkeypatch, breaks):
+    """Review 27 Nov #7: walking up to guests, the live window and the roam were turned off first, unguarded -- one
+    exception there and the walk's stop never ran. The walk is stopped whatever the others do, and each of them still
+    gets its turn."""
+    from app import event_roam, event_tour, face_approach
+
+    calls = []
+
+    def boom(what):
+        def raiser(*a, **k):
+            calls.append(what)
+            raise RuntimeError(what)
+        return raiser
+
+    async def walk_stop(reason):
+        calls.append(("walk", reason))
+        return True
+
+    async def roam_stop(why):
+        calls.append("roam")
+        if breaks in ("roam", "all"):
+            raise RuntimeError("roam")
+
+    monkeypatch.setattr(face_approach, "_turn_off", boom("approach") if breaks in ("approach", "all")
+                        else lambda why: calls.append("approach"))
+    monkeypatch.setattr(event_host, "live_close", boom("live") if breaks in ("live", "all")
+                        else lambda why: calls.append("live"))
+    monkeypatch.setattr(event_roam, "stop", roam_stop)
+    monkeypatch.setattr(event_walk, "stop", walk_stop)
+    monkeypatch.setattr(event_tour, "stop", lambda why: calls.append("tour") or True)
+    out = asyncio.run(event_host.stop())
+    assert out == {"ok": True, "stopped": True, "tour_stopped": True}, out
+    assert calls == ["approach", ("walk", "staff"), "live", "roam", "tour"], calls
+
+
+def test_dock_pose_with_the_boards_q_under_the_walks_bar_is_not_ok(event, tmp_path, monkeypatch):
+    """Review 27 Nov #5: the normal path said ok whatever Q read back (the box view's path has read it since that
+    morning): under the walk's own bar (Q 40) the phone says so -- written all the same, never "ok"."""
+    script = tmp_path / "fake_walk.py"
+    monkeypatch.setattr(event_walk, "SCRIPT", script)
+    monkeypatch.setattr(event_walk, "_python", lambda: sys.executable)
+    script.write_text("print('@@ {\"dock_pose\": true, \"fit\": 0.7, \"q\": 31}')", encoding="utf-8")
+    out = asyncio.run(event_host.dock_pose())
+    assert out["ok"] is False and out["error"] == "dock_low_q" and out["q"] == 31 and out["written"] is True, out
+    assert "Q 31 ต้องได้ 40" in out["error_th"]
+    script.write_text("print('@@ {\"dock_pose\": true, \"fit\": 0.7, \"q\": 40}')", encoding="utf-8")
+    assert asyncio.run(event_host.dock_pose()) == {"ok": True, "fit": 0.7, "q": 40}
+
+
+@pytest.mark.parametrize("busy", ["tour", "pressing", "order_pressing", "order_running"])
+def test_the_dock_pose_and_its_search_wait_for_a_card(event, tmp_path, monkeypatch, busy):
+    """Review 27 Nov #3: between a card's legs (a handshake) "ตั้งตำแหน่งที่แท่น" held the board's pose 25-70 s, the next
+    leg was refused pose_busy and card 1 ended. Refused while a card runs or is pressed, or the ceremony order presses
+    or runs a step -- before any search."""
+    from app import event_order, event_tour
+
+    launched = []
+
+    async def board_once(dock, *flags, timeout=0):
+        launched.append(flags)
+        return {"dock_pose": True, "fit": 0.7, "q": 73, "dock_find": True, "ok": True}
+
+    monkeypatch.setattr(event_walk, "_board_once", board_once)
+    if busy == "tour":
+        monkeypatch.setattr(event_tour, "active", lambda: True)
+    elif busy == "pressing":
+        monkeypatch.setitem(event_tour._PRESSING, "n", 1)
+    elif busy == "order_pressing":
+        monkeypatch.setitem(event_order.STATE, "pressing", object())
+    else:
+        monkeypatch.setattr(event_order, "_scenes", lambda: None)
+        monkeypatch.setitem(event_order.STATE, "marks", {"2_1": {"state": "running"}})
+    out = asyncio.run(event_host.dock_pose())
+    assert out["ok"] is False and out["error"] == "card_running", out
+    assert "กดหยุดสีแดง" in out["error_th"]
+    dock = event_host.dock_doc(event_host.load())
+    assert asyncio.run(event_walk.find_dock_pose(dock, set_it=False))["error"] == "card_running"
+    assert launched == [] and not event_walk.pose_busy()
+
+
+def test_the_dock_pose_goes_when_no_card_runs(event, monkeypatch):
+    launched = []
+
+    async def board_once(dock, *flags, timeout=0):
+        launched.append(flags)
+        return {"dock_pose": True, "fit": 0.7, "q": 73}
+
+    monkeypatch.setattr(event_walk, "_board_once", board_once)
+    assert asyncio.run(event_host.dock_pose()) == {"ok": True, "fit": 0.7, "q": 73}
+    assert launched == [("--set-dock-pose",)]
+
+
 def test_the_staff_page_offers_the_way_back_and_is_honest_when_cut_off():
     page = (ROOT / "client" / "event-control.html").read_text(encoding="utf-8")
     for needle in ("/event/resume", "/event/dock-pose", "lampBattery", "lampFix", "E-stop"):
@@ -1425,10 +1529,12 @@ def test_the_staff_page_offers_the_way_back_and_is_honest_when_cut_off():
     assert '"/event/resume"' in server and '"/event/dock-pose"' in server
 
 
-def test_the_event_app_opens_itself_after_a_boot_and_the_sales_app_does_not():
+def test_the_event_app_opens_itself_after_a_boot():
     """4 Nov: Android reset, "แอป Emma ไม่เปิดเอง" -- no app = no server = no staff
-    page, and nobody at the event holds an adb cable. The event build only: a plain
-    build is the sales room's app and must not start doing this after a pull."""
+    page, and nobody at the event holds an adb cable. Through the event build's own
+    overlay, never src/main (the base of the ceremony build too). The sales app opens
+    itself as well since 3 Dec 2026 (its own overlay, src/sales); which build gets which
+    is test_emma_robot_android_app.py's test_only_the_sales_and_event_builds_open_themselves_after_a_boot."""
     app = ROOT / "apps" / "emma-robot-android" / "app"
     gradle = (app / "build.gradle").read_text(encoding="utf-8")
     main = (app / "src" / "main" / "AndroidManifest.xml").read_text(encoding="utf-8")
@@ -1694,6 +1800,51 @@ def test_a_walk_stopped_while_the_pageant_comes_down_asks_no_rest(event, said, m
     out = asyncio.run(event_host.go_spot("reception"))
     assert out["ok"] is False and not event_walk.walking()
     assert asked == [], asked
+
+
+def test_a_rest_refused_for_a_request_still_pending_is_asked_again(event, said, monkeypatch):
+    """Review 27 Nov #4: a replaced walk's rest still pending on the call (one body request per call) answered the next
+    walk's rest `request_pending` -- asked once, and that walk ended arm_not_rest. It is asked again while the pending
+    one can still answer (the rest's ack timeout), then she walks."""
+    import time as _time
+
+    from app import robot_body, robot_face_link
+
+    _walker(monkeypatch, ARRIVES)
+    asked = _arm(monkeypatch)
+    left = {"n": 2}
+
+    async def request(session, kind, payload, timeout):
+        asked.append((kind, payload))
+        if left["n"] > 0:
+            left["n"] -= 1
+            return {"accepted": False, "reason": "request_pending"}
+        robot_body.STATE.update(last_action="rest", state="done", reason=None, at=_time.time())
+        return {"accepted": True, "reason": None}
+
+    monkeypatch.setattr(robot_face_link, "request", request)
+    monkeypatch.setattr(event_walk, "REST_COOLDOWN_EVERY_S", 0.01)
+    out = asyncio.run(event_host.go_spot("reception"))
+    assert out["ok"] is True, out
+    assert asked == [("body", {"action": "rest"})] * 3
+
+
+def test_a_request_pending_for_ever_is_still_no_walk(event, said, monkeypatch):
+    from app import robot_face_link
+
+    _walker(monkeypatch, ARRIVES)
+    asked = _arm(monkeypatch)
+
+    async def request(session, kind, payload, timeout):
+        asked.append((kind, payload))
+        return {"accepted": False, "reason": "request_pending"}
+
+    monkeypatch.setattr(robot_face_link, "request", request)
+    monkeypatch.setattr(event_walk, "REST_COOLDOWN_EVERY_S", 0.01)
+    monkeypatch.setattr(event_walk, "_rest_ack_timeout", lambda: 0.05)
+    out = asyncio.run(event_host.go_spot("reception"))
+    assert out["ok"] is False and out["error"] == "arm_not_rest" and not event_walk.walking()
+    assert len(asked) >= 2
 
 
 def test_busy_is_not_asked_out_like_the_cooldown(event, said, monkeypatch):
@@ -2015,7 +2166,8 @@ def test_a_walks_own_watch_stops_that_walk_and_no_other(slow_rest, monkeypatch):
     monkeypatch.setattr(settings, "event_walk_heartbeat_s", 0.3)
 
     async def go():
-        assert (await event_walk.start("stage_centre", "กลางเวที", STEPS, dock=None))["ok"]
+        # a walk nobody pressed: the page's silence stops only those since 27 Nov
+        assert (await event_walk.start("stage_centre", "กลางเวที", STEPS, dock=None, autonomous=True))["ok"]
         first = event_walk.current()
         other = event_walk.Run("beside_host", "ข้างพิธีกร")
         other.state, other.launching, other.proc = "walking", True, _Proc()

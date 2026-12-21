@@ -143,8 +143,37 @@ def heard_ok(session, action: str) -> bool:
     if caption is None:
         return False
     if not rc.heard_matches(action, _heard_words(caption.text)):
-        return False
+        # said in two breaths (robot 7 Dec: "ยก แขน" ... "ซ้าย" 3 s later, refused four times):
+        # the newest with the one before, read as one sentence (heard.joined_caption) -- only when
+        # the newest just completes it (a side, a part, politeness: rc.completes_a_command; review
+        # 8 Dec: "ยกแขนซ้าย" + "ไม่ต้องแล้ว" moved) and the first was not a yes/no question
+        joined = heard.joined_caption(session)
+        if (joined is None
+                or not rc.completes_a_command(_heard_words(caption.text), action, _heard_words(joined.parts[0]))
+                or rc.asks_yes_no([w.lower() for w in _heard_words(joined.parts[0])])
+                or not rc.heard_matches(action, _heard_words(joined.text))):
+            return False
+        caption = joined
     return heard.consume(session, caption)
+
+
+def _wave_as_greeting(session, action: str) -> str:
+    """"โบกมือ" plays the greeting wave while the robot has no wave of its own (owner 8 Dec: "ท่าทาง
+    ที่พนักงานลองสั่ง ทำเลย" -- robot 7 Dec 16:37 "โบกมือ" -> wave, needs_mapping). `wave` is a pose
+    recorded in the app's studio and none is; group 3 ("ยกแขนทักทาย", verified 11 Sep) is a raised,
+    greeting arm, and its heard guard takes โบก too. Only when the robot's own caps say wave cannot
+    play and greet_arm can -- a wave recorded later plays itself -- and only for a guest's voice."""
+    if action != "wave" or session is None:
+        return action
+    caps = robot_face_link.caps(session, "body")
+    if not caps or caps.get("enabled") is not True:
+        return action
+    allow = caps.get("allow_direction_known") is True
+    gestures = caps.get("gestures") or {}
+    if _playable(gestures.get("wave"), allow) or not _playable(gestures.get("greet_arm"), allow):
+        return action
+    _record("body_alias", action="greet_arm", asked="wave")
+    return "greet_arm"
 
 
 def _server_gate(action: str) -> bool:
@@ -193,7 +222,14 @@ def _refuse(session, action: str, hardware: str, reason: str, *,
         text = ("ท่า%sยังไม่ได้ตั้งค่าบนตัวหุ่น ห้ามบอกว่าทำแล้ว ให้บอกตรงๆ ว่ายังทำท่านี้ไม่ได้ "
                 "ท่าที่ทำได้ตอนนี้คือ %s" % (th, _labels_th(avail)))
     elif reason in ("busy", "cooldown", "rate_limited"):
-        text = "หุ่นยังทำท่าก่อนหน้าไม่จบ ห้ามสั่งซ้ำเอง ให้บอกให้รอสักครู่"
+        # Robot 28 Nov (Emma Event): "ยกแขนซ้าย" came back `cooldown` and she said
+        # "รอสักครู่นะคะ ดิฉันกำลังดำเนินการตามคำสั่งค่ะ" -- the gesture is NOT
+        # queued (the app refused it; nothing retries it), so "wait" read as
+        # "it is coming". Her phrase quoted short, the way this model follows.
+        text = ("ท่า%sยังไม่ได้ทำ เพราะ%s ท่านี้จะไม่ทำเองทีหลัง ห้ามสั่งซ้ำเอง "
+                "ห้ามบอกว่าทำแล้วหรือกำลังทำ ห้ามพูดว่า 'กำลังดำเนินการ' "
+                "ให้บอกตรงๆ ว่ายังทำท่านี้ไม่ได้ตอนนี้ รอสักครู่แล้วสั่งใหม่ได้"
+                % (th, rc.body_reason_th(reason)))
     elif reason == "navigating":
         text = "หุ่นกำลังเดินอยู่ จึงขยับแขนไม่ได้เพื่อความปลอดภัย ให้บอกตรงๆ"
     elif reason == "nav_unknown":
@@ -265,6 +301,8 @@ async def _request(action: str, session, *, by: str | None = None) -> dict:
         return _result(str(action)[:32], "refused", "bad_request",
                        "ไม่มีท่านี้ในรายการ ห้ามบอกว่าทำแล้ว ให้บอกตรงๆ ว่าทำท่านี้ไม่ได้")
     stop = action == "stop"
+    if not staff:
+        action = _wave_as_greeting(session, action)
 
     # 2. the server's keys — a stop skips them: the state of a switch must
     #    never be the reason somebody cannot stop a machine (/arm's rule).

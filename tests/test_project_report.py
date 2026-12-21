@@ -478,12 +478,20 @@ def test_the_tracked_english_faq_file_is_well_formed():
     assert isinstance(aliases, list) and aliases
     deny = [str(t).lower() for t in json.loads(TRACKED_MANIFEST.read_text(encoding="utf-8"))["deny_terms"] if t]
     for item in aliases:
-        assert isinstance(item, dict) and set(item) == {"th", "en"}, item
+        # "ask" (11 Dec): the question the other ways guests put it, any
+        # language; "chapter": a question of another chapter than the FAQ's.
+        assert isinstance(item, dict) and {"th"} < set(item) <= {"th", "en", "ask", "chapter"}, item
         assert isinstance(item["th"], str) and item["th"].strip(), item
-        assert isinstance(item["en"], list) and item["en"], item
-        for en in item["en"]:
-            assert isinstance(en, str) and en.strip(), item
-            assert not any(term in en.lower() for term in deny), (en, "an overruled term in English")
+        assert item.get("en") or item.get("ask"), item
+        for text in (item.get("en") or []) + (item.get("ask") or []):
+            assert isinstance(text, str) and text.strip(), item
+            assert not any(term in text.lower() for term in deny), (text, "an overruled term in English")
+    # one phrasing under two questions settles neither (project_report.faq_exact)
+    said: dict[str, set] = {}
+    for item in aliases:
+        for text in (item.get("en") or []) + (item.get("ask") or []):
+            said.setdefault(project_report._as_asked(text), set()).add(item["th"])
+    assert not {s: th for s, th in said.items() if len(th) > 1}
 
 
 def test_every_tracked_english_question_names_a_served_thai_question():
@@ -499,11 +507,15 @@ def test_every_tracked_english_question_names_a_served_thai_question():
     if not chapter.is_file():
         pytest.skip(f"{chapter} is not on this machine (gitignored personal-docs): NOT checked that the "
                     "English questions still name served Thai questions of the approved FAQ")
-    assert hashlib.sha256(chapter.read_bytes()).hexdigest() == manifest["files"]["19_faq.md"], \
-        "the approved FAQ chapter changed since its pin: it is not served, so no English question is"
-    served = {p["q"] for p in project_report._faq_pairs(chapter.read_text(encoding="utf-8"), "19_faq.md",
-                                                         manifest["deny_terms"])}
-    stale = [item["th"] for item in data["aliases"] if item["th"] not in served]
+    served = {}
+    for name in {item.get("chapter") or data["chapter"] for item in data["aliases"]}:
+        path = chapter.with_name(name)
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == manifest["files"][name], \
+            f"{name} changed since its pin: it is not served, so no question of it is"
+        served[name] = {p["q"] for p in project_report._faq_pairs(path.read_text(encoding="utf-8"), name,
+                                                                  manifest["deny_terms"])}
+    stale = [item["th"] for item in data["aliases"]
+             if item["th"] not in served[item.get("chapter") or data["chapter"]]]
     assert stale == [], f"{len(stale)} English question(s) name a Thai question the served FAQ no longer has"
 
 
@@ -658,3 +670,72 @@ def test_a_question_about_one_room_type_never_gets_anothers_answer(report, monke
     assert project_report.faq("2-Bedroom ขนาดเท่าไร มีกี่ห้อง") == []
     # the guard leaves a question that names no type alone
     assert project_report.faq("สระว่ายน้ำกลางโครงการยาวเท่าไร")
+
+
+def test_a_faq_question_goes_with_the_answer_the_cut_took():
+    """8 Dec: "ห้องมุม" got a passage of two bare questions -- their answers carried the corner
+    premium and the sold count, the questions stayed. 111 of 1,521 questions measured got one."""
+    text = ("**ถาม:** ห้องมุมแพงกว่าไหม  \n**ตอบ:** บวกเพิ่ม 100,000 บาท\n\n"
+            "**ถาม:** สระยาวเท่าไร  \n**ตอบ:** ประมาณ 155 เมตร ตามแบบ\n\n"
+            "**Q:** Is there a promotion now?  \n**A:** The net price is THB 2,190,000.\n\n"
+            "**ถาม:** ห้องเหลือกี่ห้อง  \n\n**ตอบ:** ห้องว่างแพงกว่าห้องขายแล้ว\n"
+            "**ถาม:** ห้องจะเหมือนแปลนไหม  \n## 19.5 หัวข้อถัดไป\n**ตอบ:** ไปรษณีย์ 120 บาท\n"
+            "**ถาม:** ไปหาดใกล้ Thermal Galaxy ไหม  \n**ตอบ:** ใกล้ค่ะ\n")
+    out = project_report.clean(text, ["Thermal Galaxy"])
+    assert "แพงกว่าไหม" not in out and "Is there a promotion" not in out
+    assert "ห้องเหลือกี่ห้อง" not in out, "a blank line between them is still one question and answer"
+    assert "**ถาม:** สระยาวเท่าไร" in out and "155 เมตร" in out
+    assert "ห้องจะเหมือนแปลนไหม" in out, "a heading closes the question: the money line after it is not its answer"
+    assert "Thermal Galaxy" not in out and "ใกล้ค่ะ" not in out
+    # a cut prose line between a cut question and its answer does not free the answer (review 8 Dec)
+    out = project_report.clean("**ถาม:** ไปหาดใกล้ Thermal Galaxy ไหม  \nค่าเดินทาง 50 บาท\n**ตอบ:** ใกล้ค่ะ",
+                               ["Thermal Galaxy"])
+    assert "ใกล้ค่ะ" not in out
+    # an answer the cut keeps keeps its question, and a question's own answer is all it takes
+    assert project_report.clean("**ถาม:** สระยาวเท่าไร  \n**ตอบ:** ประมาณ 155 เมตร", []).count("**") == 4
+
+
+def test_the_corner_answer_keeps_its_windows_and_loses_only_its_premium():
+    """Live 8 Dec: "ห้องมุมดีกว่าห้องธรรมดายังไง" -> "ได้รับแสงธรรมชาติและระบายอากาศได้ดีกว่า", the claim
+    the report refuses -- its answer had gone whole with the premium at its end. Read off the real
+    chapter, so a reworded line shows up here."""
+    real = json.loads(TRACKED_MANIFEST.read_text(encoding="utf-8"))
+    path = project_report.ROOT / real["folder"] / "19_faq.md"
+    if not path.is_file():
+        pytest.skip(f"{path} is not on this machine (gitignored personal-docs): NOT checked that the corner "
+                    "answer is served without its premium")
+    chapter = path.read_text(encoding="utf-8")
+    pairs = {p["q"]: p["a"] for p in project_report._faq_pairs(chapter, "19_faq.md", real["deny_terms"])}
+    answer = pairs["ห้องมุมดีกว่าห้องธรรมดาอย่างไร"]
+    assert "หน้าต่างด้านข้าง" in answer and "ไม่ได้รับประกันว่าแสงหรือลมจะดีกว่า" in answer
+    assert "บาท" not in answer and "100,000" not in answer and "ราคา" not in answer
+    # live 8 Dec, 3 of 3: "เอกสารไม่ได้ระบุว่า..." -- said the guest's way, the same "not guaranteed"
+    assert "เอกสารไม่ได้ระบุ" not in answer
+    # the 217 answer keeps its count and split, not the writer's note that the price adds on (review 8 Dec)
+    count = pairs["ห้องมุม (Corner) มีกี่ห้อง อยู่อาคารไหน"]
+    assert "217" in count and "A 41" in count and "Studio 52" in count
+    assert "บวกราคาเพิ่ม" not in count and "ตอบลูกค้า" not in count
+    # the premium elsewhere still takes its whole line
+    assert project_report.clean("**ตอบ:** ห้องมุมตามระบบราคาบวกเพิ่ม 100,000 บาทจากห้องรูปแบบเดียวกัน", []) == ""
+
+
+def test_corner_questions_in_english_reach_the_reports_corner_answers(monkeypatch):
+    """"Do you have corner units?" handed off in English 3 times of 3 (live 8 Dec): no English
+    phrasing named the corner FAQ but its long first one, and none the "better" one."""
+    real = json.loads(TRACKED_MANIFEST.read_text(encoding="utf-8"))
+    if not (project_report.ROOT / real["folder"] / "19_faq.md").is_file():
+        pytest.skip("the approved report is not on this machine (gitignored personal-docs): NOT checked that "
+                    "English corner questions reach its corner answers")
+    monkeypatch.setattr(project_report, "manifest_path", lambda project_id=None: TRACKED_MANIFEST)
+    project_report.reset()
+    try:
+        hits = project_report.faq("Do you have corner units?")
+        assert hits and "217" in hits[0]["text"]
+        better = project_report.faq("What is better about a corner unit?")
+        assert better and "หน้าต่างด้านข้าง" in better[0]["text"] and "บาท" not in better[0]["text"]
+    finally:
+        project_report.reset()
+    aliases = json.loads(TRACKED_FAQ_EN.read_text(encoding="utf-8"))["aliases"]
+    named = {a["th"]: a.get("en") or [] for a in aliases}
+    assert "Do you have corner units?" in named["ห้องมุม (Corner) มีกี่ห้อง อยู่อาคารไหน"]
+    assert "What is better about a corner unit?" in named["ห้องมุมดีกว่าห้องธรรมดาอย่างไร"]

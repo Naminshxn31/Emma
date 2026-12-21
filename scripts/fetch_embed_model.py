@@ -36,13 +36,13 @@ sys.path.insert(0, str(ROOT))
 from app import embed_onnx  # noqa: E402  (pins only; stdlib at import)
 
 
-def fetch(name: str, dest: Path, force: bool) -> None:
-    _path, digest, size = embed_onnx.FILES[name]
+def fetch(name: str, dest: Path, force: bool, spec=None) -> None:
+    _path, digest, size = (spec.files if spec else embed_onnx.FILES)[name]
     target = dest / name
     if not force and target.is_file() and embed_onnx.sha256_file(target) == digest:
         print("already there (sha256 ok): %s" % target)
         return
-    url = embed_onnx.url(name)
+    url = embed_onnx.url(name, spec)
     print("downloading %s (%.0f MB)" % (url, size / 1e6))
     # Beside and rename, verified first: a half-written model is worse than
     # a missing one -- missing is "lexical search, logged"; half-written was a
@@ -67,11 +67,22 @@ def fetch(name: str, dest: Path, force: bool) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--force", action="store_true", help="download even if a verified copy exists")
+    # Xenova/bge-m3-int8 (9 Dec): the robot's model when robot.env names it. It has
+    # no sentence-transformers twin, so this PC needs it too -- the robot's index
+    # caches are built here (robot_server.refresh_faq_cache).
+    ap.add_argument("--model", default=embed_onnx.MODEL,
+                    help="EMBED_LOCAL_MODEL to fetch (default MiniLM; or %s)" % embed_onnx.BGE_M3_INT8.model)
     args = ap.parse_args()
-    dest = embed_onnx.DIR
+    spec = embed_onnx.spec_for(args.model)
+    if spec is None:
+        ap.error("no pinned ONNX export for %s" % args.model)
+    if args.model == embed_onnx.MODEL:
+        spec, dest = None, embed_onnx.DIR
+    else:
+        dest = spec.directory
     dest.mkdir(parents=True, exist_ok=True)
-    for name in embed_onnx.FILES:
-        fetch(name, dest, args.force)
+    for name in (spec.files if spec else embed_onnx.FILES):
+        fetch(name, dest, args.force, spec)
     print("done: %s" % dest)
     print("robot: python scripts/robot_server.py deploy  (the robot downloads the same pinned files)")
     return 0

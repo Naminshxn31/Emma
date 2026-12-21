@@ -1485,15 +1485,15 @@ function showUnitList(r) {
   card.className = '';
   const title = document.createElement('div');
   title.className = 'uRoom';
-  // total = exact count from the sales system; without it the list is a
-  // sample and the '+' says so — the cap spoken as the total was a real bug.
-  title.textContent = r.total ? ('ห้องว่าง ' + r.total + ' ห้อง')
-    : ('ห้องว่าง ' + (r.count || 0) + (r.capped ? '+' : '') + ' ห้อง');
+  // No number of rooms on this screen (owner 12 Oct: never how many are left;
+  // review 29 Nov: it read "ห้องว่าง N ห้อง" to whoever stood at the stage).
+  // Whether it is every room or a sample stays, in words.
+  title.textContent = 'ห้องว่างตอนนี้';
   card.appendChild(title);
   const note = document.createElement('div');
   note.className = 'uWho';
   note.textContent = 'สถานะสดจากระบบผังขาย ณ ตอนนี้'
-    + (r.capped ? ' · แสดงตัวอย่างคละขนาด' : '');
+    + (r.capped ? (r.buildings ? ' · ตัวอย่างจากแต่ละอาคาร' : ' · แสดงตัวอย่างคละขนาด') : '');
   card.appendChild(note);
   card.appendChild(Object.assign(document.createElement('hr'), { className: 'uRule' }));
   // Cards in a grid, not rows: this screen is read from standing distance,

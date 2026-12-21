@@ -132,9 +132,14 @@ def run(*a, **k):
 def test_the_tracked_file_is_valid_and_both_devices_are_the_staffs_today():
     """The shipped file names the lobby's lights and curtains, both `manual` (nobody knows yet what drives
     them): on every machine, nothing is in use, whatever the switch says."""
-    assert vd.problems() == [] and set(vd.devices()) == {"lobby_lights", "lobby_curtains"}
-    assert all(d.adapter == "manual" for d in vd.devices().values())
-    assert not vd.in_use("lobby_lights") and not vd.in_use("lobby_curtains")
+    # + card 1's two curtains (owner 26 Nov ~17:30: left / right, their own RF codes on the venue's RM4 pro) -- broadlink,
+    # sent only by card 1 with its own Config (app/event_tour.py `_curtain_send`); scene 8's two stay the staff's
+    assert vd.problems() == [] and set(vd.devices()) == {"lobby_lights", "lobby_curtains", "lobby_curtain_left",
+                                                         "lobby_curtain_right"}
+    assert all(d.adapter == "manual" for k, d in vd.devices().items() if k in ("lobby_lights", "lobby_curtains"))
+    assert all(vd.devices()[k].adapter == "broadlink" and set(vd.devices()[k].codes) == {"open", "close"}
+               for k in ("lobby_curtain_left", "lobby_curtain_right"))
+    assert not any(vd.in_use(k) for k in vd.devices())                  # VENUE_DEVICES off: nothing of scene 8 in use
     on = replace(vd.Config.from_settings(), enabled=True)
     assert not vd.in_use("lobby_lights", on)                       # manual: still the staff's tick
     raw = json.loads((ROOT / "data" / "events" / "venue_devices.json").read_text(encoding="utf-8"))

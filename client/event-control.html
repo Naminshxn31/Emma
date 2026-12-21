@@ -68,6 +68,11 @@
   .lamp.on i { background: var(--ok); }
   .lamp.off i { background: var(--bad); }
   .lamp.warn i { background: var(--warn); }
+  /* the lobby's lights and the big screen under the lamps (owner 26 Nov ~11:00, renderLinks) */
+  .links { display: grid; gap: 4px; font-size: 13px; color: var(--soft); }
+  .lrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  .lrow b { font-weight: 700; }
+  .lamp.dark i { background: transparent; border: 2px solid var(--soft); box-sizing: border-box; }
   /* one warning a line (pre-line): five of them joined by " · " read as one sentence nobody finished */
   .banner { border-radius: 12px; padding: 10px 12px; font-size: 14px; background: var(--warn-soft); color: var(--warn); white-space: pre-line; }
   .banner.bad { background: var(--bad); color: var(--bad-ink); }
@@ -141,6 +146,11 @@
   }
   button.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
   button.confirm { background: var(--warn); color: #fff; font-weight: 600; }
+  a.btnlink {
+    display: inline-flex; align-items: center; min-height: 48px; padding: 0 16px; border-radius: 12px;
+    background: var(--chip); color: var(--ink); text-decoration: none; font-weight: 600;
+  }
+  a.btnlink.primary { background: var(--warn); color: var(--bg); }   /* (text in the ground colour: white on the dark theme's light amber cannot be read) */
   button:disabled { opacity: .45; cursor: default; }
   .stops { display: flex; flex-wrap: wrap; gap: 6px; }
   .stops button { min-height: 44px; padding: 0 12px; font-size: 14px; }
@@ -227,6 +237,13 @@
       <span class="lamp" id="lampFix"><i></i><span id="fixText">ตำแหน่ง ?</span></span>
       <span class="lamp" id="lampNet"><i></i><span id="netText">เน็ต ?</span></span>
     </div>
+    <!-- 26 Nov ~11:00 (owner: "ไฟล็อบบี้ชั้น 1 ดับ ไม่เห็นบอกสถานะเลย" / "สถานะการเชื่อมจอด้วย ไม่งั้นเราจะรู้ได้ยังไง"): what each
+         of the lobby's light switches last read back (`lights`, read-only) and whether a big screen is connected now
+         (`screen_link`). Drawn by renderLinks. -->
+    <div class="links" id="linksBox" hidden>
+      <div class="lrow" id="lightsRow" hidden><b>ไฟล็อบบี้</b><span class="lrow" id="lightsList"></span></div>
+      <div class="lrow" id="screenRow" hidden><b>จอใหญ่</b><span class="lrow" id="screenList"></span></div>
+    </div>
     <div class="banner" id="banner" hidden></div>
   </header>
 
@@ -244,7 +261,9 @@
       <button id="resumeBtn" type="button" class="primary" hidden>เดินต่อ</button>
       <button id="homeBtn" type="button" hidden>กลับแท่น</button>
       <button id="dockPoseBtn" type="button" hidden>ตั้งตำแหน่งที่แท่น</button>
+      <a id="driveLink" class="btnlink" hidden href="/event/drive-page?back=/event-control">บังคับเอง</a>
     </div>
+    <div class="sub" id="driveWhy" hidden></div>
     <details class="tail" id="walkTailBox" hidden><summary>รายละเอียดการเดิน</summary><pre id="walkTail"></pre></details>
   </section>
 
@@ -289,7 +308,7 @@
   <h2>ฉากตามลำดับ</h2>
   <div class="scenes" id="scenes"></div>
   <p class="note">กดปุ่มเริ่มของช่องนั้นสองครั้ง · ฉากที่มีจุดหมาย หุ่นจะเดินไปเอง แล้ว Emma พูดเมื่อถึง ·
-    เปิดหน้านี้ค้างไว้ระหว่างหุ่นเดิน — ปิดหน้าหรือล็อกจอ หุ่นจะหยุดเอง</p>
+    เปิดหน้านี้ค้างไว้ระหว่างหุ่นเดิน — ถ้ามือถือหลุดหรือไวไฟหาย การเดินที่กดไว้เดินต่อจนจบ (เดินวน/เดินเข้าทักหยุด) — หยุดตอนนั้นใช้ E-stop หรือปุ่ม B บนตัวหุ่น</p>
 
   <!-- One thing at a time (owner 14 Nov: "ทำหน้าปุ่มกดยัง ทำแบบ manual"): a scene's box does its walk,
        its line and its gesture at once; here staff press ONE (renderManual). Ids only, never words. -->
@@ -483,7 +502,53 @@
       : 'เน็ต ?';
     return level;
   }
+  // ---- the lobby's lights and the big screen (owner 26 Nov ~11:00: "ไฟล็อบบี้ชั้น 1 ดับ ไม่เห็นบอกสถานะเลย" / "สถานะการเชื่อม
+  // จอด้วย ไม่งั้นเราจะรู้ได้ยังไง"): `lights` = what each switch last read back (Switch.GetStatus, read-only -- "ไม่ตอบ" = the
+  // switch did not answer); `screen_link` = a big screen (/mirror) connected now, and on the cards page whether card 1's
+  // reveal can play. "?" while this phone cannot reach the robot: the last poll is not now.
+  var LIGHT_TH = { on: 'เปิด', off: 'ปิด', no_answer: 'ไม่ตอบ', unknown: 'ยังไม่ได้อ่าน' };
+  function linkLamp(text, cls) {
+    var span = document.createElement('span');
+    span.className = 'lamp' + (cls ? ' ' + cls : '');
+    span.appendChild(document.createElement('i'));
+    span.appendChild(document.createTextNode(text));
+    return span;
+  }
+  function renderLinks(s, online) {
+    var lights = s && s.lights, scr = s && s.screen_link;
+    $('lightsRow').hidden = !lights;
+    $('screenRow').hidden = !scr;
+    $('linksBox').hidden = !lights && !scr;
+    var list = $('lightsList');
+    list.textContent = '';
+    ((lights && lights.switches) || []).forEach(function (w) {
+      var st = online ? w.state : null;
+      var text = w.name_th + ' ' + (st ? (LIGHT_TH[st] || st) : '?');
+      if (st && w.age_s != null && w.age_s > 30) text += ' (อ่านเมื่อ ' + Math.round(w.age_s) + ' วิก่อน)';
+      list.appendChild(linkLamp(text, st === 'on' ? 'on' : st === 'off' ? 'dark' : st === 'no_answer' ? 'off' : ''));
+    });
+    var sl = $('screenList');
+    sl.textContent = '';
+    if (!scr) return;
+    if (!online) { sl.appendChild(linkLamp('?', '')); return; }
+    if (!scr.connected) {
+      sl.appendChild(linkLamp('ไม่ได้เชื่อม — เปิดหน้าจอใหญ่บนเครื่องจอ', 'off'));
+    } else {
+      var bits = [scr.count > 1 ? 'เชื่อมอยู่ ' + scr.count + ' จอ' : 'เชื่อมอยู่'];
+      if (scr.aloud === 0) bits.push('ไม่มีจอเปิดเสียง');
+      else if (scr.aloud) bits.push('เสียงออก');
+      sl.appendChild(linkLamp(bits.join(' · ') + (scr.small_only ? ' — แต่มีแค่จอเล็ก (มือถือ/แท็บเล็ต)' : ''),
+                              scr.small_only ? 'warn' : 'on'));
+    }
+    var d = scr.debut;
+    if (d) {
+      sl.appendChild(linkLamp(d.ok ? 'พร้อมเล่นเปิดตัว' + (d.why_th ? ' (' + d.why_th + ')' : '')
+                                   : 'ยังไม่พร้อมเปิดตัว: ' + (d.why_th || d.code), d.ok ? (d.why_th ? 'warn' : 'on') : 'off'));
+    }
+  }
+
   function renderLamps(s, online) {
+    renderLinks(s, online);
     lamp('lampFace', !!(s.face && s.face.connected));
     lamp('lampCall', !!(s.face && s.face.event_call));
     lamp('lampWalk', !!(s.walk && s.walk.enabled));
@@ -552,8 +617,8 @@
     var offDock = health.known ? (!!health.board && !!health.docking && !onDock) : (!!run && run.state !== 'arrived');
     var home = !moving && offDock;
     $('resumeBtn').hidden = !resume;
-    $('resumeBtn').className = lost ? '' : 'primary';
-    if (resume) $('resumeBtn').textContent = 'เดินต่อไป ' + run.name;
+    $('resumeBtn').className = armed.resume ? 'confirm' : lost ? '' : 'primary';
+    if (resume) $('resumeBtn').textContent = (armed.resume ? 'แตะอีกครั้งเพื่อเดินต่อไป ' : 'เดินต่อไป ') + run.name;
     $('homeBtn').hidden = !home;
     var back = walk && walk.back;
     $('homeBtn').className = armed.home ? 'confirm' : '';
@@ -565,7 +630,29 @@
     $('dockPoseBtn').hidden = moving || !lost;
     $('dockPoseBtn').className = armed.dock ? 'confirm' : 'primary';
     $('dockPoseBtn').textContent = armed.dock ? 'หุ่นอยู่บนแท่นจริง — แตะอีกครั้ง' : 'ตั้งตำแหน่งที่แท่น';
-    $('walkActions').hidden = $('resumeBtn').hidden && $('homeBtn').hidden && $('dockPoseBtn').hidden;
+    renderDrive(state);
+    $('walkActions').hidden = $('resumeBtn').hidden && $('homeBtn').hidden && $('dockPoseBtn').hidden
+      && $('driveLink').hidden;
+  }
+  // "บังคับเอง" (the walking chat's drive console, app/event_drive.py, 26 Nov; never yet on the real robot): a link to
+  // /event/drive-page, shown only when the server says driving is possible (`drive.available` -- no `drive` at all = the
+  // switch EVENT_DRIVE_CONSOLE off). `suggest` = the latest walk is held now or ended short in the last 3 min: said, in
+  // the server's words (`why_th`). After a red stop the app's 60 s latch makes the console refuse for about a minute.
+  function driveHref(d, back) {
+    var url = (d && d.url) || '/event/drive-page';
+    return url + (url.indexOf('?') < 0 ? '?' : '&') + 'back=' + back;
+  }
+  function renderDrive(s) {
+    var d = s && s.drive, show = !!(d && d.available), why = show && !!d.suggest && !!d.why_th;
+    var a = $('driveLink');
+    a.hidden = !show;
+    if (show) {
+      a.href = driveHref(d, '/event-control');
+      a.className = 'btnlink' + (d.suggest || d.active ? ' primary' : '');
+      a.textContent = d.active ? 'บังคับเอง (มีคนบังคับอยู่)' : 'บังคับเอง';
+    }
+    $('driveWhy').hidden = !why;
+    $('driveWhy').textContent = why ? d.why_th : '';
   }
 
   // ---- the scenes: one numbered box each, in the event file's order ----------------------------
@@ -838,11 +925,15 @@
 
       if (now && sc.stops && sc.stops.length) {
         var stops = el('div', 'stops');
+        // every button that starts a walk takes two taps (review 27 Nov B1: these were one -- a tap meant for the
+        // scroll, or a second phone, walked her)
         sc.stops.forEach(function (id, k) {
           var p = spotById(id);
-          var b = el('button', (k === cur.stop ? 'here' : '') + (p && p.walkable ? '' : ' unset'), p ? p.name_th : id);
+          var sk = 'stop:' + sc.id + ':' + k;
+          var b = el('button', (k === cur.stop ? 'here' : '') + (p && p.walkable ? '' : ' unset') + (armed[sk] ? ' confirm' : ''),
+                     armed[sk] ? 'แตะอีกครั้งเพื่อไป' + (p ? p.name_th : id) : (p ? p.name_th : id));
           b.type = 'button';
-          b.onclick = function () { act('/event/stop-index', { stop: k }, 'ไป' + (p ? p.name_th : id)); };
+          b.onclick = twoTaps(sk, function () { act('/event/stop-index', { stop: k }, 'ไป' + (p ? p.name_th : id)); });
           stops.appendChild(b);
         });
         card.appendChild(stops);
@@ -859,10 +950,14 @@
       go.onclick = twoTaps(goKey, function () { act('/event/scene', { scene: sc.id }, 'เริ่ม' + sc.title_th); });
       card.appendChild(go);
       if (now && sc.stops && sc.stops.length) {
-        var nxt = el('button', 'primary', 'ไปจุดถัดไป');
+        // two taps, and the stop it showed goes with it (`at`): a retry after a press whose answer never came, or a
+        // second phone, used to walk her one table further each time (event_host.next_stop refuses a stale `at`)
+        var nk = 'next:' + sc.id;
+        var atStop = cur.stop;                       // (not `at`: the scene-now index of renderScenes)
+        var nxt = el('button', 'primary' + (armed[nk] ? ' confirm' : ''), armed[nk] ? 'แตะอีกครั้งเพื่อไปจุดถัดไป' : 'ไปจุดถัดไป');
         nxt.type = 'button';
         nxt.disabled = cur.stop >= sc.stops.length - 1;
-        nxt.onclick = function () { act('/event/next', {}, 'ไปจุดถัดไป'); };
+        nxt.onclick = twoTaps(nk, function () { act('/event/next', { at: atStop, scene: sc.id }, 'ไปจุดถัดไป'); });
         var row = el('div', 'row');
         row.appendChild(nxt);
         card.appendChild(row);
@@ -1001,10 +1096,11 @@
       meta.push(p.arrivals ? 'เดินถึงแล้ว ' + p.arrivals + ' ครั้ง' : 'ยังไม่เคยเดินถึงจากหน้านี้');
       row.appendChild(el('div', 'meta', meta.join(' · ')));
       var btns = el('div', 'row');
-      var go = el('button', null, 'ไปที่นี่');
+      var gk = 'spot:' + p.id;                     // two taps: it walks (review 27 Nov B1)
+      var go = el('button', armed[gk] ? 'confirm' : null, armed[gk] ? 'แตะอีกครั้งเพื่อเดินไป' : 'ไปที่นี่');
       go.type = 'button';
       go.disabled = !p.walkable;
-      go.onclick = function () { act('/event/go', { spot: p.id }, 'ไป' + p.name_th); };
+      go.onclick = twoTaps(gk, function () { act('/event/go', { spot: p.id }, 'ไป' + p.name_th); });
       btns.appendChild(go);
       if (!p.dock && !p.follows_th) {
         var save = el('button', armed['list:' + p.id] ? 'confirm' : null,
@@ -1200,7 +1296,7 @@
   $('boxFinish').onclick = twoTaps('box:finish', function () { act('/event/box-finish', {}, 'เดินออกให้ครบ'); });
   $('boxClear').onclick = twoTaps('box:clear', function () { act('/event/box-clear', {}, 'ปลดล็อกแขน'); });
 
-  $('resumeBtn').onclick = function () { act('/event/resume', {}, 'เดินต่อ'); };
+  $('resumeBtn').onclick = twoTaps('resume', function () { act('/event/resume', {}, 'เดินต่อ'); });   // it walks: two taps
   // the way the button says is the way asked for: the server refuses rather than take the other
   $('homeBtn').onclick = twoTaps('home', function () {
     var back = state && state.walk && state.walk.back;
@@ -1280,15 +1376,26 @@
   function renderApproach(a) {
     $('approach').hidden = !(a && a.available);
     if (!a || !a.available) return;
-    var said = { looking: 'กำลังดูว่าใช่คนไหม', planning: 'กำลังเช็คก่อนเดิน', walking: 'กำลังเดินเข้าหาแขก', greeting: 'กำลังทักทาย', checking: 'ถึงแล้ว กำลังมองหน้าแขก' };
+    var said = { looking: 'กำลังดูว่าใช่คนไหม', planning: 'กำลังเช็คก่อนเดิน', walking: 'กำลังเดินเข้าหาแขก', greeting: 'กำลังทักทาย', checking: 'ถึงแล้ว กำลังมองหน้าแขก', returning: 'กำลังเช็คทางกลับจุดประจำ', walking_back: 'กำลังเดินกลับจุดประจำ' };
     $('approachNow').textContent = a.on ? (said[a.phase] || (a.anyone ? 'เปิดอยู่ — เห็นคนยืนแล้วเดินเข้าไปทัก' : 'เปิดอยู่ — รอเห็นแขกที่ลงทะเบียน')) : 'เดินเข้าหาแขก: ปิด';
     var bits = ['แขกที่ลงทะเบียน ' + a.guests + ' คน', 'มุมพื้นที่ ' + a.corners];
     if (a.dry_run) bits.push('ซ้อม: ไม่เดินจริง');
+    // stationed at the lobby's front (owner 3 Dec 2026, FACE_APPROACH_UNATTENDED / _RETURN)
+    if (a.on && a.post) bits.push(a.away ? 'ห่างจุดประจำ — รอเงียบแล้วเดินกลับ' : 'อยู่ที่จุดประจำ');
+    if (a.on && a.unattended) bits.push('ปิดหน้านี้ได้');
     if (a.last && a.last.what === 'would_walk') bits.push('จะเดิน ' + a.last.travel_m + ' ม.');
     if (a.last && a.last.why_th) bits.push('ล่าสุด: ' + a.last.why_th + ' (' + a.last.ago_s + ' วิ)');
     $('approachSub').textContent = bits.join(' · ');
-    $('approachBtn').textContent = a.on ? 'ปิด' : 'เปิด (ต้องมีคนดูหุ่นตลอด)';
-    $('approachBtn').onclick = function () { act('/event/approach', { on: !a.on }, a.on ? 'ปิดเดินเข้าหาแขก' : 'เปิดเดินเข้าหาแขก'); };
+    // Turning it ON starts walks nobody presses: two taps, like every walk button (review 27 Nov). OFF stays one tap.
+    $('approachBtn').textContent = a.on ? 'ปิด' : armed.approach ? 'แตะอีกครั้ง — เปิดเดินเข้าหาแขก'
+      : a.unattended ? 'เปิด (ให้หุ่นยืนที่จุดประจำก่อนกด)' : 'เปิด (ต้องมีคนดูหุ่นตลอด)';
+    $('approachBtn').onclick = a.on
+      ? function () { act('/event/approach', { on: false }, 'ปิดเดินเข้าหาแขก'); }
+      : function () {
+          // render() does not draw this box (the poll does): redraw the label here so the first tap shows it is armed
+          twoTaps('approach', function () { act('/event/approach', { on: true }, 'เปิดเดินเข้าหาแขก'); })();
+          renderApproach(a);
+        };
   }
   $('cornerBtn').onclick = function () { act('/event/approach/corner', {}, 'บันทึกมุม'); };
   $('cornerClear').onclick = function () { act('/event/approach/corner', { clear: true }, 'ล้างมุม'); };
@@ -1305,7 +1412,13 @@
       bits.push((r && r.error_th) || 'ส่งคำสั่งหยุดไม่ได้');
       if (bits[0].indexOf('E-stop') < 0) bits.push('กดปุ่มหยุดฉุกเฉิน (E-stop) บนตัวหุ่น');
     } else {
-      bits.push(r.stopped ? 'ส่งคำสั่งหยุดเดินแล้ว ดูที่ตัวหุ่น' : 'ไม่มีการเดินอยู่');
+      // the walk, the hand drive (`drive_stopped`), card 1's tour (`tour_stopped`): each its own word -- review 27 Nov B3:
+      // only `stopped` was read, and a stopped hand drive or card 1 said "ไม่มีการเดินอยู่"
+      var what = [];
+      if (r.stopped) what.push('ส่งคำสั่งหยุดเดินแล้ว');
+      if (r.drive_stopped) what.push('หยุดการบังคับเองแล้ว');
+      if (r.tour_stopped) what.push('หยุดการ์ดที่ทำต่อเนื่องแล้ว');
+      bits.push(what.length ? what.join(' · ') + ' ดูที่ตัวหุ่น' : 'ไม่มีการเดินอยู่');
     }
     if (bits[0].indexOf('E-stop') < 0 && r && r.unknown) bits.push('ถ้าหุ่นยังเคลื่อนที่ กดปุ่มหยุดฉุกเฉิน (E-stop) บนตัวหุ่น');
     var body = r && r.body;
@@ -1430,6 +1543,22 @@
   poll();
   loadReady(false);
   setInterval(poll, 1000);
+})();
+// The phone's screen stays on while this page is open (26 Nov, the day-of review: a locked phone stops polling, and an
+// Event walk stops by itself 5 s after the page goes quiet). The browser drops the lock whenever the page is hidden, so it
+// is asked again on every return. Refused or unsupported (an http page, an old browser) = nothing changes: set the phone's
+// screen timeout to "never" as the runsheet says.
+(function () {
+  var lock = null;
+  function keepAwake() {
+    if (!('wakeLock' in navigator) || document.visibilityState !== 'visible' || lock) return;
+    navigator.wakeLock.request('screen').then(function (l) {
+      lock = l;
+      l.addEventListener('release', function () { lock = null; });
+    }).catch(function () { /* not granted: the phone's own setting is the fallback */ });
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+  keepAwake();
 })();
 </script>
 </body>

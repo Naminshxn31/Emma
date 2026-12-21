@@ -17,7 +17,8 @@
   "wire_2": {"asset": "room_2br_wire"},
   "solid_2": {"asset": "c_room_2br_solid"},
   "living": {"asset": "mood_living"},
-  "bedroom": {"asset": "mood_bedroom"}
+  "bedroom": {"asset": "mood_bedroom"},
+  "sea_pic": {"asset": "c_sea_view_ai"}
  },
  "beats": [
   {"at_en": "In that case", "do": "leave", "key": "kicker"},

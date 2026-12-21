@@ -28,12 +28,17 @@ def _talk(*lines, pin=None):
     return t
 
 
-def test_a_pick_holds_against_whole_sentences_in_another_script():
-    # Unpinned, one whole Thai sentence moves an English talk at once ...
+def test_a_pick_yields_to_a_whole_sentence_in_another_language():
+    """Owner 30 Nov 2026: "เวลาคนถามภาษาอะไรก็ตอบภาษานั้นเลย" -- the pick (29 Oct: held against everything but a
+    request) is where the talk starts; a guest who asks in another language is answered in it, as without a pick."""
     assert _talk("Where is the swimming pool please?", "ที่จอดรถมีกี่คันคะ อยู่ชั้นไหนบ้าง").language() == "th"
-    # ... pinned to English, five of them do not.
-    t = _talk(*["ที่จอดรถมีกี่คันคะ อยู่ชั้นไหนบ้าง"] * 5, pin="en")
+    assert _talk("ที่จอดรถมีกี่คันคะ อยู่ชั้นไหนบ้าง", pin="en").language() == "th"     # one whole Thai sentence
+    assert _talk("ใช่", pin="en").language() == "en"                                  # a short word: no
+    t = _talk("Wo ist das Schwimmbad bitte?", pin="en")                              # the same script: two in a row
     assert t.language() == "en"
+    t.emma("ok")
+    t.guest("Und wie weit ist der Strand von hier?")
+    assert t.language() == "de"
 
 
 def test_a_plain_request_moves_a_pick_and_holds_like_one():
@@ -42,11 +47,14 @@ def test_a_plain_request_moves_a_pick_and_holds_like_one():
     plain request, and nothing else."""
     t = _talk("Please speak English with me", pin="zh")
     assert t.language() == "en" and t.pinned == "en"
-    # ...and holds against whole sentences in another script after it
-    for _ in range(4):
+    # ...and holds like a request without a pick: the guest's own word ("ต่อไปนี้ตอบเป็นภาษาอังกฤษเท่านั้นนะ" and a
+    # Thai question = somebody who wants English) -- LOCKED_RUN sentences in another language move it
+    for _ in range(2):
         t.guest("ที่จอดรถมีกี่คันคะ อยู่ชั้นไหนบ้าง")
         t.emma("ok")
     assert t.language() == "en"
+    t.guest("ที่จอดรถมีกี่คันคะ อยู่ชั้นไหนบ้าง")
+    assert t.language() == "th"
 
 
 def test_a_question_about_a_language_or_a_request_before_the_pick_moves_nothing():
@@ -65,8 +73,8 @@ def test_a_pick_is_the_note_from_the_first_word():
     assert t.note() is None                     # nothing said, nothing picked
     t.pin("zh")
     note = t.note()
-    assert note.startswith("ลูกค้าเลือกภาษาจีนเอง (เมนูภาษาบนจอหรือขอตรงๆ)")
-    assert "ตอบเป็นภาษาจีนเท่านั้น" in note and "แม้ได้ยินภาษาอื่น" in note
+    assert note.startswith("ภาษาของบทสนทนานี้ตอนนี้คือภาษาจีน (ลูกค้าเลือกที่ปุ่มภาษา")
+    assert "ตอบเป็นภาษาจีน" in note and "ตอบเป็นภาษาที่เขาพูด" in note and "แม้ได้ยินภาษาอื่น" not in note
     # no quoted sentence in it for her to say aloud (CLAUDE.md, 27 ต.ค.)
     assert "'" not in note and '"' not in note
 
@@ -89,11 +97,22 @@ def test_without_a_pick_nothing_changed():
 
 # ---- the words a pick sends ----------------------------------------------------
 
-def test_the_menu_offers_four_languages_with_their_own_names():
+def test_the_menu_offers_six_languages_with_their_own_names():
+    # Spanish and German joined 29 Nov (owner "เพิ่มไปเลย")
     page = quick_asks.for_page("condo", "Embassy World")
     assert [(l["id"], l["label"]) for l in page["langs"]] == [
-        ("th", "ไทย"), ("en", "English"), ("zh", "中文"), ("ru", "Русский")]
-    assert quick_asks.PICK_LANGS == ("th", "en", "zh", "ru")
+        ("th", "ไทย"), ("en", "English"), ("zh", "中文"), ("ru", "Русский"), ("es", "Español"), ("de", "Deutsch")]
+    assert quick_asks.PICK_LANGS == ("th", "en", "zh", "ru", "es", "de")
+    assert quick_asks.for_page("event", "Embassy World")["langs"] == page["langs"]     # Emma Event: the same menu
+
+
+def test_a_spanish_pick_pins_spanish_and_the_note_says_so():
+    from app import talk_lang
+
+    t = talk_lang.TalkLanguage()
+    assert t.pin(quick_asks.picked_language("lang_es"))
+    t.guest("What facilities do you have?")             # English heard after the pick: still Spanish
+    assert t.language() == "es" and "ภาษาสเปน" in t.note()
 
 
 def test_picked_language_reads_only_menu_ids():
@@ -105,11 +124,12 @@ def test_picked_language_reads_only_menu_ids():
 def test_a_thai_pick_is_thai_and_any_other_names_its_language_in_english():
     th = quick_asks.text_for("condo", "lang_th")
     assert th.startswith("[ลูกค้าแตะปุ่มเลือกภาษาบนจอ ไม่ได้พูด] ลูกค้าเลือกภาษาไทย")
-    assert "ตอบเป็นภาษาไทยเท่านั้น แม้ได้ยินภาษาอื่น" in th and "ห้ามถามต่อ" in th
-    for code, name in (("en", "English"), ("zh", "Chinese"), ("ru", "Russian")):
+    assert "ตอบเป็นภาษาที่เขาพูด" in th and "แม้ได้ยินภาษาอื่น" not in th and "ห้ามถามต่อ" in th
+    for code, name in (("en", "English"), ("zh", "Chinese"), ("ru", "Russian"), ("es", "Spanish"), ("de", "German")):
         text = quick_asks.text_for("condo", "lang_" + code)
         assert text.startswith("[The guest chose %s on the screen's language menu and did not speak.]" % name)
-        assert "answer only in %s, even when you hear another language" % name in text
+        assert "answer in %s; when a guest asks a whole sentence in another language, answer in the language they spoke" % name in text
+        assert "even when you hear another language" not in text            # (30 Nov: a pick is not a lock)
         assert "do not ask anything" in text
         # a stage direction in English, no Thai turn for the answer to follow
         assert not re.search(r"[฀-๿]", text)
@@ -210,9 +230,12 @@ def test_the_pin_rides_on_every_tool_result(monkeypatch):
     p = GeminiProvider.__new__(GeminiProvider)
     p._talk = TalkLanguage()
     p._talk.pin("en")
-    p._talk.guest("ที่จอดรถมีกี่คันคะ อยู่ชั้นไหนบ้าง")
+    p._talk.guest("ใช่ค่ะ")                               # a short word: the pick stands
     view = p._with_talk_language({"found": True})
-    assert view["reply_language"].startswith("ลูกค้าเลือกภาษาอังกฤษเอง")
+    assert view["reply_language"].startswith("ภาษาของบทสนทนานี้ตอนนี้คือภาษาอังกฤษ (ลูกค้าเลือกที่ปุ่มภาษา")
+    p._talk.emma("Yes.")
+    p._talk.guest("ที่จอดรถมีกี่คันคะ อยู่ชั้นไหนบ้าง")     # a whole Thai question (owner 30 Nov): answered in Thai
+    assert p._with_talk_language({"found": True})["reply_language"].startswith("ภาษาของบทสนทนานี้ตอนนี้คือภาษาไทย")
 
 
 def test_the_mirror_never_sees_a_pick():
@@ -274,7 +297,7 @@ def test_the_static_menu_matches_the_server_list():
     html = PAGE.read_text(encoding="utf-8")
     ids = re.findall(r'class="lang-option" type="button" role="option" data-lang="(\w+)"', html)
     assert ids == [l["id"] for l in quick_asks.LANGUAGE_BUTTONS]
-    assert "var PICK_LANGS = ['th', 'en', 'zh', 'ru'];" in _menu_code()
+    assert "var PICK_LANGS = ['th', 'en', 'zh', 'ru', 'es', 'de'];" in _menu_code()
 
 
 # ---- lines the server writes itself (review 29 Oct) ------------------------------
@@ -291,11 +314,11 @@ def test_a_held_language_rides_on_every_announcement():
     asyncio.run(events.announce(FOLLOW_UP_TEXT, source="follow_up", max_wait=0, then_pause=0))
     assert sess.provider.sent == [FOLLOW_UP_TEXT]            # nothing picked: the text as it was
     sess.provider._talk.pin("en")
-    sess.provider._talk.guest("ที่จอดรถมีกี่คันคะ อยู่ชั้นไหนบ้าง")
+    sess.provider._talk.guest("ใช่ค่ะ")    # (a whole Thai sentence would move it since 30 Nov: test_a_pick_yields...)
     sess.turn_idle.set()                   # her reply to the first line is over
     asyncio.run(events.announce(FOLLOW_UP_TEXT, source="follow_up", max_wait=0, then_pause=0))
     sent = sess.provider.sent[-1]
-    assert sent.startswith(FOLLOW_UP_TEXT) and "ตอบเป็นภาษาอังกฤษเท่านั้น" in sent
+    assert sent.startswith(FOLLOW_UP_TEXT) and "ตอนนี้คือภาษาอังกฤษ" in sent
 
 
 def test_a_stall_ask_in_a_held_talk_names_the_held_language():
@@ -307,7 +330,7 @@ def test_a_stall_ask_in_a_held_talk_names_the_held_language():
     assert STALL_ASK_LANG in STALL_ASK
     p._talk.pin("en")
     text = p._ask_text("ที่จอดรถมีกี่คัน")
-    assert STALL_ASK_LANG not in text and "ตอบเป็นภาษาอังกฤษเท่านั้น" in text
+    assert STALL_ASK_LANG not in text and "ตอนนี้คือภาษาอังกฤษ" in text
     assert text.startswith('ลูกค้าพูดว่า "ที่จอดรถมีกี่คัน"')
 
 
@@ -446,7 +469,7 @@ def test_a_fresh_session_is_told_the_held_language_and_a_resume_is_not():
     base = p._build_config()["system_instruction"]
     assert base == "SYSTEM"                          # nothing picked: as it always was
     p._talk.pin("ru")
-    assert p._build_config()["system_instruction"].startswith("SYSTEM\n\nลูกค้าเลือกภาษารัสเซียเอง")
+    assert p._build_config()["system_instruction"].startswith("SYSTEM\n\nภาษาของบทสนทนานี้ตอนนี้คือภาษารัสเซีย")
     p._resume_handle = "h1"                          # a resume keeps the instructions it had
     assert p._build_config()["system_instruction"] == "SYSTEM"
 
@@ -466,5 +489,6 @@ def test_a_pick_keeps_the_screen_and_says_whether_it_cut_her_off():
     assert owed.index("answerOwed = true;") < owed.index("}")      # only a question owes an answer
     # the server's confirmation is not her answer: the Thinking fallback still runs
     # (head_look joined 31 Oct: the head's look is not her answer either)
-    assert ("if (evt.type !== 'attention' && evt.type !== 'lang_pinned' && evt.type !== 'head_look') "
-            "serverSeq++;") in html
+    # (robot_voice joined 30 Nov: the hall-voice switch silencing the robot's speaker is not her answer either)
+    assert ("if (evt.type !== 'attention' && evt.type !== 'lang_pinned' && evt.type !== 'head_look' "
+            "&& evt.type !== 'robot_voice') serverSeq++;") in html

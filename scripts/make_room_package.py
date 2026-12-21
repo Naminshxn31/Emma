@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import secrets
 import shutil
 import sys
@@ -105,9 +106,12 @@ REM otherwise the old process keeps port 8777, the new agent cannot bind and
 REM exits, and the machine quietly keeps serving the old code with the old token
 REM (seen on a real reinstall 2026-09-25 -- the new `screen` capability and the
 REM new token never took effect). End the task, then stop only the agent's own
-REM pythonw (matched by its command line, not every pythonw on the box).
+REM processes (matched by their command lines, not every pythonw on the box):
+REM the supervisor run_room_agent.py first, then its child `-m app.room_agent` --
+REM the one that holds the port (26 Nov: only the supervisor was stopped, the
+REM child lived on, and v5 / v6 on the globe laptop kept serving the old code).
 schtasks /end /tn "EmmaRoomAgent" >nul 2>&1
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name='pythonw.exe'\\" | Where-Object { $_.CommandLine -like '*run_room_agent.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
+powershell -NoProfile -Command "$q = \\"Name='pythonw.exe' OR Name='python.exe'\\"; Get-CimInstance Win32_Process -Filter $q | Where-Object { $_.CommandLine -like '*run_room_agent.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Milliseconds 500; Get-CimInstance Win32_Process -Filter $q | Where-Object { $_.CommandLine -like '*-m app.room_agent*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
 
 REM --- Python: use the system copy if present, else install a PRIVATE one into
 REM the agent's own folder and use it by full path. A private copy means the
@@ -160,6 +164,20 @@ xcopy "%SRC%data" "%DEST%\\data" /e /i /y /q >nul
 copy /y "%SRC%run_room_agent.py" "%DEST%\\" >nul
 copy /y "%SRC%.env" "%DEST%\\" >nul
 copy /y "%SRC%uninstall.cmd" "%DEST%\\" >nul
+
+REM :globe-loops  The globe's loop clips are THIS package's set (owner 28 Nov: one
+REM button on card 4 per clip in the package). xcopy only adds: a loop clip an
+REM earlier package left here (27 Nov: robot_head / stars beside the new five)
+REM would keep its button. Such a clip is MOVED to data\\globe\\loops_old -- never
+REM deleted, and not listed (the agent lists data\\globe\\loops\\*.mp4 only).
+REM A package without loop clips leaves the folder alone.
+if exist "%SRC%data\\globe\\loops\\" if exist "%DEST%\\data\\globe\\loops\\" (
+  for %%F in ("%DEST%\\data\\globe\\loops\\*.mp4") do if not exist "%SRC%data\\globe\\loops\\%%~nxF" (
+    if not exist "%DEST%\\data\\globe\\loops_old\\" mkdir "%DEST%\\data\\globe\\loops_old"
+    move /y "%%~fF" "%DEST%\\data\\globe\\loops_old\\" >nul
+  )
+)
+REM :globe-loops-end
 
 REM Let the logged-on (limited) user the task runs as write here -- its action
 REM log, its screenshots and agent.log all live under this folder, and
@@ -242,7 +260,7 @@ set "DEST=C:\\ProgramData\\EmmaRoomAgent"
 echo Stopping Emma Room Agent...
 schtasks /end /tn "EmmaRoomAgent" >nul 2>&1
 schtasks /delete /f /tn "EmmaRoomAgent" >nul 2>&1
-powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \\"Name='pythonw.exe'\\" | Where-Object { $_.CommandLine -like '*run_room_agent.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
+powershell -NoProfile -Command "$q = \\"Name='pythonw.exe' OR Name='python.exe'\\"; Get-CimInstance Win32_Process -Filter $q | Where-Object { $_.CommandLine -like '*run_room_agent.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep -Milliseconds 500; Get-CimInstance Win32_Process -Filter $q | Where-Object { $_.CommandLine -like '*-m app.room_agent*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" >nul 2>&1
 netsh advfirewall firewall delete rule name="Emma Room Agent" >nul 2>&1
 echo Removed the scheduled task and the firewall rule.
 echo Files remain at %DEST% -- delete that folder to remove them completely.
@@ -302,7 +320,9 @@ def _env_value(raw: str) -> str:
 
 def build(room: str, out: Path, host: str, port: int, allow: str,
           programs: str, token: str | None, bundle_python: bool = True,
-          input_enabled: bool = False, update_url: str = "") -> dict:
+          input_enabled: bool = False, update_url: str = "", globe_clip: Path | None = None,
+          globe_loops: list[Path] | None = None, hall_films: list[Path] | None = None,
+          globe_control: bool = False, control_key: str = "") -> dict:
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out} is not empty — pick an empty folder or delete it first")
     out.mkdir(parents=True, exist_ok=True)
@@ -316,12 +336,57 @@ def build(room: str, out: Path, host: str, port: int, allow: str,
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, out / rel)
 
+    # the LED globe's clip (owner 26 Nov, MARKETING_EMW): under data/ because install.cmd copies app/ and data/ only
+    globe_rel = ""
+    if globe_clip is not None:
+        if not Path(globe_clip).is_file():
+            raise SystemExit(f"--globe-clip {globe_clip} is not a file")
+        (out / "data" / "globe").mkdir(parents=True, exist_ok=True)
+        shutil.copy(globe_clip, out / "data" / "globe" / Path(globe_clip).name)
+        globe_rel = "data/globe/" + Path(globe_clip).name
+    # the globe's loop clips (owner 26 Nov ~21:10): each file's name is the id the robot chooses it by
+    loops_rel = ""
+    for loop in globe_loops or []:
+        loop = Path(loop)
+        if not loop.is_file():
+            raise SystemExit(f"--globe-loop {loop} is not a file")
+        if loop.suffix.lower() != ".mp4" or not re.match(r"^[a-z0-9_]{1,32}$", loop.stem):
+            raise SystemExit(f"--globe-loop {loop.name}: an .mp4 named a-z 0-9 _ only (its name is its id) -- rename it")
+        (out / "data" / "globe" / "loops").mkdir(parents=True, exist_ok=True)
+        shutil.copy(loop, out / "data" / "globe" / "loops" / (loop.stem + ".mp4"))
+        loops_rel = "data/globe/loops"
+    # the event's films kept on the hall laptop (owner 27 Nov "เก็บวิดีโอไว้ในโน้ตบุ๊กจอใหญ่"): its agent serves each to its own
+    # hall page by its sha256 -- the robot's pin of the film -- so the robot's Wi-Fi carries none of it. The hash is
+    # checked on the copy in the package (a copy that came out different is no copy of that film).
+    films_rel, film_pins = "", []
+    for film in hall_films or []:
+        film = Path(film)
+        if not film.is_file():
+            raise SystemExit(f"--hall-film {film} is not a file")
+        if film.suffix.lower() not in (".mp4", ".webm"):
+            raise SystemExit(f"--hall-film {film.name}: an .mp4 or .webm")
+        _env_value(film.name)                            # (its name goes in a comment of the .env)
+        want = _sha256(film)
+        (out / "data" / "hall-films").mkdir(parents=True, exist_ok=True)
+        copied = out / "data" / "hall-films" / film.name
+        shutil.copy(film, copied)
+        if _sha256(copied) != want:
+            raise SystemExit(f"--hall-film {film.name}: the package's copy does not match the file")
+        film_pins.append((want, film.name))
+        films_rel = "data/hall-films"
+
     project_id, display_name, identity_path = project_identity()
     rel_identity = identity_path.relative_to(ROOT)
     (out / rel_identity).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(identity_path, out / rel_identity)
 
     token = token or secrets.token_urlsafe(24)
+    # the globe's staff page (owner 27 Nov "ลิ้งสำหรับคุมลูกโลกแยก ... กรณีหุ่นปิดหรือไม่ได้เชื่อม"): its OWN key, a fresh one --
+    # never the robot's token, which must never reach a phone (app/room_agent.py `/globe/control`)
+    # (`control_key` given = that key again: a rebuilt package that must not sign every phone out)
+    if control_key and len(control_key) < 16:
+        raise SystemExit("--globe-control-key: 16 characters at least (a shorter key leaves the staff page off)")
+    control_key = (control_key or secrets.token_urlsafe(24)) if (globe_control or control_key) else ""
     q = _env_value
     (out / ".env").write_text(
         "# This machine's room agent. No API key belongs in this file.\n"
@@ -336,7 +401,17 @@ def build(room: str, out: Path, host: str, port: int, allow: str,
         "# Keyboard and mouse stay off unless this says true, even when ALLOW=all.\n"
         f"ROOM_AGENT_INPUT={'true' if input_enabled else 'false'}\n"
         "# One-click self-update pulls agent code from THIS fixed url only (management PC).\n"
-        f"ROOM_AGENT_UPDATE_URL={q(update_url)}\n",
+        f"ROOM_AGENT_UPDATE_URL={q(update_url)}\n"
+        + (f"# The LED globe's clip, this machine's own copy (owner 26 Nov: MARKETING_EMW drives the globe)\n"
+           f"ROOM_AGENT_GLOBE_CLIP={q(globe_rel)}\n" if globe_rel else "")
+        + (f"# The globe's loop clips, chosen by name from the robot's card 4 (owner 26 Nov ~21:10)\n"
+           f"ROOM_AGENT_GLOBE_LOOPS={q(loops_rel)}\n" if loops_rel else "")
+        + ("# The event's films, this machine's own copies for its hall page (owner 27 Nov); served by sha256 only:\n"
+           + "".join(f"#   {sha}  {name}\n" for sha, name in film_pins)
+           + f"ROOM_AGENT_HALL_FILMS={q(films_rel)}\n" if films_rel else "")
+        + ("# The globe's staff page for phones on this Wi-Fi (owner 27 Nov): http://<this PC>:<port>/globe/control?key=<this>\n"
+           "# once per phone. Its own key -- never ROOM_AGENT_TOKEN. A new key here = every phone signs in again.\n"
+           f"ROOM_AGENT_CONTROL_KEY={q(control_key)}\n" if control_key else ""),
         encoding="utf-8")
     # .cmd files: ASCII + CRLF, and never a BOM (batch chokes on a BOM on the
     # first line). encode("ascii") makes a stray non-ASCII character fail here,
@@ -351,7 +426,18 @@ def build(room: str, out: Path, host: str, port: int, allow: str,
     assert not (out / ".env.example").exists()
     leaked = [p for p in out.rglob("*") if p.is_file() and p.name == ".env" and p.parent != out]
     assert not leaked, leaked
-    return {"room": room, "token": token, "port": port, "out": str(out), "python": bundled}
+    return {"room": room, "token": token, "port": port, "out": str(out), "python": bundled,
+            "hall_films": [{"sha256": sha, "name": name} for sha, name in film_pins], "control_key": control_key}
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -380,6 +466,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--update-url", default="",
                         help="URL of the agent update server on the management PC "
                              "(e.g. http://192.168.0.2:8799/agent-bundle) for one-click self-update")
+    parser.add_argument("--globe-clip", type=Path, default=None,
+                        help="the LED globe's clip (mp4), copied into this package for globe_ready/globe_play "
+                             "(owner 26 Nov: MARKETING_EMW drives the globe)")
+    parser.add_argument("--globe-loop", type=Path, action="append", default=[],
+                        help="a clip the globe can loop (an .mp4 named a-z 0-9 _ -- its name is its id), copied into "
+                             "data/globe/loops/; repeat for each (owner 26 Nov ~21:10)")
+    parser.add_argument("--hall-film", type=Path, action="append", default=[],
+                        help="an event film (.mp4/.webm, e.g. data/events/clips/tech_presentation.mp4) the hall laptop "
+                             "keeps itself and plays to its own hall page -- the robot then sends none of it over Wi-Fi; "
+                             "copied into data/hall-films/; repeat for each (owner 27 Nov). Allow hall_films too.")
+    parser.add_argument("--globe-control", action="store_true",
+                        help="the globe's staff page for phones (/globe/control): writes a NEW random "
+                             "ROOM_AGENT_CONTROL_KEY (its own key, not the robot's token) -- owner 27 Nov")
+    parser.add_argument("--globe-control-key", default="",
+                        help="the same, reusing an existing staff key (phones stay signed in)")
     parser.add_argument("--no-bundle-python", action="store_true",
                         help="do not ship Python inside the package (smaller; the target must "
                              "already have Python or be able to download it)")
@@ -387,9 +488,16 @@ def main(argv: list[str] | None = None) -> int:
 
     built = build(args.room, args.out, args.host, args.port, args.allow, args.programs,
                   args.token, bundle_python=not args.no_bundle_python, input_enabled=args.input,
-                  update_url=args.update_url)
+                  update_url=args.update_url, globe_clip=args.globe_clip, globe_loops=args.globe_loop,
+                  hall_films=args.hall_film, globe_control=args.globe_control,
+                  control_key=args.globe_control_key)
 
     print(f"built {built['out']}")
+    if built["control_key"]:
+        print("  the globe's staff page: http://<the room PC's IP>:%d/globe/control?key=<ROOM_AGENT_CONTROL_KEY in "
+              "its .env> -- once per phone; keep the key off public chats" % built["port"])
+    for film in built["hall_films"]:
+        print(f"  hall film {film['name']}  sha256 {film['sha256']}")
     if built.get("python"):
         print(f"  Python {PY_VERSION} is bundled -- the target needs no internet for it")
     elif not args.no_bundle_python:

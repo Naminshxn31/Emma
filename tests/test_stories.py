@@ -843,6 +843,39 @@ def test_a_missing_letter_is_copied_in_from_its_own_line(tmp_path):
             builder.render(dict(recipe, post=[op]), src)
 
 
+def test_a_transparent_mark_is_padded_to_the_frame_it_shares_never_cut(tmp_path):
+    """Marketing 25 Nov: the Empire Group logo (white on transparent) is the developer story's first
+    frame, and the robot's box takes the awards picture's shape and covers it -- a square logo there
+    lost the lion's head. `pad` adds empty room round the picture, centred; it never cuts or scales,
+    and it is refused where there is no transparency to pad with."""
+    import io
+
+    from PIL import Image
+
+    from scripts import build_story_assets as builder
+
+    src = tmp_path / "src"
+    src.mkdir()
+    mark = Image.new("RGBA", (100, 80), (0, 0, 0, 0))
+    mark.paste((255, 255, 255, 255), (10, 10, 90, 70))
+    mark.save(src / "logo.png")
+    recipe = {"id": "m", "source": "logo.png", "crop": [10, 10, 90, 70], "max_w": 400, "format": "webp",
+              "post": ["pad:240,100"]}
+    data, w, h = builder.render(recipe, src)
+    out = Image.open(io.BytesIO(data))
+    assert (w, h) == (240, 100) and out.mode == "RGBA" and builder.has_alpha(data)
+    assert out.getpixel((120, 50))[3] > 240 and out.getpixel((5, 50))[3] == 0     # the mark, centred
+    assert out.getpixel((81, 21))[3] > 240 and out.getpixel((158, 78))[3] > 240    # all of it (80 x 60 at 80,20)
+    for op in ("pad:60,100", "pad:240,50", "pad:9999,100"):                       # smaller than it, or huge
+        with pytest.raises(builder.RecipeError):
+            builder.render(dict(recipe, post=[op]), src)
+    Image.new("RGB", (100, 80), (40, 40, 40)).save(src / "photo.png")
+    with pytest.raises(builder.RecipeError, match="transparent"):
+        builder.render(dict(recipe, source="photo.png"), src)
+    with pytest.raises(builder.RecipeError, match="transparent"):
+        builder.render(dict(recipe, format="jpg"), src)
+
+
 def test_the_route_serves_by_hash_behind_the_token(approved, monkeypatch):
     from fastapi.testclient import TestClient
 
@@ -1264,9 +1297,11 @@ def test_the_draft_facility_chapter_answers_the_day_it_is_pinned_and_not_before(
     (folder / "19_faq.md").write_text(
         "**ถาม:** Sky Pool ใหญ่เท่าไร\n**ตอบ:** กว้างประมาณ 27 เมตร ผิวน้ำประมาณ 143 ตารางเมตร ตามแบบ\n",
         encoding="utf-8")
+    # (the questions in the app's own words, stories._DESCRIBE: no embedding model
+    # in the suite, so only a question asked word for word is sure to be found)
     chapter = ("## Sky Pool\n\n**ถาม:** Sky Pool เป็นยังไง เป็นแบบไหน\n**ตอบ:** สระโค้งที่ยื่นออกจากอาคาร "
                "พื้นสระบางส่วนเป็นกระจกใส มองลงไปเห็นยิมข้างล่างได้\n\n"
-               "**ถาม:** ทำไมชื่อ Sky Pool\n**ตอบ:** Sky แปลว่าท้องฟ้า "
+               "**ถาม:** ทำไมชื่อ Sky Pool ชื่อนี้หมายถึงอะไร\n**ตอบ:** Sky แปลว่าท้องฟ้า "
                "เป็นสระที่อยู่สูงเหนือโถงยิม ต่างจากสระลากูนที่อยู่ระดับพื้นดิน\n")
     (folder / "_draft_21_facility_descriptions.md").write_text(chapter, encoding="utf-8")
     path = tmp_path / "approval.json"
@@ -1492,7 +1527,7 @@ def test_the_page_loads_the_engine_and_draws_a_story_only_on_the_robot_face():
 # pointer-events, the wrong-card tap back -- unless ?v= changes. Change
 # emma-story.js or .css and this test fails until both tags in
 # voice-preview.html are bumped and the pin set to the new content.
-ENGINE_TAG = ("20261124-c", "7b7911df5441c077")
+ENGINE_TAG = ("20261207-ap", "0cc5043e98ae6bb6")
 
 
 def test_the_engines_cache_tag_moves_with_the_engine():
@@ -2267,7 +2302,9 @@ def test_the_event_screens_wide_stage_is_asked_for_by_the_ceremonys_hall_page_al
     show = page.split("function showMirrorStory(story) {", 1)[1].split("function mirrorStoryDown()", 1)[0]
     assert "mirrorWide = land && document.documentElement.classList.contains('mirror-show') && !(typeof mirrorFilm !== 'undefined' && mirrorFilm);" in show
     assert "wide: mirrorWide," in show and "noPlan: document.documentElement.classList.contains('mirror-show')," in show
-    assert "if (mirrorWide) return [0, 0, w, h];" in page and page.count("mirrorWide = false;") == 2   # (declared; an answer picture)
+    # (the whole screen right of the robot's box on the hall: `left` = --hall-left in the show mode, else 0 --
+    # tests/test_hall_left.py)
+    assert "if (mirrorWide) return [left, 0, w, h];" in page and page.count("mirrorWide = false;") == 2   # (declared; an answer picture)
     # its rules never match without it
     block = css.split("/* ---- the event screen's wide stage", 1)[1]
     for rule in re.findall(r"^([^{}@\n]+)\{", re.sub(r"/\*.*?\*/", "", block, flags=re.S), flags=re.M):

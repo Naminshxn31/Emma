@@ -1,0 +1,982 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Guest register</title>
+<!--
+  The scan booth's staff page (app/booth_admin.py; scripts/booth_app.py serves it at /staff). Owner, 27 Nov 2026:
+  "ทำหน้าหลังบ้านสำหรับดูด้วย". It opens on the booth's own portrait touchscreen (1080 x 1920, no keyboard: the
+  PIN pad and the search keyboard are the page's own) or on a laptop over Parsec.
+
+  Read-only. Every fact on it is the server's (who agreed when, until when, withdrawn, whether it reached Emma,
+  the photos); the page lays them out. Nothing is loaded from anywhere else -- the PC may be offline, and a page
+  that lists guests' names runs no one else's code (its CSP says so too). Names go into the page as text, never
+  as markup. The booth's screen is where the public stands: the page locks itself after IDLE_MS without a touch
+  and forgets the list when it does, and a lock (or closed) page left alone for AWAY_MS goes back to where guests
+  start -- the check-in page the booth hands guests back to (BOOTH_RETURN_URL, from /status), else the booth.
+-->
+<style>
+  /* The guests' design system (owner 28 Nov, after the booth and the check-in kiosk were redesigned: this page must
+     match them). Kantalad only (owner 27 Nov: "ฟ้อนก็เอา kantalad"), served by the booth program at /theme/, at Medium
+     500 for what is read, SemiBold 600 for labels and buttons, Bold 700 for titles -- nothing thinner: the Regular
+     face is not declared at all, so no rule can reach it (it rendered 300-449 here and read thin). No ALL-CAPS
+     eyebrow. Lifted midnight plates on the kiosk's sky (a gradient only: this page is for reading a list), filled
+     pills, one white pill per screen, one ice-blue accent, no idle glow; colour means state -- green done, amber
+     waiting, red errors, nothing else coloured. The type spec is the booth's (client/booth.html): sizes in --u, one
+     CSS px on the booth's 1080-px-wide portrait panel; Thai one step over its English (Kantalad's Thai reads
+     smaller than its Latin), never tracked, headings at ~1.36 and reading lines at ~1.6. The laptop over Parsec
+     (1280 x 800) is the same spec, scaled (bottom of this sheet). */
+  @font-face { font-family: "Kantalad"; src: url("/theme/fonts/Kantalad-Medium.otf") format("opentype"); font-weight: 100 549; font-display: block; }
+  @font-face { font-family: "Kantalad"; src: url("/theme/fonts/Kantalad-SemiBold.otf") format("opentype"); font-weight: 550 649; font-display: block; }
+  @font-face { font-family: "Kantalad"; src: url("/theme/fonts/Kantalad-Bold.otf") format("opentype"); font-weight: 650 900; font-display: block; }
+  :root {
+    --space: #02050D;      /* the kiosk's sky */
+    --plate: #121C36;      /* the ground every line of words sits on */
+    --pill: #26355E;       /* a filled control on it: a button, a key */
+    --field: #1A2546;      /* where something is typed or shown: the search, the PIN's dots */
+    --text: #E6EBF3;
+    --muted: #C9D0DC;
+    --faint: #A6B0C2;      /* labels: 7:1 on the plate */
+    --second: rgba(230, 235, 243, .8);    /* a second line, under its own words */
+    --line: rgba(255, 255, 255, .10);
+    --accent: #A9CFEF;     /* the one accent: focus, a key held down */
+    --ok: #7AD6A6;         /* done: on Emma */
+    --warm: #F2C46B;       /* waiting: still on its way */
+    --bad: #FFAAA8;        /* errors */
+    --white: #EEF2F8;      /* the one white pill */
+    --ink: #0B1428;        /* words on it */
+    --f: "Kantalad", "Segoe UI", system-ui, sans-serif;
+    --u: min(1px, calc(100vw / 1080));
+    --t-title: max(28px, calc(60 * var(--u)));     /* 700 */
+    --t-title-th: max(20px, calc(32 * var(--u)));  /* a title's Thai line */
+    --t-sum: max(20px, calc(40 * var(--u)));       /* the register read out */
+    --t-sum-th: max(20px, calc(32 * var(--u)));
+    --t-day: max(20px, calc(36 * var(--u)));       /* 700 */
+    --t-name: max(20px, calc(44 * var(--u)));      /* 700 */
+    --t-body: max(17px, calc(32 * var(--u)));      /* 500 */
+    --t-value: max(17px, calc(34 * var(--u)));     /* 500: what a fact says */
+    --t-small: max(16px, calc(26 * var(--u)));     /* 500/600: labels, notes, an English second line */
+    --t-th2: max(20px, calc(30 * var(--u)));       /* every Thai second line: never under 30 on the panel */
+    --t-btn: max(17px, calc(32 * var(--u)));       /* 600 */
+    --t-btn2: max(15px, calc(24 * var(--u)));      /* a button's English second line */
+    --t-key: max(22px, calc(48 * var(--u)));       /* the PIN's digits */
+    --s1: calc(8 * var(--u)); --s2: calc(16 * var(--u)); --s3: calc(24 * var(--u)); --s4: calc(32 * var(--u));
+    --s6: calc(48 * var(--u)); --s8: calc(64 * var(--u));
+    --tap: max(48px, calc(104 * var(--u)));
+    --gutter: max(16px, calc(48 * var(--u)));
+    --r: max(18px, calc(32 * var(--u)));            /* a plate */
+    --r-s: max(12px, calc(20 * var(--u)));          /* a key, a tag, a photo */
+    --sky: radial-gradient(130% 85vh at 50% 0%, #0B1834 0%, #050B1C 45%, #02050D 100%);
+    --kb-h: 0px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--space); -webkit-text-size-adjust: 100%; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--space) var(--sky) no-repeat fixed;
+    color: var(--text); font-family: var(--f); font-weight: 500; font-size: var(--t-body); line-height: 1.45;
+    font-kerning: normal; -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
+  }
+  body.kb-up { padding-bottom: var(--kb-h); }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; touch-action: manipulation; }
+  p, h1, h2, h3, ul, dl, dd { margin: 0; }
+  :focus { outline: none; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+  [hidden] { display: none !important; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .view { display: none; }
+  body[data-view="lock"] #vLock, body[data-view="closed"] #vClosed, body[data-view="boot"] #vBoot { display: flex; }
+  body[data-view="list"] #vList { display: grid; }
+
+  /* ---- every sentence twice: English, and the Thai directly beneath it, one size under ---- */
+  .l1, .l2 { display: block; }
+  .l2 { font-size: var(--t-small); font-weight: 500; color: var(--second); margin-top: calc(4 * var(--u)); }
+  .th { letter-spacing: 0 !important; line-height: 1.6; text-wrap: pretty; }
+  .l2.th { font-size: var(--t-th2); line-height: 1.5; }
+  h1 { font-size: var(--t-title); font-weight: 700; line-height: 1.15; letter-spacing: -.005em; text-wrap: balance; }
+  h1 .l2.th { font-size: var(--t-title-th); line-height: 1.36; margin-top: var(--s1); }
+  .lead .l1 { color: var(--text); }
+  .lead .l2 { margin-top: var(--s1); }
+
+  /* One plate per thing: opaque, so words never sit on the sky. */
+  .plate { background: var(--plate); border: 1px solid var(--line); border-radius: var(--r);
+           box-shadow: 0 calc(24 * var(--u)) calc(64 * var(--u)) calc(-24 * var(--u)) rgba(0, 0, 0, .7); }
+
+  /* ---- buttons: a filled pill, the white one for the way on; its words, and the Thai on a line under them,
+     both centred; two side by side are the same size ---- */
+  .pill { font-family: var(--f); font-size: var(--t-btn); font-weight: 600; line-height: 1.2; letter-spacing: 0;
+          color: var(--text); background: var(--pill); border: 1px solid rgba(255, 255, 255, .08); border-radius: 999px;
+          min-height: var(--tap); min-width: 48px; padding: var(--s1) var(--s4);
+          display: inline-flex; flex-direction: column; align-items: center; justify-content: center; row-gap: 2px;
+          text-align: center; text-decoration: none; }
+  .pill .l1, .pill .l2 { margin: 0; line-height: 1.25; }
+  .pill .l2 { font-size: var(--t-btn2); color: inherit; opacity: .8; }
+  .pill .l2.th { font-size: var(--t-th2); }
+  .pill.go { background: var(--white); border-color: var(--white); color: var(--ink); }
+  .pill:disabled { opacity: .38; cursor: default; }
+  .row { display: flex; gap: var(--s2); width: 100%; justify-content: center; }
+  .row .pill { flex: 0 0 calc(50% - var(--s1)); min-width: 0; }
+
+  /* ---- booting, closed, locked: one plate in a centred column, the way out under it ---- */
+  #vBoot, #vClosed, #vLock { min-height: 100vh; flex-direction: column; align-items: stretch; justify-content: flex-start;
+                             gap: var(--s3); width: min(100% - 2 * var(--gutter), calc(760 * var(--u)));
+                             margin: 0 auto; padding: max(var(--s6), 9vh) 0 var(--s6); text-align: center; }
+  #vBoot { justify-content: center; color: var(--muted); }
+  #vClosed .plate, #vLock .plate { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s6) var(--s6); }
+  #vClosed code { font-family: inherit; font-weight: 600; color: var(--text); white-space: nowrap; }
+  #pinShow { min-height: var(--tap); display: flex; align-items: center; justify-content: center; gap: var(--s3);
+             background: var(--field); border: 2px solid rgba(255, 255, 255, .12); border-radius: 999px; }
+  #pinShow i { width: calc(20 * var(--u)); min-width: 10px; aspect-ratio: 1; border-radius: 50%; background: var(--text); display: block; }
+  #pinShow span { color: var(--faint); font-weight: 600; font-size: var(--t-body); }
+  #pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
+  /* The kiosk's keypad. No hover, no glow and no colour on a pressed key (review 27 Nov): a digit that lights as it
+     is pressed spells the PIN out for whoever stands behind -- the dots show no digit for the same reason, and the
+     booth's own PIN pad answers nothing. (tests/test_booth_admin.py presses three keys and compares.) */
+  #pad button { min-height: var(--tap); border-radius: var(--r-s); border: 1px solid rgba(255, 255, 255, .08);
+                background: var(--pill); color: var(--text); font-family: var(--f); font-weight: 600; font-size: var(--t-key);
+                line-height: 1; padding: var(--s1); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #pad button .l1, #pad button .l2 { margin: 0; line-height: 1.2; }
+  #pad button.fn { font-size: var(--t-btn); color: var(--muted); }
+  #pad button.fn .l2 { font-size: var(--t-th2); color: inherit; opacity: .85; }
+  #pad button#pinGo { background: var(--white); border-color: var(--white); color: var(--ink); font-size: var(--t-btn); }
+  #pad button#pinGo .l2 { font-size: var(--t-th2); color: inherit; opacity: .75; }
+  #pad button:disabled { opacity: .38; cursor: default; }
+  #pinSay { min-height: 2.6em; color: var(--muted); font-size: var(--t-body); line-height: 1.4; }
+  #pinSay:empty { min-height: 0; margin-top: calc(-1 * var(--s4)); }
+  #pinSay span { display: block; }
+  #pinSay .th { font-size: var(--t-th2); line-height: 1.5; margin-top: calc(4 * var(--u)); color: inherit; opacity: .85; }
+  #pinSay br { display: none; }
+  #pinSay.bad { color: var(--bad); font-weight: 600; }
+
+  /* ---- the register ---- */
+  /* align-content: a short list (a search with one hit) must not stretch the rows to fill the screen */
+  #vList { grid-template-columns: 1fr; min-height: 100vh; align-content: start; }
+  #side { padding: var(--s6) var(--gutter) var(--s4); display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+  #lockNow { flex: none; min-width: calc(200 * var(--u)); }
+  .summary { display: flex; flex-direction: column; gap: var(--s4); padding: var(--s4) var(--s4) var(--s4); }
+  /* The register read out as one sentence: the counts in Bold, a wait in amber. */
+  #sum { font-size: var(--t-sum); font-weight: 500; line-height: 1.3; color: var(--text); text-wrap: pretty; }
+  #sum b { font-weight: 700; font-variant-numeric: tabular-nums lining-nums; }
+  #sum b.wait { color: var(--warm); }
+  #sumTh { font-size: var(--t-sum-th); line-height: 1.5; color: var(--second); margin-top: var(--s1); }
+  .notes { padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s2); }
+  .notes:empty { display: none; }
+  .notes li { font-size: var(--t-small); line-height: 1.45; color: var(--muted); }
+  .notes li .th { display: block; font-size: var(--t-th2); line-height: 1.5; margin-top: calc(2 * var(--u)); }
+  .notes li.warn, .notes li.bad { padding-left: var(--s2); border-left: 3px solid var(--warm); color: var(--text); }
+  .notes li.warn { border-left-color: var(--warm); }
+  .notes li.bad { border-left-color: var(--bad); color: var(--bad); }
+  .foot { border-top: 1px solid var(--line); padding-top: var(--s3); display: flex; flex-direction: column; gap: var(--s2); }
+  .fine { font-size: var(--t-small); line-height: 1.45; color: var(--faint); }
+  .fine .th { display: block; font-size: var(--t-th2); line-height: 1.5; margin-top: calc(2 * var(--u)); }
+
+  #register { padding: 0 var(--gutter) var(--s8); min-width: 0; }
+  /* While the touch keyboard is up the search can always be scrolled to the top, with the hits under it. */
+  body.kb-up #register { min-height: 100vh; }
+  /* The search stays at the top as the list scrolls under it: opaque, the same sky painted fixed (so it has no
+     edge against the page behind it), its own line under it. Full width of the column. */
+  #find { position: sticky; top: 0; z-index: 3; display: flex; gap: var(--s2); align-items: center;
+          margin: 0 calc(-1 * var(--gutter)); padding: var(--s3) var(--gutter);
+          background: var(--space) var(--sky) no-repeat fixed; border-bottom: 1px solid var(--line); }
+  .field { position: relative; flex: 1 1 auto; min-width: 0; }
+  .field svg { position: absolute; left: var(--s4); top: 50%; width: calc(36 * var(--u)); min-width: 18px; height: auto;
+               transform: translateY(-50%); pointer-events: none; }
+  .field svg * { fill: none; stroke: var(--faint); stroke-width: 2; stroke-linecap: round; }
+  #q { width: 100%; min-height: var(--tap); background: var(--field); border: 2px solid rgba(255, 255, 255, .12);
+       border-radius: 999px; padding: 0 var(--s4) 0 calc(var(--s4) + max(26px, calc(52 * var(--u))));
+       font-size: var(--t-body); font-weight: 500; -webkit-appearance: none; appearance: none; }
+  #q::placeholder { color: var(--faint); opacity: 1; }
+  #q:focus { border-color: var(--accent); }
+  #q:focus-visible { outline: none; }        /* its border is the ring: one, not two */
+  #q::-webkit-search-cancel-button { display: none; }
+  #clearQ { flex: none; min-width: calc(180 * var(--u)); }
+  #shown { font-size: var(--t-small); font-weight: 600; color: var(--faint); margin-top: var(--s3); }
+
+  .day { margin-top: var(--s6); }
+  #shown:not([hidden]) + #list .day:first-child { margin-top: var(--s3); }
+  .day h2 { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s3); align-items: end;
+            padding: 0 0 var(--s2); }
+  .day h2 .l1 { font-size: var(--t-day); font-weight: 700; line-height: 1.2; grid-column: 1; }
+  .day h2 .l2 { grid-column: 1; margin-top: 2px; line-height: 1.36; }
+  .day h2 .count { grid-column: 2; grid-row: 1 / span 2; align-self: end; font-size: var(--t-small); font-weight: 600;
+                   color: var(--faint); padding-bottom: calc(6 * var(--u)); white-space: nowrap; }
+  /* A day's guests on one plate, a line between them: each row holds everything about its guest, photos too. */
+  .g-rows { overflow: hidden; }
+  .guest { padding: var(--s4) var(--s4) calc(36 * var(--u)); display: grid; gap: var(--s3); border-top: 1px solid var(--line); }
+  .guest:first-child { border-top: 0; }
+  .g-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s2) var(--s3); flex-wrap: wrap; }
+  .g-name { font-size: var(--t-name); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; min-width: 0; padding-top: calc(4 * var(--u)); }
+  /* Where the guest stands with Emma, as a tag in its state's colour. */
+  .g-sync { display: inline-grid; grid-template-columns: auto auto; column-gap: calc(12 * var(--u)); align-items: center;
+            padding: calc(10 * var(--u)) calc(22 * var(--u)) calc(12 * var(--u)) calc(18 * var(--u));
+            border-radius: var(--r-s); background: var(--field); color: var(--muted);
+            font-size: var(--t-small); font-weight: 600; line-height: 1.3; text-align: left; }
+  .g-sync .th { grid-column: 2; font-size: var(--t-th2); font-weight: 500; line-height: 1.4; opacity: .9; }
+  .mark { width: calc(16 * var(--u)); min-width: 9px; aspect-ratio: 1; border-radius: 50%; display: block; box-sizing: border-box; }
+  [data-show="synced"] .g-sync { color: var(--ok); }
+  [data-show="synced"] .mark { background: var(--ok); }
+  [data-show="waiting"] .g-sync, [data-show="withdraw_waiting"] .g-sync { color: var(--warm); }
+  [data-show="waiting"] .mark, [data-show="withdraw_waiting"] .mark { border: 2px solid var(--warm); }
+  [data-show="told"] .mark, [data-show="expired"] .mark { width: calc(18 * var(--u)); min-width: 10px; aspect-ratio: auto; height: 2px;
+                                                         border-radius: 1px; background: var(--faint); }
+  [data-show="none"] .g-sync { color: var(--bad); }
+  [data-show="none"] .mark { border: 2px dashed var(--bad); }
+  .guest[data-show="told"] .g-name, .guest[data-show="expired"] .g-name { color: var(--faint); }
+
+  .g-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--fact-w, calc(400 * var(--u)))), 1fr));
+             gap: var(--s3) var(--s4); }
+  .g-facts div { min-width: 0; }
+  .g-facts dt { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s1); font-size: var(--t-small);
+                font-weight: 600; color: var(--faint); line-height: 1.35; }
+  .g-facts dt .th { font-size: var(--t-th2); line-height: 1.35; }
+  .g-facts dd { margin-top: calc(4 * var(--u)); font-size: var(--t-value); line-height: 1.3; color: var(--text); }
+  .g-facts dd .th { display: block; font-size: var(--t-th2); line-height: 1.5; color: var(--second); }
+
+  .g-photos { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .thumb { width: calc(150 * var(--u)); min-width: 64px; aspect-ratio: 4 / 5; padding: 0; border: 1px solid var(--line);
+           border-radius: var(--r-s); background: var(--field); overflow: hidden; display: block; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  #empty { margin-top: var(--s4); padding: var(--s6) var(--s4); display: flex; flex-direction: column; gap: var(--s3);
+           align-items: center; text-align: center; }
+  #empty p { font-size: var(--t-body); color: var(--text); }
+  #empty p.l2 { margin-top: calc(-1 * var(--s2)); color: var(--second); font-size: var(--t-th2); }
+  #empty .pill { min-width: calc(50% - var(--s1)); }
+
+  /* ---- one photo, large ---- */
+  #viewer { position: fixed; inset: 0; z-index: 9; background: rgba(2, 5, 13, .96); display: grid; grid-template-rows: 1fr auto; }
+  #viewer .v-frame { min-height: 0; display: flex; align-items: center; justify-content: center; padding: var(--gutter); }
+  #vImg { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-s); display: block; }
+  #vMissing { color: var(--muted); text-align: center; }
+  #viewer .v-bar { background: var(--plate); border-top: 1px solid var(--line); padding: var(--s4) var(--gutter) var(--s6);
+                   display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); align-items: center; justify-content: space-between; }
+  #vName { font-size: var(--t-name); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+  #vMeta { margin-top: var(--s1); padding: 0; list-style: none; color: var(--muted); font-size: var(--t-small); line-height: 1.5; }
+  .v-nav { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+  .v-nav { flex: 1 1 100%; }
+  .v-nav .pill { flex: 1 1 0; min-width: 0; }
+  #vPos { color: var(--faint); font-size: var(--t-small); font-weight: 600; min-width: 4.5em; text-align: center; }
+  @media (prefers-reduced-motion: no-preference) {
+    #viewer:not([hidden]) .v-frame { animation: rise .22s cubic-bezier(.2, .7, .2, 1); }
+    @keyframes rise { from { opacity: 0; transform: scale(.985); } to { opacity: 1; transform: none; } }
+  }
+
+  /* ---- the booth's touch keyboard, for the search (copied from client/booth.html: the PC has none) ---- */
+  #kb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; background: var(--plate); border-top: 1px solid var(--line);
+        box-shadow: 0 -24px 64px -24px rgba(0, 0, 0, .7);
+        padding: 12px 12px 16px; touch-action: manipulation; user-select: none; -webkit-user-select: none; font-family: var(--f); }
+  #kb .rows { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+  #kb .r { display: flex; gap: 6px; justify-content: center; }
+  #kb .k { flex: 1 1 0; min-width: 0; height: clamp(52px, 4.6vh, 92px); display: flex; align-items: center; justify-content: center;
+           background: var(--pill); color: var(--text); border: 1px solid rgba(255, 255, 255, .08); border-radius: 16px;
+           font-weight: 500; font-size: clamp(20px, 3vw, 38px); line-height: 1; cursor: pointer;
+           transition: background .2s, transform .1s; }
+  #kb .k.fn { background: var(--field); border-color: rgba(255, 255, 255, .1); color: var(--muted); font-weight: 600;
+              font-size: clamp(16px, 2.2vw, 28px); flex-grow: 1.5; }
+  #kb .k.sp { flex-grow: 5; color: var(--muted); font-size: clamp(16px, 2vw, 26px); }
+  #kb .k.go { background: var(--white); color: var(--ink); border-color: var(--white); font-weight: 600;
+              flex-grow: 2; font-size: clamp(16px, 2.2vw, 28px); }
+  #kb .k.lit { background: rgba(169, 207, 239, .24); border-color: var(--accent); color: var(--text); }
+  #kb .k.down { background: rgba(169, 207, 239, .3); transform: scale(.96); }
+
+  /* ---- the laptop over Parsec: the same spec scaled (--u), what the register says on the left, the register on
+     the right ---- */
+  @media (min-width: 1100px) and (orientation: landscape) {
+    :root { --u: clamp(.6px, calc(100vh / 1250), .8px); --fact-w: 200px; }
+    #vBoot, #vClosed, #vLock { padding-top: max(var(--s3), 3vh); }
+    /* A wrong PIN's three lines must not push the way back off an 800-px screen. */
+    #vLock { --tap: 56px; }
+    #vLock .plate { gap: var(--s3); padding: var(--s4) var(--s6); }
+    #vList { grid-template-columns: minmax(440px, 36%) minmax(0, 1fr); }
+    .head h1 .l1 { white-space: nowrap; }
+    #lockNow { min-width: 112px; padding-inline: var(--s3); }
+    .v-nav { flex: 0 1 auto; }
+    .v-nav .pill { flex: none; min-width: calc(210 * var(--u)); }
+    #side { position: sticky; top: 0; align-self: start; height: 100vh; overflow: auto;
+            padding: var(--s6) var(--s4) var(--s4) var(--gutter); }
+    #register { padding: 0 var(--gutter) var(--s8) var(--s4); }
+    #find { margin-left: calc(-1 * var(--s4)); padding: var(--s6) var(--gutter) var(--s3) var(--s4); }
+    .thumb { width: 104px; }
+  }
+</style>
+</head>
+<body data-view="boot">
+
+<section class="view" id="vBoot" aria-live="polite">
+  <p><span class="l1">Opening the guest register</span><span class="l2 th" lang="th">กำลังเปิดรายชื่อแขก</span></p>
+</section>
+
+<section class="view" id="vClosed" aria-labelledby="closedTitle">
+  <div class="plate">
+    <h1 id="closedTitle"><span class="l1">This page is closed</span><span class="l2 th" lang="th">หน้านี้ยังไม่เปิด</span></h1>
+    <p class="lead"><span class="l1">No staff PIN is set. Add <code>BOOTH_PIN</code> to the booth's .env, then close and reopen <code>start-scan-booth</code>.</span>
+      <span class="l2 th" lang="th">ยังไม่ได้ตั้ง BOOTH_PIN ใน .env ของตู้ ตั้งแล้วปิดหน้าต่าง start-scan-booth แล้วเปิดใหม่</span></p>
+  </div>
+  <div class="row"><a class="pill" id="closedBack" href="/"><span class="l1">Back to the booth</span><span class="l2 th" lang="th">กลับไปที่ตู้</span></a></div>
+</section>
+
+<section class="view" id="vLock" aria-labelledby="lockTitle">
+  <div class="plate">
+    <h1 id="lockTitle"><span class="l1">Staff only</span><span class="l2 th" lang="th">เฉพาะทีมงาน</span></h1>
+    <p class="lead"><span class="l1">Enter the booth PIN to see the guest list.</span><span class="l2 th" lang="th">ใส่ PIN ของตู้เพื่อดูรายชื่อแขก</span></p>
+    <div id="pinShow" aria-hidden="true"><span>PIN</span></div>
+    <div id="pad" role="group" aria-label="PIN keys">
+      <button type="button" data-d="1">1</button><button type="button" data-d="2">2</button><button type="button" data-d="3">3</button>
+      <button type="button" data-d="4">4</button><button type="button" data-d="5">5</button><button type="button" data-d="6">6</button>
+      <button type="button" data-d="7">7</button><button type="button" data-d="8">8</button><button type="button" data-d="9">9</button>
+      <button type="button" class="fn" id="pinBack" aria-label="Delete the last digit"><span class="l1">Delete</span><span class="l2 th" lang="th">ลบ</span></button>
+      <button type="button" data-d="0">0</button>
+      <button type="button" id="pinGo" disabled><span class="l1">Open</span><span class="l2 th" lang="th">เปิด</span></button>
+    </div>
+    <p id="pinSay" aria-live="polite"></p>
+  </div>
+  <div class="row"><a class="pill" id="lockBack" href="/"><span class="l1">Back to the booth</span><span class="l2 th" lang="th">กลับไปที่ตู้</span></a></div>
+</section>
+
+<div class="view" id="vList">
+  <aside id="side">
+    <header class="head">
+      <h1><span class="l1">Guest register</span><span class="l2 th" lang="th">รายชื่อแขก</span></h1>
+      <button type="button" class="pill" id="lockNow"><span class="l1">Lock</span><span class="l2 th" lang="th">ล็อก</span></button>
+    </header>
+    <div class="plate summary">
+      <div>
+        <p id="sum"></p>
+        <p id="sumTh" class="th" lang="th"></p>
+      </div>
+      <ul class="notes" id="notes"></ul>
+      <div class="foot">
+        <p class="fine" id="howTo">To withdraw a guest, tap ทีมงาน on the booth screen and type the name exactly as it is listed here.
+          <span class="th" lang="th">ถอนความยินยอม: แตะ "ทีมงาน" บนจอตู้ แล้วพิมพ์ชื่อให้ตรงกับในรายการนี้</span></p>
+        <p class="fine" id="updated"></p>
+      </div>
+    </div>
+  </aside>
+  <main id="register">
+    <div id="find" role="search">
+      <label for="q" class="sr">Find a guest by name. ค้นหาชื่อแขก</label>
+      <div class="field">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+        <input id="q" type="search" placeholder="Find a guest  /  ค้นหาชื่อแขก" autocomplete="off" spellcheck="false" inputmode="none" data-kb="text" maxlength="40">
+      </div>
+      <button type="button" class="pill" id="clearQ" hidden><span class="l1">Clear</span><span class="l2 th" lang="th">ล้าง</span></button>
+    </div>
+    <p id="shown" aria-live="polite" hidden></p>
+    <div id="list"></div>
+    <div id="empty" class="plate" hidden></div>
+  </main>
+</div>
+
+<div id="viewer" role="dialog" aria-modal="true" aria-labelledby="vName" hidden>
+  <div class="v-frame"><img id="vImg" alt=""><p id="vMissing" hidden>This photo is no longer on the booth.</p></div>
+  <div class="v-bar">
+    <div><p id="vName"></p><ul id="vMeta"></ul></div>
+    <div class="v-nav">
+      <button type="button" class="pill" id="vPrev"><span class="l1">Previous</span><span class="l2 th" lang="th">ก่อนหน้า</span></button>
+      <span id="vPos"></span>
+      <button type="button" class="pill" id="vNext"><span class="l1">Next</span><span class="l2 th" lang="th">ถัดไป</span></button>
+      <button type="button" class="pill go" id="vClose"><span class="l1">Close</span><span class="l2 th" lang="th">ปิด</span></button>
+    </div>
+  </div>
+</div>
+
+<div id="kb" hidden></div>
+
+<script>
+// The booth's own touch keyboard, for the search field: client/booth.html's (owner 27 Nov "เวลาแตะกรอก อยากให้มันขึ้น
+// คีย์บอร์ดมาให้กรอก" -- the booth PC is a touchscreen with no keyboard, and Windows' own does not come up for a Chrome
+// kiosk window). Copied, not shared, because that file is the guest page's; without its PIN layout (the PIN pad above
+// is this page's own buttons). It types into the focused field as a key would and fires `input`; a real keyboard
+// (Parsec) types as always and puts it away.
+(function () {
+  var kb = document.getElementById('kb');
+  var MARK = /[ัิ-ฺ็-๎]/;
+  var LAYOUT = {
+    en: [['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+         ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+         ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', "'"],
+         ['shift', 'z', 'x', 'c', 'v', 'b', 'n', 'm', '-', 'back'],
+         ['lang', '.', 'space', 'done']],
+    th: [['ๅ', '/', '-', 'ภ', 'ถ', 'ุ', 'ึ', 'ค', 'ต', 'จ', 'ข', 'ช'],
+         ['ๆ', 'ไ', 'ำ', 'พ', 'ะ', 'ั', 'ี', 'ร', 'น', 'ย', 'บ', 'ล'],
+         ['ฟ', 'ห', 'ก', 'ด', 'เ', '้', '่', 'า', 'ส', 'ว', 'ง'],
+         ['shift', 'ผ', 'ป', 'แ', 'อ', 'ิ', 'ื', 'ท', 'ม', 'ใ', 'ฝ', 'back'],
+         ['lang', 'space', 'done']],
+    thShift: [['+', '๑', '๒', '๓', '๔', 'ู', '฿', '๕', '๖', '๗', '๘', '๙'],
+              ['๐', '"', 'ฎ', 'ฑ', 'ธ', 'ํ', '๊', 'ณ', 'ฯ', 'ญ', 'ฐ', ','],
+              ['ฤ', 'ฆ', 'ฏ', 'โ', 'ฌ', '็', '๋', 'ษ', 'ศ', 'ซ', '.'],
+              ['shift', '(', ')', 'ฉ', 'ฮ', 'ฺ', '์', '?', 'ฒ', 'ฬ', 'ฦ', 'back'],
+              ['lang', 'space', 'done']]
+  };
+  var field = null, mode = 'en', shifted = false, pressing = false, releasedAt = 0, repeat = 0, drawn = '', ghost = null;
+
+  function label(k) {
+    if (k === 'shift') return '⇧';
+    if (k === 'back') return '⌫';
+    if (k === 'lang') return mode === 'th' ? 'ABC' : 'ไทย';
+    if (k === 'space') return mode === 'th' ? 'ภาษาไทย' : 'English';
+    if (k === 'done') return 'Done';
+    if (mode === 'en' && shifted) return k.toUpperCase();
+    return MARK.test(k) ? '◌' + k : k;
+  }
+  function render(force) {
+    var sig = mode + (shifted ? '^' : '');
+    if (!force && sig === drawn) return;
+    drawn = sig;
+    var rows = mode === 'th' ? (shifted ? LAYOUT.thShift : LAYOUT.th) : LAYOUT.en;
+    var box = document.createElement('div');
+    box.className = 'rows';
+    rows.forEach(function (row, i) {
+      var r = document.createElement('div');
+      r.className = 'r';
+      row.forEach(function (k, j) {
+        var key = document.createElement('div');
+        key.className = 'k' + (k === 'done' ? ' go' : k === 'space' ? ' sp'
+          : (k === 'shift' || k === 'back' || k === 'lang') ? ' fn' : '') + (k === 'shift' && shifted ? ' lit' : '');
+        key.setAttribute('data-k', k);
+        key.setAttribute('data-at', i + '-' + j);
+        key.setAttribute('role', 'button');
+        key.textContent = label(k);
+        r.appendChild(key);
+      });
+      box.appendChild(r);
+    });
+    kb.replaceChildren(box);
+  }
+  function guess(f) {
+    if (/[฀-๿]/.test(f.value)) return 'th';
+    return 'en';
+  }
+  function caret() {
+    var v = field.value, s = field.selectionStart, e = field.selectionEnd;
+    if (s == null) { s = e = v.length; }
+    return [s, e];
+  }
+  function changed() { field.dispatchEvent(new Event('input', { bubbles: true })); }
+  function insert(text) {
+    var c = caret(), v = field.value, max = field.maxLength > 0 ? field.maxLength : Infinity;
+    var room = max - (v.length - (c[1] - c[0]));
+    if (room <= 0) return;
+    field.setRangeText(text.slice(0, room), c[0], c[1], 'end');
+    changed();
+    shifted = false;
+  }
+  function erase() {
+    var c = caret(), v = field.value;
+    if (c[0] === c[1]) {
+      if (c[0] === 0) return;
+      c[0] -= (c[0] >= 2 && /[\uDC00-\uDFFF]/.test(v[c[0] - 1]) && /[\uD800-\uDBFF]/.test(v[c[0] - 2])) ? 2 : 1;
+    }
+    field.setRangeText('', c[0], c[1], 'end');
+    changed();
+  }
+  function press(k) {
+    if (!field) return;
+    if (document.activeElement !== field) { try { field.focus({ preventScroll: true }); } catch (e) {} }
+    if (k === 'done') { var f = field; close(); f.blur(); return; }
+    if (k === 'shift') shifted = !shifted;
+    else if (k === 'lang') { mode = mode === 'th' ? 'en' : 'th'; shifted = false; }
+    else if (k === 'back') erase();
+    else insert(k === 'space' ? ' ' : mode === 'en' && shifted ? k.toUpperCase() : k);
+    render();
+  }
+  function open(f) {
+    field = f; mode = guess(f); shifted = false;
+    render(true);
+    kb.hidden = false;
+    document.body.classList.add('kb-up');
+    document.documentElement.style.setProperty('--kb-h', kb.offsetHeight + 'px');
+  }
+  function close() {
+    clearInterval(repeat); repeat = 0;
+    field = null;
+    kb.hidden = true;
+    document.body.classList.remove('kb-up');
+    document.documentElement.style.setProperty('--kb-h', '0px');
+  }
+  function typing(el) { return !!(el && el.matches && el.matches('input[data-kb]')); }
+
+  kb.addEventListener('pointerdown', function (ev) {
+    ev.preventDefault();
+    var key = ev.target.closest('[data-k]');
+    if (!key) return;
+    pressing = true;
+    var k = key.getAttribute('data-k'), at = key.getAttribute('data-at');
+    if (k === 'done') ghost = { x: ev.clientX, y: ev.clientY, until: Date.now() + 800 };
+    press(k);
+    var lit = kb.querySelector('[data-at="' + at + '"]');
+    if (lit) { lit.classList.add('down'); setTimeout(function () { lit.classList.remove('down'); }, 140); }
+    if (k === 'back') {
+      clearInterval(repeat);
+      var held = Date.now();
+      repeat = setInterval(function () { if (Date.now() - held > 450 && field) { erase(); render(); } }, 90);
+    }
+  });
+  kb.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+  document.addEventListener('click', function (ev) {
+    var g = ghost;
+    if (!g) return;
+    ghost = null;
+    if (Date.now() < g.until && Math.abs(ev.clientX - g.x) < 40 && Math.abs(ev.clientY - g.y) < 40) {
+      ev.preventDefault(); ev.stopPropagation();
+    }
+  }, true);
+  ['pointerup', 'pointercancel'].forEach(function (name) {
+    window.addEventListener(name, function () {
+      if (pressing) releasedAt = Date.now();
+      pressing = false; clearInterval(repeat); repeat = 0;
+    }, true);
+  });
+  document.addEventListener('focusin', function (ev) {
+    if (!typing(ev.target)) return;
+    if (field === ev.target && !kb.hidden) return;
+    open(ev.target);
+  });
+  document.addEventListener('focusout', function () {
+    setTimeout(function () {
+      if (!field) return;
+      if ((pressing || Date.now() - releasedAt < 250) && document.activeElement !== field) {
+        try { field.focus({ preventScroll: true }); } catch (e) {}
+        return;
+      }
+      if (!typing(document.activeElement)) close();
+    }, 0);
+  });
+  document.addEventListener('pointerdown', function (ev) {
+    var f = ev.target.closest && ev.target.closest('input[data-kb]');
+    if (f && kb.hidden) setTimeout(function () { if (document.activeElement === f && kb.hidden) open(f); }, 0);
+  }, true);
+  window.addEventListener('keydown', function (ev) {
+    if (kb.hidden || !ev.isTrusted) return;
+    if (ev.key === 'Escape' || ev.key.length === 1 || ev.key === 'Backspace' || ev.key === 'Delete') close();
+  }, true);
+  window.staffKeys = { close: close };
+})();
+</script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  //: Without a touch for this long the page locks and forgets the list: the booth's screen is public.
+  var IDLE_MS = 120000;
+  //: How often an open register asks again (each answer also renews the server's session).
+  var POLL_MS = 20000;
+  var data = null, drawnKey = '', pin = '', idle = 0, poll = 0, lockTick = 0, viewing = null, opener = null;
+
+  function show(view) {
+    document.body.setAttribute('data-view', view);
+    if (view !== 'list' && window.staffKeys) window.staffKeys.close();
+    armAway();                                        // the lock and closed pages go back to the guests' screen
+  }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (cls && /(^| )th( |$)/.test(cls)) n.lang = 'th';   // Thai is set by its own rules (size, line height, no tracking)
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  // A button's words as every button on the booth has them: English, and the Thai on a line under it.
+  function pill(en, th) {
+    var b = el('button', 'pill');
+    b.type = 'button';
+    b.appendChild(el('span', 'l1', en));
+    b.appendChild(el('span', 'l2 th', th));
+    return b;
+  }
+  async function call(method, path, body) {
+    var opt = { method: method, credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    var r = await fetch(path, opt);
+    var doc = null;
+    try { doc = await r.json(); } catch (e) { doc = null; }
+    return { status: r.status, doc: doc || {} };
+  }
+
+  // ---- the lock --------------------------------------------------------------------------------------------
+  function drawPin() {
+    var box = $('pinShow');
+    box.replaceChildren();
+    if (!pin) box.appendChild(el('span', null, 'PIN'));
+    for (var i = 0; i < pin.length; i++) box.appendChild(el('i'));
+    $('pinGo').disabled = !pin || padLocked();
+  }
+  function padLocked() { return lockTick !== 0; }
+  function say(text, th, bad) {
+    var p = $('pinSay');
+    p.replaceChildren();
+    p.className = bad ? 'bad' : '';
+    if (text) p.appendChild(el('span', null, text));
+    if (th) { p.appendChild(el('br')); p.appendChild(el('span', 'th', th)); }
+  }
+  function setPad(on) {
+    Array.prototype.forEach.call($('pad').querySelectorAll('button'), function (b) { b.disabled = !on; });
+    drawPin();
+  }
+  function wait(seconds) {
+    clearInterval(lockTick);
+    var until = Date.now() + seconds * 1000;
+    function tick() {
+      var left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      if (!left) { clearInterval(lockTick); lockTick = 0; setPad(true); say('Try the PIN again.', 'ลองใส่ PIN อีกครั้ง'); return; }
+      say('Too many wrong PINs. Try again in ' + left + ' seconds.', 'ใส่ผิดหลายครั้ง รออีก ' + left + ' วินาที', true);
+    }
+    lockTick = setInterval(tick, 1000);
+    setPad(false);
+    tick();
+  }
+  function key(d) {
+    if (padLocked() || document.body.getAttribute('data-view') !== 'lock') return;
+    if (pin.length < 12) pin += d;
+    drawPin();
+  }
+  async function unlock() {
+    if (!pin || padLocked()) return;
+    var tried = pin;
+    pin = '';
+    drawPin();
+    var r;
+    try { r = await call('POST', '/staff/unlock', { pin: tried }); }
+    catch (e) { say("The booth didn't answer. Check that the start-scan-booth window is still open.", 'ตู้ไม่ตอบ ดูว่าหน้าต่าง start-scan-booth ยังเปิดอยู่', true); return; }
+    tried = '';
+    if (r.status === 200 && r.doc.ok) { say(''); await openList(); return; }
+    if (r.doc.error === 'no_pin') { show('closed'); return; }
+    if (r.doc.error === 'locked') { wait(r.doc.wait_s || 60); return; }
+    var left = r.doc.tries_left;
+    say('That PIN is not right.' + (left ? ' ' + left + (left === 1 ? ' try' : ' tries') + ' left, then a one-minute wait.' : ''),
+        'PIN ไม่ถูกต้อง' + (left ? ' เหลืออีก ' + left + ' ครั้ง' : ''), true);
+  }
+  $('pad').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button');
+    if (!b || b.disabled) return;
+    if (b.hasAttribute('data-d')) key(b.getAttribute('data-d'));
+    else if (b.id === 'pinBack') { pin = pin.slice(0, -1); drawPin(); }
+    else if (b.id === 'pinGo') unlock();
+  });
+  window.addEventListener('keydown', function (ev) {
+    if (document.body.getAttribute('data-view') !== 'lock') return;
+    if (/^[0-9]$/.test(ev.key)) { key(ev.key); ev.preventDefault(); }
+    else if (ev.key === 'Backspace') { pin = pin.slice(0, -1); drawPin(); ev.preventDefault(); }
+    else if (ev.key === 'Enter' && !(ev.target && ev.target.closest && ev.target.closest('button, a'))) { unlock(); ev.preventDefault(); }
+  });
+
+  async function lock(why, whyTh) {
+    clearTimeout(idle); idle = 0; clearInterval(poll); poll = 0;
+    closeViewer(true);
+    data = null; drawnKey = '';
+    $('list').replaceChildren(); $('empty').replaceChildren(); $('sum').replaceChildren(); $('sumTh').textContent = '';
+    $('notes').replaceChildren(); $('q').value = ''; $('clearQ').hidden = true; $('shown').hidden = true;
+    pin = ''; drawPin();
+    show('lock');
+    say(why || '', whyTh || '');
+    try { await call('POST', '/staff/lock', {}); } catch (e) { /* the cookie ends on its own */ }
+  }
+  function touched() {
+    if (document.body.getAttribute('data-view') !== 'list') return;
+    clearTimeout(idle);
+    idle = setTimeout(function () {
+      lock('Locked after two minutes without a touch.', 'ล็อกแล้ว เพราะไม่มีการแตะ 2 นาที');
+    }, IDLE_MS);
+  }
+  ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(function (name) {
+    window.addEventListener(name, touched, { passive: true, capture: true });
+  });
+  $('lockNow').addEventListener('click', function () { lock('Locked.', 'ล็อกแล้ว'); });
+
+  // ---- the way back to where guests start ---------------------------------------------------------------------
+  // Review 27 Nov: the link here sits on the booth's staff panel, which opens without a PIN, so a guest can land on
+  // this page; the kiosk window has no address bar. "Back" went to the booth's own welcome, not to the check-in page
+  // the booth hands guests back to (BOOTH_RETURN_URL), and nothing brought a page left alone back at all: check-in
+  // was gone for every guest after. The address is the booth program's own setting (/status `return_url`, as
+  // client/booth.html reads it), never from a link; told how they left as the booth tells it: "cancel" for a tap,
+  // "idle" for nobody there (the check-in kiosk then shows no pass it held for a handed-over guest).
+  //: On the lock and closed pages, this long without a touch goes back there by itself. (The list locks first.)
+  var AWAY_MS = 60000;
+  var back = null, away = 0, leaving = false;
+  async function wayBack() {
+    try {
+      var s = await (await fetch('/status', { cache: 'no-store', credentials: 'same-origin' })).json();
+      back = s && typeof s.return_url === 'string' && s.return_url ? s.return_url : null;
+    } catch (e) { /* no answer: the booth's own first screen */ }
+  }
+  async function leave(how) {
+    if (leaving) return;
+    leaving = true;
+    clearTimeout(away); away = 0;
+    // Locked first, and this page not left in the history the booth goes "back" through.
+    try { await call('POST', '/staff/lock', {}); } catch (e) {}
+    await wayBack();
+    location.replace(back ? back + '#booth=' + how : '/');
+  }
+  function armAway() {
+    clearTimeout(away); away = 0;
+    var v = document.body.getAttribute('data-view');
+    if (!leaving && (v === 'lock' || v === 'closed')) away = setTimeout(function () { leave('idle'); }, AWAY_MS);
+  }
+  ['pointerdown', 'keydown', 'wheel', 'touchmove'].forEach(function (name) {
+    window.addEventListener(name, armAway, { passive: true, capture: true });
+  });
+  ['lockBack', 'closedBack'].forEach(function (id) {
+    $(id).addEventListener('click', function (ev) { ev.preventDefault(); leave('cancel'); });
+  });
+
+  // ---- the register ----------------------------------------------------------------------------------------
+  var SHOW = {
+    synced: ['On Emma', 'อยู่บนหุ่นแล้ว'],
+    waiting: ['Waiting to reach Emma', 'รอส่งถึงหุ่น'],
+    withdraw_waiting: ['Withdrawn, Emma not told yet', 'ถอนแล้ว รอแจ้งหุ่น'],
+    told: ['Withdrawn', 'ถอนแล้ว'],
+    expired: ['Past its date', 'หมดอายุแล้ว'],
+    none: ['No consent record', 'ไม่มีบันทึกความยินยอม']
+  };
+  function shownAs(g) { return g.state === 'expired' && g.sync === 'synced' ? 'expired' : g.sync; }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+
+  function drawSummary(d) {
+    var c = d.counts, sum = $('sum');
+    sum.replaceChildren();
+    function n(v, cls) { var b = el('b', cls || null, String(v)); return b; }
+    function t(s) { sum.appendChild(document.createTextNode(s)); }
+    if (!c.total && !c.withdrawn) {
+      t('No one has registered at this booth yet.');
+      $('sumTh').textContent = 'ยังไม่มีใครลงทะเบียนที่ตู้นี้';
+    } else {
+      sum.appendChild(n(c.total)); t(c.total === 1 ? ' guest registered at this booth, ' : ' guests registered at this booth, ');
+      if (c.today) { sum.appendChild(n(c.today)); t(' of them today. '); } else { t('none of them today. '); }
+      if (c.withdrawn) { sum.appendChild(n(c.withdrawn)); t(' withdrew. '); }
+      if (c.waiting) { sum.appendChild(n(c.waiting, 'wait')); t(c.waiting === 1 ? ' change is still on its way to Emma.' : ' changes are still on their way to Emma.'); }
+      else { t('Everything has reached Emma.'); }
+      $('sumTh').textContent = 'ลงทะเบียนที่ตู้นี้ ' + c.total + ' คน วันนี้ ' + c.today + ' คน' +
+        (c.withdrawn ? ' ถอนแล้ว ' + c.withdrawn + ' คน' : '') +
+        (c.waiting ? ' รอส่งถึงหุ่น ' + c.waiting + ' รายการ' : ' ส่งถึงหุ่นครบแล้ว');
+    }
+    var notes = $('notes');
+    notes.replaceChildren();
+    function note(en, th, cls) { var li = el('li', cls || null, en); if (th) li.appendChild(el('span', 'th', th)); notes.appendChild(li); }
+    if (c.waiting && d.robot && d.robot.state && d.robot.state !== 'ok' && d.robot.th) note('Why it waits: ' + d.robot.th, null, 'warn');
+    else if (c.waiting && d.robot && d.robot.push_error) note('Why it waits: ' + d.robot.push_error, null, 'warn');
+    var p = d.photos || {};
+    if (p.error) note('Souvenir photos could not be read just now.', 'อ่านรูปที่ระลึกไม่ได้ในตอนนี้', 'bad');
+    else if (p.enabled) note(c.photos ? 'Souvenir photos are kept with each guest below, ' + plural(c.photos, 'photo', 'photos') + ' in all.'
+                                       : 'Souvenir photos are kept, none taken yet.',
+                             c.photos ? 'เก็บรูปที่ระลึกไว้กับแขกแต่ละคน รวม ' + c.photos + ' รูป' : 'เปิดเก็บรูปที่ระลึก ยังไม่มีรูป');
+    else note('Souvenir photos are off on this booth, so none are kept.', p.why_th || 'ตู้นี้ปิดการเก็บรูปที่ระลึก จึงไม่มีรูปเก็บไว้');
+    (d.problems || []).forEach(function (k) {
+      if (k === 'consent_unreadable') note("The consent file can't be read, so no one is listed and Emma names no one until it is fixed.",
+                                          'อ่านไฟล์ความยินยอมไม่ได้ จึงไม่มีรายชื่อ และหุ่นจะไม่เรียกชื่อใครจนกว่าจะแก้', 'bad');
+      if (k === 'gallery_unreadable') note("The booth's face file can't be read, so face data shows as unknown.", 'อ่านไฟล์ใบหน้าของตู้ไม่ได้', 'bad');
+      if (k === 'queue_unreadable') note('Some queue files could not be read. The booth removes them on its next hourly check.', 'มีไฟล์คิวที่อ่านไม่ได้ ตู้จะลบเองในรอบตรวจถัดไป', 'warn');
+    });
+    $('updated').textContent = 'List as of ' + d.now_time + '. Locks after two minutes without a touch.';
+  }
+
+  function fact(dl, en, th, value, valueTh) {
+    var box = el('div');
+    var dt = el('dt'); dt.appendChild(el('span', null, en)); if (th) dt.appendChild(el('span', 'th', th));
+    var dd = el('dd', null, value);
+    if (valueTh) dd.appendChild(el('span', 'th', valueTh));
+    box.appendChild(dt); box.appendChild(dd); dl.appendChild(box);
+  }
+  function drawGuest(g) {
+    var how = shownAs(g), words = SHOW[how] || SHOW.none;
+    var row = el('article', 'guest');
+    row.setAttribute('data-show', how);
+    row.setAttribute('data-name', g.name);
+    var head = el('div', 'g-head');
+    head.appendChild(el('h3', 'g-name', g.name));
+    var sync = el('p', 'g-sync');
+    sync.appendChild(el('i', 'mark'));
+    sync.appendChild(el('span', null, words[0]));
+    sync.appendChild(el('span', 'th', words[1]));
+    head.appendChild(sync);
+    row.appendChild(head);
+    var dl = el('dl', 'g-facts');
+    if (g.agreed_time) fact(dl, 'Agreed', 'ยินยอม', g.agreed_time);
+    if (g.withdrawn_en) fact(dl, 'Withdrawn', 'ถอน', g.withdrawn_en);
+    else if (g.until_en) fact(dl, how === 'expired' ? 'Ended' : 'Kept until', how === 'expired' ? 'สิ้นสุด' : 'เก็บถึง', g.until_en, g.until_th);
+    if (g.state !== 'withdrawn' || g.face_on_booth) {
+      fact(dl, 'Face data', 'ข้อมูลใบหน้า', g.face_on_booth == null ? 'Unknown' : g.face_on_booth ? 'On this booth' : 'Not on this booth');
+    }
+    if (g.shots) fact(dl, 'Scan pictures', 'ภาพสแกน', plural(g.shots, 'waiting', 'waiting'), 'ลบเองเมื่อหุ่นได้รับ');
+    row.appendChild(dl);
+    if (g.photos && g.photos.length) {
+      var strip = el('div', 'g-photos');
+      g.photos.forEach(function (p, i) {
+        var b = el('button', 'thumb');
+        b.type = 'button';
+        b.setAttribute('aria-label', 'Photo ' + (i + 1) + ' of ' + g.photos.length + ' of ' + g.name + (p.taken_en ? ', taken ' + p.taken_en : ''));
+        var img = el('img');
+        img.alt = '';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.src = '/staff/thumb/' + encodeURIComponent(p.id);
+        b.appendChild(img);
+        b.addEventListener('click', function () { openViewer(g, i, b); });
+        strip.appendChild(b);
+      });
+      row.appendChild(strip);
+    }
+    return row;
+  }
+  function norm(s) { return (s || '').normalize('NFC').toLocaleLowerCase().replace(/\s+/g, ' ').trim(); }
+  function drawList() {
+    var d = data;
+    if (!d) return;
+    var q = norm($('q').value);
+    var list = $('list'), empty = $('empty');
+    var guests = d.guests || [];
+    var hits = q ? guests.filter(function (g) { return norm(g.name).indexOf(q) !== -1; }) : guests;
+    var frag = document.createDocumentFragment(), rows = null, at = null;
+    hits.forEach(function (g) {
+      var day = g.day || 'unknown';
+      if (day !== at) {
+        at = day;
+        var section = el('section', 'day');
+        var h = el('h2');
+        var lab = (d.days || {})[day] || { en: 'Date unknown', th: 'ไม่ทราบวันที่' };
+        h.appendChild(el('span', 'l1', lab.en));
+        h.appendChild(el('span', 'l2 th', lab.th));
+        var count = guests.filter(function (x) { return (x.day || 'unknown') === day && (!q || norm(x.name).indexOf(q) !== -1); }).length;
+        h.appendChild(el('span', 'count', plural(count, 'guest', 'guests')));
+        section.appendChild(h);
+        rows = el('div', 'plate g-rows');                // the day's guests on one plate
+        section.appendChild(rows);
+        frag.appendChild(section);
+      }
+      rows.appendChild(drawGuest(g));
+    });
+    list.replaceChildren(frag);
+    $('clearQ').hidden = !q;
+    var shown = $('shown');
+    shown.hidden = !q || !hits.length;
+    if (q && hits.length) shown.textContent = hits.length + ' of ' + guests.length + ' shown';
+    empty.replaceChildren();
+    empty.hidden = !!hits.length;
+    if (!hits.length) {
+      if (q) {
+        empty.appendChild(el('p', 'l1', 'No guest matches “' + $('q').value.trim() + '”.'));
+        empty.appendChild(el('p', 'l2 th', 'ไม่พบชื่อนี้'));
+        var clear = pill('Clear the search', 'ล้างคำค้น');
+        clear.addEventListener('click', clearSearch);
+        empty.appendChild(clear);
+      } else {
+        empty.appendChild(el('p', 'l1', 'No one has registered at this booth yet.'));
+        empty.appendChild(el('p', 'l2 th', 'ยังไม่มีใครลงทะเบียนที่ตู้นี้'));
+      }
+    }
+  }
+  function clearSearch() { $('q').value = ''; drawList(); }
+  // A search brings the search bar to the top with its hits under it (above the touch keyboard), not the page's top.
+  $('q').addEventListener('input', function () {
+    drawList();
+    var top = Math.max(0, $('register').getBoundingClientRect().top + window.scrollY);
+    if ($('q').value || window.scrollY > top) window.scrollTo({ top: top });
+  });
+  $('clearQ').addEventListener('click', clearSearch);
+
+  async function load() {
+    var r;
+    try { r = await call('GET', '/staff/list'); }
+    catch (e) { setUpdated("The booth didn't answer just now. The list below may be out of date."); return; }
+    if (r.status === 401) { lock('The session ended. Enter the PIN again.', 'หมดเวลา ใส่ PIN อีกครั้ง'); return; }
+    if (r.status === 503) { show('closed'); return; }
+    if (r.status !== 200 || !r.doc.ok) { setUpdated("The booth couldn't build the list (" + (r.doc.error || r.status) + ')'); return; }
+    var keyNow = JSON.stringify(r.doc.guests) + JSON.stringify(r.doc.counts) + JSON.stringify(r.doc.problems) + JSON.stringify(r.doc.photos);
+    data = r.doc;
+    drawSummary(data);
+    if (keyNow !== drawnKey) { drawnKey = keyNow; drawList(); }
+  }
+  function setUpdated(text) { $('updated').textContent = text; }
+  async function openList() {
+    show('list');
+    touched();
+    await load();
+    clearInterval(poll);
+    poll = setInterval(function () { if (document.visibilityState === 'visible') load(); }, POLL_MS);
+  }
+
+  // ---- one photo, large -------------------------------------------------------------------------------------
+  function openViewer(g, i, from) {
+    viewing = { g: g, i: i };
+    opener = from || null;
+    $('viewer').hidden = false;
+    drawViewer();
+    $('vClose').focus();
+  }
+  function drawViewer() {
+    var g = viewing.g, p = g.photos[viewing.i], img = $('vImg');
+    $('vMissing').hidden = true;
+    img.hidden = false;
+    img.alt = 'Souvenir photo of ' + g.name;
+    img.onerror = function () { img.hidden = true; $('vMissing').hidden = false; };
+    img.src = '/staff/photo/' + encodeURIComponent(p.id);
+    $('vName').textContent = g.name;
+    var meta = $('vMeta');
+    meta.replaceChildren();
+    if (p.taken_en) meta.appendChild(el('li', null, 'Taken ' + p.taken_en));
+    if (p.frame_en || p.frame) meta.appendChild(el('li', null, 'Frame: ' + (p.frame_en || p.frame)));
+    if (p.until_en) meta.appendChild(el('li', null, 'Kept until ' + p.until_en));
+    meta.appendChild(el('li', null, p.screen ? 'The guest agreed to show it on the event screen'
+                                             : 'Not for the event screen'));
+    var many = g.photos.length > 1;
+    $('vPrev').hidden = $('vNext').hidden = $('vPos').hidden = !many;
+    $('vPos').textContent = (viewing.i + 1) + ' of ' + g.photos.length;
+    $('vPrev').disabled = viewing.i === 0;
+    $('vNext').disabled = viewing.i === g.photos.length - 1;
+  }
+  function closeViewer(quiet) {
+    // Its words go with it: a name left in a hidden dialog is still on the page after the lock.
+    $('vImg').removeAttribute('src');
+    $('vImg').alt = '';
+    $('vName').textContent = '';
+    $('vMeta').replaceChildren();
+    if ($('viewer').hidden) return;
+    $('viewer').hidden = true;
+    viewing = null;
+    if (!quiet && opener && document.body.contains(opener)) opener.focus();
+    opener = null;
+  }
+  function step(by) {
+    if (!viewing) return;
+    var j = viewing.i + by;
+    if (j < 0 || j >= viewing.g.photos.length) return;
+    viewing.i = j;
+    drawViewer();
+  }
+  $('vClose').addEventListener('click', function () { closeViewer(); });
+  $('vPrev').addEventListener('click', function () { step(-1); });
+  $('vNext').addEventListener('click', function () { step(1); });
+  $('viewer').addEventListener('click', function (ev) { if (ev.target === ev.currentTarget || ev.target.classList.contains('v-frame')) closeViewer(); });
+  window.addEventListener('keydown', function (ev) {
+    if ($('viewer').hidden) return;
+    if (ev.key === 'Escape') { closeViewer(); ev.preventDefault(); }
+    else if (ev.key === 'ArrowLeft') step(-1);
+    else if (ev.key === 'ArrowRight') step(1);
+    else if (ev.key === 'Tab') {                        // the focus stays in the viewer while it is open
+      var stops = Array.prototype.filter.call($('viewer').querySelectorAll('button'), function (b) { return !b.hidden && !b.disabled; });
+      if (!stops.length) return;
+      var k = stops.indexOf(document.activeElement);
+      var next = ev.shiftKey ? (k <= 0 ? stops.length - 1 : k - 1) : (k === stops.length - 1 ? 0 : k + 1);
+      stops[next].focus();
+      ev.preventDefault();
+    }
+  });
+
+  // ---- start --------------------------------------------------------------------------------------------------
+  (async function start() {
+    var r;
+    try { r = await call('GET', '/staff/session'); }
+    catch (e) { show('lock'); say("The booth didn't answer. Check that the start-scan-booth window is still open.", 'ตู้ไม่ตอบ ดูว่าหน้าต่าง start-scan-booth ยังเปิดอยู่', true); return; }
+    if (!r.doc.pin_set) { show('closed'); return; }
+    if (r.doc.open) { await openList(); return; }
+    show('lock');
+    drawPin();
+  })();
+})();
+</script>
+</body>
+</html>

@@ -18,11 +18,33 @@ def emmaEvent = project.findProperty('emmaApp') == 'event'
 // ceremony=1 (opening the app = the ceremony's mode) and only this build opens Emma
 // Event at the ceremony's end. It does NOT reopen itself after a boot: Emma Event
 // keeps that (src/event) -- an Android reset mid-ceremony comes back as the event
-// app, the day's default, not as a ceremony nobody is running.
+// app, the day's default, not as a ceremony nobody is running. (Since 3 Dec 2026 the
+// sales app reopens itself too, src/sales; on the robot only one of the two may keep
+// its receiver enabled -- see the overlays below.)
 def emmaCeremony = project.findProperty('emmaApp') == 'ceremony'
 // A misspelt -PemmaApp built the sales app under the name staff asked for: refused.
 if (project.findProperty('emmaApp') != null && !emmaEvent && !emmaCeremony) {
     throw new GradleException("-PemmaApp must be 'event' or 'ceremony', not '" + project.findProperty('emmaApp') + "'")
+}
+
+// The staff code in front of the whole app (owner 7 Dec 2026, AppLock.java): only its SHA-256 goes in the APK, and the
+// code itself never in the repo -- `emmaUnlockPin` comes from -PemmaUnlockPin or the user's ~/.gradle/gradle.properties.
+// Not set = an APK with no lock, said here at every build.
+// Review 7 Dec: a build with no code is refused unless it says so (-PemmaNoLock=true) -- a rebuild on a machine without
+// the property put an unlocked robot back in the lobby with one log line to show for it; and the code is digits only, as
+// many as the keypad takes (AppLock.MAX_DIGITS) -- anything else built an APK nobody could ever open.
+def unlockPin = (project.findProperty('emmaUnlockPin') ?: '').toString().trim()
+if (unlockPin && !(unlockPin ==~ /[0-9]{4,12}/)) {
+    throw new GradleException("emmaUnlockPin must be 4 to 12 digits (the keypad types digits only)")
+}
+if (!unlockPin && project.findProperty('emmaNoLock') != 'true') {
+    throw new GradleException("emmaUnlockPin is not set: put it in ~/.gradle/gradle.properties (never in the repo), " +
+            "or pass -PemmaNoLock=true for an APK that opens with no staff code")
+}
+def unlockPinSha = unlockPin ? java.security.MessageDigest.getInstance('SHA-256').digest(unlockPin.getBytes('UTF-8'))
+        .encodeHex().toString() : ''
+if (!unlockPin) {
+    logger.warn('emmaNoLock: this APK opens with NO staff code (AppLock)')
 }
 
 android {
@@ -38,6 +60,7 @@ android {
             applicationId 'com.emma.robot.ceremony'
         }
         resValue 'string', 'app_label', emmaEvent ? 'Emma Event' : (emmaCeremony ? 'Emma Ceremony' : 'Emma Robot')
+        resValue 'string', 'unlock_pin_sha256', unlockPinSha
         minSdk 26
         targetSdk 34
         versionCode 1
@@ -48,8 +71,20 @@ android {
         ]
     }
 
-    // The event build only: BootReceiver + its permission, an overlay on the main manifest
-    // (the sales app's manifest stays as it was; test_no_new_permission... reads it).
+    // Every build gets exactly ONE manifest overlay on src/main (the build-type source sets,
+    // merged above src/main). Start-on-boot is opt-in per build, never in src/main: src/main is
+    // the base of all three, and a BootReceiver there would reach the ceremony build too unless
+    // its overlay stripped it with tools:node="remove" -- an opt-out one missed line breaks.
+    //   sales (plain build): BootReceiver + its permission (owner 3 Dec 2026: the lobby's daily app
+    //                        opens itself after Android boots) -- src/sales
+    //   event:               BootReceiver + its permission (4 Nov 2026) + <queries> -- src/event
+    //   ceremony:            no BootReceiver, <queries> only -- src/ceremony
+    // src/main stays without the receiver or the permission (test_no_new_permission... reads it).
+    if (!emmaEvent && !emmaCeremony) {
+        sourceSets.debug.manifest.srcFile 'src/sales/AndroidManifest.xml'
+        sourceSets.release.manifest.srcFile 'src/sales/AndroidManifest.xml'
+    }
+    // The event build only: BootReceiver + its permission, an overlay on the main manifest.
     if (emmaEvent) {
         sourceSets.debug.manifest.srcFile 'src/event/AndroidManifest.xml'
         sourceSets.release.manifest.srcFile 'src/event/AndroidManifest.xml'
