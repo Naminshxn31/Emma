@@ -933,3 +933,208 @@ def test_more_ways_to_name_the_side_complete_it(body, first, second, action):
     heard.mark_activity(face, now=t - 0.5)
     heard.record(second, face, utterance_id="u2", now=t)
     assert run(face, lambda: body.request(action))["hardware"] == "requested", (first, second)
+
+
+# ==================== 22 Dec: a wordless sound after the words, Russian and Chinese ====================
+
+
+def test_a_sound_after_the_words_with_no_words_of_its_own_does_not_void_them(body):
+    """Robot 22 Dec 14:47:11: "เงยหน้า" heard plainly, then a new segment opened at 14:47:12 (rms 0.075, room
+    noise, no caption ever) before her move_body call -- refused heard_missing, 8 s of silence, then she said
+    "เรียบร้อยค่ะ". The lights' rule since 5 Dec (`heard.caption_for(wordless_after_ok=True)`)."""
+    face = Face(accept)
+    caps(face, {**CONTRACT_CAPS, "head_up": "verified"})
+    t = time.monotonic()
+    heard.record("เงยหน้า", face, utterance_id="u1", now=t - 3.0)
+    heard.mark_activity(face, now=t - 2.5)
+    heard.mark_activity_end(face, now=t - 2.0)          # ended 2 s ago (past GESTURE_SETTLE_S), no words came
+    started = time.monotonic()
+    out = run(face, lambda: body.request("head_up"))
+    assert out["hardware"] == "requested", out.get("reason")
+    assert face.ws.commands() == ["head_up"]
+    assert time.monotonic() - started < 0.5             # settled: no wait
+
+
+def test_a_sound_still_settling_is_waited_out_then_allowed(body):
+    face = Face(accept)
+    caps(face, {**CONTRACT_CAPS, "head_up": "verified"})
+    t = time.monotonic()
+    heard.record("เงยหน้า", face, utterance_id="u1", now=t - 1.5)
+    heard.mark_activity(face, now=t - 1.0)
+    heard.mark_activity_end(face, now=t - 0.7)          # its words could still land for 0.3 s
+    started = time.monotonic()
+    out = run(face, lambda: body.request("head_up"))
+    assert out["hardware"] == "requested", out.get("reason")
+    assert 0.2 <= time.monotonic() - started < 1.5
+
+
+def test_the_gestures_wait_longer_than_the_lights_for_the_later_words(body):
+    """Review 22 Dec: the lights' 1.0 s is the caption's p90 after a segment ends -- one later segment in ten has
+    words that land after it. A segment over for 1.2 s is still waited on, and words landing then void the command."""
+    face = Face(accept)
+    caps(face, {**CONTRACT_CAPS, "head_up": "verified"})
+    t = time.monotonic()
+    heard.record("เงยหน้า", face, utterance_id="u1", now=t - 2.2)
+    heard.mark_activity(face, now=t - 1.7)
+    heard.mark_activity_end(face, now=t - 1.2)          # the lights would read past it already
+
+    async def late_words_then_request():
+        async def words():
+            await asyncio.sleep(0.15)
+            heard.record("ไม่ต้องแล้วค่ะ", face, utterance_id="u2")   # the later segment's words, 1.35 s after its end
+        task = asyncio.ensure_future(words())
+        out = await body.request("head_up")
+        await task
+        return out
+
+    out = run(face, late_words_then_request)
+    assert out["reason"] == "heard_missing" and face.ws.sent == []
+    assert body.GESTURE_SETTLE_S > heard.WORDLESS_AFTER_S
+
+
+def test_a_segment_over_for_1_2_s_with_no_words_is_waited_on_then_allowed(body):
+    """The same 1.2 s as above with no words landing: the gesture waits until GESTURE_SETTLE_S, then plays."""
+    face = Face(accept)
+    caps(face, {**CONTRACT_CAPS, "head_up": "verified"})
+    t = time.monotonic()
+    heard.record("เงยหน้า", face, utterance_id="u1", now=t - 2.2)
+    heard.mark_activity(face, now=t - 1.7)
+    heard.mark_activity_end(face, now=t - 1.2)
+    started = time.monotonic()
+    out = run(face, lambda: body.request("head_up"))
+    assert out["hardware"] == "requested", out.get("reason")
+    assert 0.25 <= time.monotonic() - started < 1.5
+
+
+def test_a_segment_that_ends_late_in_the_wait_has_not_settled(body):
+    """The wait is bounded (2 s): a segment still open that ends 0.7 s into it has settled 1.3 s when the wait runs
+    out -- the read uses the gestures' 1.6 s too, so its words could still come and nothing moves."""
+    face = Face(accept)
+    caps(face, {**CONTRACT_CAPS, "head_up": "verified"})
+    t = time.monotonic()
+    heard.record("เงยหน้า", face, utterance_id="u1", now=t - 1.0)
+    heard.mark_activity(face, now=t - 0.5)              # open: no end yet
+
+    async def ends_late_then_request():
+        async def ends():
+            await asyncio.sleep(0.7)
+            heard.mark_activity_end(face)
+        task = asyncio.ensure_future(ends())
+        out = await body.request("head_up")
+        await task
+        return out
+
+    out = run(face, ends_late_then_request)
+    assert out["reason"] == "heard_missing" and face.ws.sent == []
+
+
+def test_card_ones_tour_or_the_box_taking_the_arm_inside_the_wait_refuses(body, monkeypatch):
+    """Review 22 Dec: after the wait only the desk STOP was read again."""
+    from app import event_box, event_tour
+
+    cases = [("tour", "busy"), ("box", event_box.REASON)]
+    for which, reason in cases:
+        face = Face(accept)
+        t = time.monotonic()
+        heard.record("พยักหน้าหน่อย", face, utterance_id="u1", now=t - 1.5)
+        heard.mark_activity(face, now=t - 1.0)
+        heard.mark_activity_end(face, now=t - 0.6)
+        calls = {"n": 0}
+
+        def flips(*_a, **_k):
+            calls["n"] += 1
+            return calls["n"] > 1                         # free at step 2c/2d, taken by the time the wait ends
+
+        if which == "tour":
+            monkeypatch.setattr(event_tour, "holds_arm", flips)
+        else:
+            monkeypatch.setattr(event_tour, "holds_arm", lambda: False)
+            monkeypatch.setattr(event_box, "holds", flips)
+        out = run(face, lambda: body.request("nod"))
+        assert out["reason"] == reason and face.ws.sent == [], which
+        assert calls["n"] == 2, which
+
+
+def test_a_later_segment_with_words_still_voids_the_command(body):
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record("พยักหน้าหน่อย", face, utterance_id="u1", now=t - 2.5)
+    heard.mark_activity(face, now=t - 2.0)
+    heard.record("ราคาเท่าไหร่คะ", face, utterance_id="u2", now=t - 1.6)
+    heard.mark_activity_end(face, now=t - 1.5)
+    out = run(face, lambda: body.request("nod"))
+    assert out["reason"] == "heard_missing" and face.ws.sent == []
+
+
+def test_a_desk_stop_inside_the_wait_refuses(body, monkeypatch):
+    from app import robot_arm
+
+    face = Face(accept)
+    t = time.monotonic()
+    heard.record("พยักหน้าหน่อย", face, utterance_id="u1", now=t - 1.5)
+    heard.mark_activity(face, now=t - 1.0)
+    heard.mark_activity_end(face, now=t - 0.6)
+    armed = iter([True, False])
+    monkeypatch.setattr(robot_arm, "armed", lambda: next(armed, False))
+    out = run(face, lambda: body.request("nod"))
+    assert out["reason"] == "latched" and face.ws.sent == []
+
+
+def test_a_walk_keeps_the_strict_rule():
+    """Only the body gestures read past a wordless segment: a walk still needs the newest words."""
+    import inspect
+
+    from app import robot_nav
+
+    src = inspect.getsource(robot_nav)
+    assert "wordless_after_ok" not in src and "wordless_wait" not in src
+
+
+@pytest.mark.parametrize("text, action", [
+    ("Эмма, дай мне свою руку, давай поздороваемся.", "handshake"),      # robot 22 Dec 14:46, refused twice
+    ("Я хочу с тобой поздороваться, дай мне свою руку.", "handshake"),
+    ("Пожми мне руку.", "handshake"),
+    ("Подними правую руку", "raise_right_arm"),
+    ("Подними голову", "head_up"),
+    ("Кивни", "nod"),
+    ("Помаши рукой", "wave"),
+    ("我们握手吧", "handshake"),
+    ("点头", "nod"),
+    ("抬头", "head_up"),
+    ("挥手", "wave"),
+])
+def test_russian_and_chinese_gestures_reach_the_robot(body, text, action):
+    face = Face(accept)
+    caps(face, {a: "verified" for a in CONTRACT_CAPS})
+    say(face, text)
+    out = run(face, lambda: body.request(action))
+    assert out["hardware"] == "requested", (text, out.get("reason"))
+
+
+@pytest.mark.parametrize("text, action", [
+    ("Подними правую руку", "raise_left_arm"),          # the wrong side
+    ("Не кивай", "nod"), ("не кивни", "nod"),
+    ("Руку дать не могу", "handshake"),
+    ("Мне нужна рука помощи", "handshake"),
+    ("别握手", "handshake"), ("不要握手", "handshake"), ("不要点头", "nod"),
+    # review 22 Dec
+    ("Не дай мне руку", "handshake"),
+    ("我有一点头疼", "nod"),                              # a headache: its bigram 点头 is "nod"
+    ("我头晕", "nod"),
+    ("你握手了吗", "handshake"),                          # did you shake hands? -- a question, not a request
+])
+def test_russian_and_chinese_lookalikes_and_negations_move_nothing(body, text, action):
+    face = Face(accept)
+    caps(face, {a: "verified" for a in CONTRACT_CAPS})
+    say(face, text)
+    out = run(face, lambda: body.request(action))
+    assert out["reason"] == "heard_missing" and face.ws.sent == [], text
+
+
+def test_heard_missing_forbids_claiming_it_was_done(body):
+    """Robot 22 Dec 14:47: the refusal, 8 s of silence, the stall nudge, and she said "เรียบร้อยค่ะ"."""
+    face = Face(accept)
+    say(face, "ราคาเท่าไหร่")
+    out = run(face, lambda: body.request("head_up"))
+    assert out["reason"] == "heard_missing"
+    assert "เรียบร้อยค่ะ" in out["instruction"] and "ห้ามบอกว่าทำแล้ว" in out["instruction"]

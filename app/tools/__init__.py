@@ -69,6 +69,9 @@ _TOOL_MODULES = {
     # The floor-1 lobby's lights by voice (app/tools/lights.py, owner 3 Dec 2026). Opt-in below, with LOBBY_LIGHTS
     # and the robot face's own call of a sales app as the second and third keys (app/tools/registry.py).
     "app.tools.lights": "lights",
+    # The robot's speaker louder/quieter by a guest's words (app/tools/volume.py, owner 22 Dec 2026). Opt-in below,
+    # with the robot face's own call of a sales app as the second key (app/tools/registry.py).
+    "app.tools.volume": "volume",
 }
 
 #: Groups that load only when *named* in the enabled set. "Everything"
@@ -89,7 +92,10 @@ _OPT_IN = {"reminders", "memory", "mydocs", "websearch", "computer",
            # Says who is in front by the camera's name. The sales room's tool list must not change on a pull.
            "guest_name",
            # Switches a real lobby's lights. Never on by omission: a pull must not hand guests the light switch.
-           "lights"}
+           "lights",
+           # Turns the robot's own speaker up or down. Never on by omission: the sales room's tool list must not
+           # change on a pull.
+           "volume"}
 
 
 def unknown_groups(enabled: set[str] | None) -> set[str]:

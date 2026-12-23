@@ -82,6 +82,8 @@ JOIN_GAP_S = 6.0
 #: `caption_for(wordless_after_ok=True)`: how long after a later segment ENDED with no words of its own the words before
 #: it still count. Captions land when the speaker stops, not as they start (robot 1-5 Dec, 281 segments: caption after
 #: the segment's end p50 0.0 s, p90 1.0 s; after its start p50 4 s) -- so the wait runs from the end.
+#: A caller may wait longer (`settle_s`): 1.0 s IS the p90, so about one later segment in ten whose words had not
+#: landed yet reads as wordless -- the gestures wait longer (robot_body.GESTURE_SETTLE_S, review 22 Dec).
 WORDLESS_AFTER_S = 1.0
 
 #: The session this task belongs to. `VoiceSession.run` binds it before the
@@ -160,10 +162,12 @@ def mark_activity_end(session: object | None = None, *, now: float | None = None
     _ENDED[id(owner)] = (owner, time.monotonic() if now is None else now)
 
 
-def wordless_wait(session: object | None = None, *, now: float | None = None, most_s: float = 2.0) -> float:
+def wordless_wait(session: object | None = None, *, now: float | None = None, most_s: float = 2.0,
+                  settle_s: float | None = None) -> float:
     """Seconds to wait before `caption_for(wordless_after_ok=True)` can tell whether the segment after the latest
     caption brought words: 0 when there is no such segment or it has settled. A segment still open (no end yet) waits
-    `most_s` -- the caller's bound."""
+    `most_s` -- the caller's bound. `settle_s` must be the one the caller passes to `caption_for`."""
+    settle = WORDLESS_AFTER_S if settle_s is None else float(settle_s)
     owner = _resolve(session)
     if owner is None:
         return 0.0
@@ -174,7 +178,7 @@ def wordless_wait(session: object | None = None, *, now: float | None = None, mo
     clock = time.monotonic() if now is None else now
     if end is None or end < act:
         return float(most_s)
-    return min(float(most_s), max(0.0, end + WORDLESS_AFTER_S - clock))
+    return min(float(most_s), max(0.0, end + settle - clock))
 
 
 def latest_caption(session: object | None = None) -> Caption | None:
@@ -184,7 +188,8 @@ def latest_caption(session: object | None = None) -> Caption | None:
 
 
 def caption_for(session: object | None = None, *, max_age_s: float | None = None,
-                now: float | None = None, wordless_after_ok: bool = False) -> Caption | None:
+                now: float | None = None, wordless_after_ok: bool = False,
+                settle_s: float | None = None) -> Caption | None:
     """The session's latest caption, **only if it may still authorise an action**.
 
     None unless it began after the session's latest `activity_start` and is
@@ -193,14 +198,15 @@ def caption_for(session: object | None = None, *, max_age_s: float | None = None
     weaker case, named in tests/test_heard_fresh.py. Whether it was already
     spent is `consume`'s question, not this one's.
 
-    `wordless_after_ok` (the lobby lights only, never motion): a later segment
+    `wordless_after_ok` (the lobby lights, and since 22 Dec the body gestures --
+    robot_body.heard_ok; never a walk, robot_nav stays strict): a later segment
     that has brought no words of its own does not void it. Robot 5 Dec 11:13:20:
     "ปิด ไฟ" heard plainly, then 3 s of sound with no caption, then her
     lobby_lights call refused `not_heard` and she asked "ปิดไฟดวงไหน" -- to staff
     it looked like she misheard. Words of that segment would be the newest
     caption (`record` starts a new one after a mark) -- once they land, which can
     be after the call (the race `mark_activity` is for): so the later segment must
-    have ENDED (`mark_activity_end`) WORDLESS_AFTER_S ago with none
+    have ENDED (`mark_activity_end`) WORDLESS_AFTER_S (or the caller's `settle_s`) ago with none
     (`wordless_wait` says how long to wait for that), and the old words are still
     bounded by `max_age_s`, must ask for the lights themselves, and are spent
     once. A tap marks activity with no end: it voids the words as before.
@@ -215,7 +221,8 @@ def caption_for(session: object | None = None, *, max_age_s: float | None = None
     clock = time.monotonic() if now is None else now
     if act is not None and act > caption.at:
         end = _get(_ENDED, owner) if wordless_after_ok else None
-        if end is None or end < act or clock - end < WORDLESS_AFTER_S:
+        settle = WORDLESS_AFTER_S if settle_s is None else float(settle_s)
+        if end is None or end < act or clock - end < settle:
             return None
     if max_age_s is None:
         from app.config import settings

@@ -514,6 +514,20 @@ _SCOPE = re.compile(r"ดูแลเฉพาะ|ดูแลแค่|เฉ�
                     r"|nur (über|zum|zu) |uniquement", re.I)
 #: Her text this long with an apology but no refusal in it is something else ("ขออภัยค่ะ ท่านี้ยังไม่รองรับค่ะ ...").
 REFUSAL_DECIDE_LETTERS = 40
+#: ...and her voice this long while it still may be (an apology, no refusal yet, under REFUSAL_DECIDE_LETTERS). Robot
+#: 22 Dec 13:17: "отправь" (0.056, a fragment nobody asked her) got "Извините, но я могу отвечать только на вопросы о
+#: проекте Embassy World." -- played: NOISE_HOLD_BYTES (0.8 s) ran out at "Извините, но я могу", before "только на"
+#: (the refusal) had come in; her Russian/English refusals say it ~1.5-2 s in. Only while it may still be a refusal:
+#: an apology without one decides at REFUSAL_DECIDE_LETTERS as before, and what is held plays when it does.
+REFUSAL_HOLD_BYTES = int(24000 * 2 * 2.5)
+
+
+def _refusal_pending(said: str, project: bool = False) -> bool:
+    """Her reply so far opens with an apology and neither shows the refusal nor is long enough to be something else.
+    `project`: the loud rule's refusal (`_project_refusal` -- its sentence names the project too)."""
+    if not (said or "").strip():
+        return False
+    return (_project_refusal(said, False) if project else _scope_refusal(said, False)) is None
 #: A question to whoever was asked: a question mark (Thai captions seldom carry one: a Thai question with no mark and
 #: no name stays "unasked" -- the replay above found none among the refusals that answered somebody asking her).
 _QUESTION_MARK = re.compile(r"[?？]")
@@ -976,6 +990,8 @@ class NoiseReplyGate:
             if not (limit > 0 and _letters(h["text"]) <= limit and _unasked(h["text"])):
                 return "pass"
             done = final or self._bytes >= _her_bytes(NOISE_HOLD_BYTES)
+            if done and not final and _refusal_pending(self._said(), project=True):
+                done = self._bytes >= _her_bytes(REFUSAL_HOLD_BYTES)       # (REFUSAL_HOLD_BYTES, 22 Dec)
             if not h["text"].strip():
                 # no caption yet: what they said is not known to be a fragment (review 7 Dec -- the guest's caption lands
                 # after her first audio in 8 of 437 replies; a whole question read as "" would lose its refusal) -- wait,
@@ -1001,6 +1017,8 @@ class NoiseReplyGate:
             # comment at _NOT_CAUGHT)
             said = self._said()
             done = final or self._bytes >= _her_bytes(NOISE_HOLD_BYTES)
+            if done and not final and _refusal_pending(said):
+                done = self._bytes >= _her_bytes(REFUSAL_HOLD_BYTES)       # (REFUSAL_HOLD_BYTES, 22 Dec)
             refused = _scope_refusal(said, done) if refusals else False
             missed = _not_caught(said, done) if not_caught else False
             if refused or missed:

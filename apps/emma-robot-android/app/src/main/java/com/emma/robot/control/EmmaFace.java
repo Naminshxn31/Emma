@@ -125,6 +125,10 @@ final class EmmaFace {
          *  `app` is one of this class's literals ("event"), never page text. Honoured by
          *  the ceremony app alone; every other build answers not_ceremony_app. */
         String openApp(String app);
+        /** The speaker's media volume (speaker_volume, 22 Dec 2026): `kind` is one of this class's literals --
+         *  "get", "up", "down", "max", or "set" with `level` (the page putting back the level its call started with).
+         *  The level itself comes from VolumeRules, never from the page. */
+        String volume(String kind, int level);
         /** The page died with its renderer (review #14): whatever it asked to
          *  move has nobody answering for it now. */
         void pageLost();
@@ -144,6 +148,8 @@ final class EmmaFace {
      *  answers bad_request (no pattern of its own matches it). */
     private static final Pattern BODY_LOOK = Pattern.compile("emma-body:look:(-?[0-9]{1,3}):(-?[0-9]{1,3})");
     private static final Pattern NAV_GO = Pattern.compile("emma-nav:go:([a-z][a-z0-9_]{1,31}):(tap|voice)");
+    /** The level a call started with, put back when it ends (one or two digits; VolumeRules clamps it again). */
+    private static final Pattern FACE_VOLUME_SET = Pattern.compile("emma-face:volume:set:([0-9]{1,2})");
     private static final String BAD_REQUEST = "{\"accepted\":false,\"reason\":\"bad_request\"}";
 
     private static final String PREFS = "emma_robot_face";
@@ -737,6 +743,15 @@ final class EmmaFace {
                 return bridge.openApp("event");
             case "emma-face:open:ceremony":
                 return bridge.openApp("ceremony");
+            // the speaker's volume (speaker_volume, 22 Dec 2026): four fixed messages + set:<level> below
+            case "emma-face:volume":
+                return bridge.volume("get", -1);
+            case "emma-face:volume:up":
+                return bridge.volume("up", -1);
+            case "emma-face:volume:down":
+                return bridge.volume("down", -1);
+            case "emma-face:volume:max":
+                return bridge.volume("max", -1);
             // the debut's pageant (owner 9 Nov): two fixed messages; BodyController refuses them
             // in every app but Emma Event and Emma Ceremony (not_event_app; 23 Nov: the ceremony's own)
             case "emma-body:pageant:event":
@@ -748,6 +763,8 @@ final class EmmaFace {
         }
         Matcher go = NAV_GO.matcher(message);
         if (go.matches()) return bridge.navGo(go.group(1), go.group(2));
+        Matcher volume = FACE_VOLUME_SET.matcher(message);
+        if (volume.matches()) return bridge.volume("set", Integer.parseInt(volume.group(1)));
         Matcher speech = BODY_SPEECH.matcher(message);
         if (speech.matches()) return bridge.bodySpeech(speech.group(1));
         Matcher look = BODY_LOOK.matcher(message);

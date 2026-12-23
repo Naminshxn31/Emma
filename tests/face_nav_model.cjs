@@ -60,7 +60,8 @@ function loadModel() {
       NAV_REASONS_TH, BODY_IDS, SPEECH_BODY_IDS, START_HOLD_MS, MAX_INBOUND_BYTES, ID_RE: ID_RE.source,
       COMMAND_ID_RE: COMMAND_ID_RE.source, BODY_STATUSES, NAV_STATES, BODY_STATUS_STATES,
       autoState, autoBanner, activityMessage, statusKey, NAV_ORIGINS, AUTO_PHASES, ACTIVITY_KINDS,
-      openAppMessage, relayOpenApp, OPEN_APPS, eventBodyMessage, EVENT_BODY_IDS };`, ctx);
+      openAppMessage, relayOpenApp, OPEN_APPS, eventBodyMessage, EVENT_BODY_IDS,
+      volumeMessage, volumeSetMessage, volumeAckFrame, VOLUME_STEPS };`, ctx);
   return ctx.__api;
 }
 
@@ -1030,6 +1031,40 @@ Object.assign(scenarios, {
       const sent = [];
       h.ctx.EmmaRobotBridge.openApp({ type: 'open_app', app: 'ceremony' }, (f) => { sent.push(f); return true; });
       out[name] = { sent, prompts: opens(h) };
+    }
+    return out;
+  },
+});
+
+// speaker_volume (22 Dec 2026): a step goes to the app only on an APK whose caps say `volume`, is answered
+// on the call's socket, and the call's first change is put back when the call ends (detach).
+Object.assign(scenarios, {
+  async volume() {
+    const out = {};
+    for (const caps of [true, false]) {
+      let level = 6;
+      const h = harness(Object.assign({ answers: (m) => {
+        if (m === 'emma-body:list') return { enabled: true, allow_direction_known: false, gestures: {}, volume: caps };
+        if (m === 'emma-face:token') return { token: '' };
+        if (m === 'emma-face:volume:up') { const before = level; level = Math.min(15, level + 2); return { ok: true, level, max: 15, before }; }
+        const set = /^emma-face:volume:set:(\d+)$/.exec(String(m));
+        if (set) { const before = level; level = Number(set[1]); return { ok: true, level, max: 15, before }; }
+        return null;
+      } }, ROBOT));
+      const sent = [];
+      const B = h.ctx.EmmaRobotBridge;
+      B.ready((f) => { sent.push(f); return true; });
+      const acks = [];
+      const push = (f) => { acks.push(f); return true; };
+      B.volume({ type: 'speaker_volume', seq: 1, step: 'up' }, push);
+      B.volume({ type: 'speaker_volume', seq: 2, step: 'up' }, push);
+      B.volume({ type: 'speaker_volume', seq: 3, step: 'set:15' }, push);     // not a step: never asked
+      B.volume({ type: 'speaker_volume', step: 'up' }, push);                  // no seq: nobody to answer
+      const beforeDetach = level;
+      B.detach();
+      out[caps ? 'caps' : 'old_apk'] = { acks, beforeDetach, after: level,
+        caps: (sent.find((f) => f.type === 'body_caps') || {}).volume,
+        prompts: h.prompts.filter((m) => String(m).indexOf('emma-face:volume') === 0) };
     }
     return out;
   },

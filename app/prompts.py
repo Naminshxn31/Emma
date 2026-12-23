@@ -881,6 +881,11 @@ def _robot_nav_on() -> bool:
 LIGHTS_FACE_LINE = ("ไฟล็อบบี้ตรงนี้เปิดปิดได้จริงด้วย lobby_lights: ใครขอให้เปิดหรือปิดไฟ เรียกทันที ไม่ใช่นอกเรื่อง "
                     "แล้วตอบตามผลเครื่องมือเท่านั้น · ถามเรื่องไฟ (กี่โมง ใครปิด ไฟในห้องของโครงการ) ไม่ใช่คำขอ")
 
+#: The robot's speaker by voice (app/tools/volume.py, owner 22 Dec 2026). Present exactly when the tool is.
+VOLUME_FACE_LINE = ("ลำโพงของหุ่นปรับความดังได้จริงด้วย speaker_volume: คนตรงหน้าบอกว่าเสียงเบา ไม่ได้ยิน ขอให้ดังขึ้น "
+                    "หรือว่าดังไป เรียกทันที ไม่ใช่นอกเรื่อง แล้วตอบตามผลเครื่องมือเท่านั้น · "
+                    "ห้ามตอบว่าจะพูดดังขึ้นเองแทนการเรียก")
+
 
 def _robot_face_block() -> str:
     """Verified body facts for conversations on the Android robot face only."""
@@ -911,6 +916,11 @@ def _robot_face_block() -> str:
         # owner 3 Dec 2026 (app/tools/lights.py): the scope rule read "ปิดไฟ" as another subject (the 30 Nov lesson)
         action += "\n- " + LIGHTS_FACE_LINE
         topics += " และไฟล็อบบี้"
+    if _tool_visible("speaker_volume"):
+        # owner 22 Dec 2026 (app/tools/volume.py): robot 22 Dec 14:46 "громкость маленькая" -> she promised to
+        # speak louder, which no voice of hers can do
+        action += "\n- " + VOLUME_FACE_LINE
+        topics += " และเสียงลำโพง"
     return (
         "\nข้อมูลตัวหุ่น Emma ที่ตรวจสอบแล้ว:\n"
         "- หุ่นมีหน้าจอ ไมโครโฟน และลำโพงสำหรับคุยกับคนตรงหน้า\n"

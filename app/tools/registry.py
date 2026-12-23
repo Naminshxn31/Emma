@@ -285,6 +285,12 @@ def allowed(entry: Tool) -> bool:
 
         if robot_face_session.get() is None or profile != "condo" or not lobby_lights.offered():
             return False
+    # The robot's speaker by voice (app/tools/volume.py, owner 22 Dec 2026): the robot face's own call of the sales
+    # app. Not the Emma Event / Ceremony apps: their level is the owner's own choice (MainActivity.appVolumeShare,
+    # 30 Nov "ceremony เต็ม event ครึ่งเดียว"). The APK's own answer is the tool's (speaker_volume.offered): the
+    # caps may land after the tool list is built.
+    if entry.group == "volume" and (robot_face_session.get() is None or profile != "condo"):
+        return False
     # EmmaJoke answers anything EXCEPT the project. Stated in its prompt and
     # enforced here, because a prompt is a request and this is a fact.
     if profile == "joke" and entry.group in _JOKE_DENIED:

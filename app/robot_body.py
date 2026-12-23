@@ -46,6 +46,12 @@ GROUP_ACTIONS = ("greet_arm", "handshake", "rest")
 #: Statuses the app will play without an operator opt-in.
 _PLAYABLE = ("verified", "operator_mapped")
 
+#: How long a later segment must have been over, with no words of its own, before the gesture words before it still
+#: count (`heard.caption_for(settle_s=)`). The lights' 1.0 s is the caption's p90 after a segment ends (robot 1-5 Dec):
+#: about one later segment in ten whose words had not landed yet would read as wordless -- for the lights a wrong
+#: "on" is a lamp; for the arm it is a gesture nobody asked for (review 22 Dec). 1.6 s, inside the 2 s wait.
+GESTURE_SETTLE_S = 1.6
+
 #: Appended to every instruction. The 8 Oct eval measured 9.2% of replies
 #: drifting into English after an English greeting; a tool result written in
 #: Thai pulls the same way unless it says otherwise.
@@ -131,15 +137,22 @@ def _heard_words(text: str) -> list[str]:
     return words
 
 
-def heard_ok(session, action: str) -> bool:
+def heard_ok(session, action: str, *, wordless_ok: bool = False) -> bool:
     """Step 4. Fresh (after the latest activity_start, within the age bound,
     `heard.caption_for`), the right words (`robot_contracts.heard_matches`),
     and unused (`heard.consume`, shared with nav so one sentence moves the
     robot once). Consumed only when the words match: a caption that asked
-    for nothing is not spent by a call it did not authorise."""
+    for nothing is not spent by a call it did not authorise.
+
+    `wordless_ok`: a sound after the words that brought no words of its own does not void them
+    (`heard.caption_for(wordless_after_ok=True)`, the lights' rule since 5 Dec). Robot 22 Dec 14:47:11:
+    "เงยหน้า" heard plainly, a 0.075 sound opened the next segment one second later, her move_body came
+    back heard_missing and -- after 8 s of silence and the stall nudge -- she said "เรียบร้อยค่ะ" with the
+    head never moved. The body gestures only: a walk keeps the strict rule (robot_nav)."""
     if action == "stop" or not settings.robot_body_require_heard:
         return True
-    caption = heard.caption_for(session)
+    caption = heard.caption_for(session, wordless_after_ok=wordless_ok,
+                                settle_s=GESTURE_SETTLE_S if wordless_ok else None)
     if caption is None:
         return False
     if not rc.heard_matches(action, _heard_words(caption.text)):
@@ -240,7 +253,10 @@ def _refuse(session, action: str, hardware: str, reason: str, *,
         text = ("ตอนนี้หุ่นตรวจสถานะการเดินของตัวเองไม่ได้ จึงยังไม่ขยับแขน "
                 "ห้ามพูดว่า 'หุ่นกำลังเดินอยู่' ให้บอกตรงๆ ว่ายังทำท่า%sไม่ได้ตอนนี้" % th)
     elif reason == "heard_missing":
-        text = "ไม่ได้ยินคำสั่งท่าทางชัดเจน ห้ามขยับเอง ให้ถามสั้นๆ ว่าต้องการให้ทำท่าอะไร"
+        # Robot 22 Dec 14:47: refused, then silence, the stall nudge, and she said "เรียบร้อยค่ะ" -- the head
+        # never moved. The phrase quoted short, the way this model follows (the busy branch above).
+        text = ("ท่า%sยังไม่ได้ทำ เพราะไม่ได้ยินคำสั่งท่าทางชัดเจน ห้ามบอกว่าทำแล้ว ห้ามพูดว่า 'เรียบร้อยค่ะ' "
+                "ห้ามขยับเอง ให้ถามสั้นๆ ว่าต้องการให้ทำท่าอะไร" % th)
     elif reason == "server_disabled":
         text = "ตอนนี้ปิดการสั่งท่าทางไว้ ห้ามบอกว่าทำแล้ว ให้บอกตรงๆ ว่ายังสั่งท่าไม่ได้"
     elif reason == "timeout" and stop_sent:
@@ -354,7 +370,27 @@ async def _request(action: str, session, *, by: str | None = None) -> dict:
     #    robot face's own live call, the robot's cached refusals, the face link
     #    (an event walk refuses it: `navigating`) and the robot's own ack.
     if not staff and not heard_ok(session, action):
-        return _refuse(session, action, "refused", "heard_missing", avail=available(session))
+        # a sound after the words: wait (<= 2 s) for it to end and for its words to land, then read again with
+        # a wordless later segment allowed (heard_ok's `wordless_ok`; robot 22 Dec "เงยหน้า")
+        wait = heard.wordless_wait(session, settle_s=GESTURE_SETTLE_S)
+        if wait > 0:
+            import asyncio
+
+            await asyncio.sleep(wait)
+            # what may have changed inside the wait is read again (review 22 Dec: only 2b was): the keys (2),
+            # a desk STOP (2b), card 1's tour taking the arm (2c), the box (2d)
+            if not _server_gate(action):
+                return _refuse(session, action, "mock", "server_disabled", by=by)
+            if not robot_arm.armed():
+                return _refuse(session, action, "refused", "latched", by=by)
+            from app import event_box, event_tour
+
+            if event_tour.holds_arm():
+                return _refuse(session, action, "refused", "busy", avail=available(session))
+            if action != "rest" and event_box.holds(session):
+                return _refuse(session, action, "refused", event_box.REASON, by=by)
+        if not heard_ok(session, action, wordless_ok=True):
+            return _refuse(session, action, "refused", "heard_missing", avail=available(session))
 
     # 4b. The handshake's second door (owner 13 Oct: "ขอเชคแฮน" by voice, and
     #     the arm never moved -- the robot's "สั่งท่าทางด้วยเสียง" switch had

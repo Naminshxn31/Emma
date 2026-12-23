@@ -66,35 +66,56 @@ EVENT_BODY_ACTIONS = ("pageant", "pageant_end")
 # rest are gone, and an ambiguous verb needs its body noun in the same
 # caption (BODY_HEARD_NOUNS).
 # Value: (verbs, sides) — sides None for an action that has no side.
+#
+# Russian and Chinese (robot 22 Dec 14:46, owner "ปรับแก้ให้มันสามารถควบคุม ... ท่าทางได้"): a Russian guest asked
+# "Эмма, дай мне свою руку, давай поздороваемся" twice, the guard knew Thai and English only, the arm was refused
+# heard_missing both times and she told him she cannot shake hands. Russian verbs are IMPERATIVES only ("кивни",
+# "помаши", "подними"): a past or third-person form ("он кивнул") is narration and never forms. Russian is spaced, so
+# its terms match as whole words / runs like English. Chinese arrives as characters + their bigrams
+# (retrieval.tokenize: "我们握手吧" -> 我 们 握 手 吧 我们 们握 握手 手吧), so its verbs are the bigram ("握手") and a
+# negation anywhere in the caption refuses them (`_cjk_negated`: the two-word window means nothing in that order),
+# and so does a run that puts the bigram inside another word or asks about the past (`_cjk_blocked`).
+_RU_LEFT = ("левую", "левой", "левая", "налево", "влево")
+_RU_RIGHT = ("правую", "правой", "правая", "направо", "вправо")
 BODY_HEARD = {
-    "head_up": (("เงย", "look up", "head up"), None),
-    "head_down": (("ก้ม", "look down", "head down"), None),
-    "head_left": (("หัน", "มอง", "turn", "look"), ("ซ้าย", "left")),
-    "head_right": (("หัน", "มอง", "turn", "look"), ("ขวา", "right")),
+    "head_up": (("เงย", "look up", "head up", "подними голову", "посмотри вверх", "抬头"), None),
+    "head_down": (("ก้ม", "look down", "head down", "опусти голову", "посмотри вниз", "低头"), None),
+    "head_left": (("หัน", "มอง", "turn", "look", "поверни", "посмотри"), ("ซ้าย", "left") + _RU_LEFT),
+    "head_right": (("หัน", "มอง", "turn", "look", "поверни", "посмотри"), ("ขวา", "right") + _RU_RIGHT),
     # "มองหน้าตรง": newmm keeps มองหน้า whole, so the มองตรง run never forms.
     "head_center": (("มองตรง", "หันตรง", "หน้าตรง", "หันหน้าตรง", "มองหน้าตรง",
                      "look straight", "face forward"), None),
-    "nod": (("พยัก", "nod"), None),
-    "shake_head": (("ส่าย", "shake"), None),
-    "raise_left_arm": (("ยก", "raise", "lift"), ("ซ้าย", "left")),
-    "raise_right_arm": (("ยก", "raise", "lift"), ("ขวา", "right")),
-    "greet_arm": (("ทักทาย", "โบก", "greet", "wave"), None),
-    "wave": (("โบก", "wave"), None),
+    "nod": (("พยัก", "nod", "кивни", "кивните", "点头"), None),
+    "shake_head": (("ส่าย", "shake", "покачай", "покачайте", "помотай", "摇头"), None),
+    "raise_left_arm": (("ยก", "raise", "lift", "подними", "поднимите"), ("ซ้าย", "left") + _RU_LEFT),
+    "raise_right_arm": (("ยก", "raise", "lift", "подними", "поднимите"), ("ขวา", "right") + _RU_RIGHT),
+    "greet_arm": (("ทักทาย", "โบก", "greet", "wave", "помаши", "помашите", "помахай", "挥手", "招手"), None),
+    "wave": (("โบก", "wave", "помаши", "помашите", "помахай", "挥手", "招手"), None),
     # "ขอเชคแฮน" (the owner, 13 Oct) reaches the caption as เช็ค/เชค + แฮนด์/แฮน --
     # only จับมือ was a verb, so the guard refused the robot's most-asked gesture
     "handshake": (("จับมือ", "handshake", "shake hands", "shake hand",
-                   "เช็คแฮนด์", "เช็กแฮนด์", "เชคแฮนด์", "เช็คแฮน", "เชคแฮน"), None),
+                   "เช็คแฮนด์", "เช็กแฮนด์", "เชคแฮนด์", "เช็คแฮน", "เชคแฮน",
+                   "рукопожатие", "дай руку", "дай мне руку", "дай свою руку", "дай мне свою руку",
+                   "дайте руку", "пожми руку", "пожми мне руку", "пожать руку", "пожмём руки", "пожмем руки",
+                   "пожмём руку", "пожмем руку", "握手"), None),
     "hands_left": (("ขยับ", "เลื่อน", "move"), ("ซ้าย", "left")),
     "hands_right": (("ขยับ", "เลื่อน", "move"), ("ขวา", "right")),
     # "เอามือลง" is how people say "hands down" (review 2 #13); มือ is not a
     # rest noun ("ลงมือทำเลย"), so the whole run is the verb and a free one.
     # "arms down": "put your arms down" never forms the "put down" run.
     "rest": (("ลง", "เก็บ", "lower", "put down", "ท่าพัก", "พักแขน", "เอามือลง",
-              "arms down", "arm down"), None),
+              "arms down", "arm down", "опусти руку", "опусти руки", "опустите руки"), None),
 }   # "stop" is never guarded: asking before a stop is the wrong way round
 
-_HEAD_NOUNS = ("หน้า", "หัว", "head", "face")
-_ARM_NOUNS = ("แขน", "มือ", "arm", "arms", "hand", "hands")
+_HEAD_NOUNS = ("หน้า", "หัว", "head", "face", "голову", "головой", "голова", "头")
+_ARM_NOUNS = ("แขน", "มือ", "arm", "arms", "hand", "hands", "руку", "руки", "рука", "рукой", "руками", "手")
+#: Chinese negation (不 别 没 甭): anywhere in a caption it refuses a Chinese verb ("别握手", "不要点头").
+_CJK_NEGATORS = ("不", "别", "没", "甭")
+#: Chinese runs where a verb's bigram sits inside other words (review 22 Dec: "我有一点头疼" = I have a slight
+#: headache, and its bigram 点头 = nod), and a question about the past ("你握手了吗" = did you shake hands?), which
+#: is a question, not a request ("你能握手吗" = can you shake hands? still asks). Matched as text over the
+#: caption's single characters in order -- the bigrams cross word boundaries by construction.
+_CJK_BLOCKS = ("头疼", "头痛", "头晕", "头发", "有点头", "抬头纹", "摇头丸", "点头之交", "了吗", "过吗")
 #: Actions whose verb alone is ordinary speech (review #19/#22): the caption
 #: must also name the body part, as its own word or glued into a compound
 #: (หันหน้า, แขนขวา, โบกมือ, ยกมือ). Value: (nouns, verbs that are enough on
@@ -105,14 +126,15 @@ _ARM_NOUNS = ("แขน", "มือ", "arm", "arms", "hand", "hands")
 BODY_HEARD_NOUNS = {
     "head_left": (_HEAD_NOUNS, ("หัน",)),
     "head_right": (_HEAD_NOUNS, ("หัน",)),
-    "shake_head": (_HEAD_NOUNS, ("ส่าย",)),     # "shake hands" is not shake_head
+    "shake_head": (_HEAD_NOUNS, ("ส่าย", "摇头")),     # "shake hands" is not shake_head
     "raise_left_arm": (_ARM_NOUNS, ()),
     "raise_right_arm": (_ARM_NOUNS, ()),
-    "greet_arm": (_ARM_NOUNS, ()),
-    "wave": (_ARM_NOUNS, ()),
+    # Russian помаши / Chinese 挥手 招手 mean "wave (a hand)" and nothing else: free
+    "greet_arm": (_ARM_NOUNS, ("помаши", "помашите", "помахай", "挥手", "招手")),
+    "wave": (_ARM_NOUNS, ("помаши", "помашите", "помахай", "挥手", "招手")),
     "hands_left": (_ARM_NOUNS, ()),
     "hands_right": (_ARM_NOUNS, ()),
-    "rest": (("แขน", "arm", "arms"), ("ท่าพัก", "พักแขน", "เอามือลง")),
+    "rest": (("แขน", "arm", "arms"), ("ท่าพัก", "พักแขน", "เอามือลง", "опусти руку", "опусти руки", "опустите руки")),
 }
 
 #: A verb with one of these among the two words just before it is refused,
@@ -130,7 +152,8 @@ BODY_HEARD_NOUNS = {
 BODY_HEARD_NEGATORS = ("ไม่", "ไม่ต้อง", "ไม่ได้", "ไม่ต้องการ", "อย่า", "ห้าม",
                        "หยุด", "เลิก", "พอ", "พอแล้ว",
                        "เคย", "เพิ่ง", "เมื่อกี้", "ตะกี้", "กี๊",
-                       "don", "dont", "not", "never", "won", "didn", "stop", "quit")
+                       "don", "dont", "not", "never", "won", "didn", "stop", "quit",
+                       "не", "нет", "хватит", "перестань", "прекрати", "нельзя", "стоп")
 #: Words a negation reaches *across* without using up the two-word window:
 #: "ไม่อยากให้ก้มหน้า" is ไม่ อยาก ให้ ก้มหน้า, the negator three words back
 #: (review 2 #12), and "I don't want you to nod" is six. Only the want/ask
@@ -302,6 +325,21 @@ valid_run_id = valid_command_id
 
 def _is_thai(text: str) -> bool:
     return any("\u0e00" <= ch <= "\u0e7f" for ch in text)
+
+
+def _is_cjk(text: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in text)
+
+
+def _cjk_negated(words: list[str]) -> bool:
+    """A Chinese negator anywhere in the caption (its characters are single words of their own)."""
+    return any(w in _CJK_NEGATORS for w in words)
+
+
+def _cjk_blocked(words: list[str]) -> bool:
+    """The caption's Chinese characters, in order, hold a run of _CJK_BLOCKS."""
+    text = "".join(w for w in words if len(w) == 1 and _is_cjk(w))
+    return any(b in text for b in _CJK_BLOCKS)
 
 
 def _splits_into(token: str, term: str, pieces: frozenset[str]) -> bool:
@@ -495,8 +533,9 @@ def heard_matches(action: str, words: list[str]) -> bool:
     # The verbs said without a negator just before them (review #22), and
     # not as somebody else's action (review 2 #12).
     said = [v for v in verbs
-            if any(not _negated(lowered, i) and (narration_ok or not _narrated(lowered, i))
-                   for i in _term_starts(lowered, v, pieces))]
+            if not (_is_cjk(v) and (_cjk_negated(lowered) or _cjk_blocked(lowered)))
+            and any(not _negated(lowered, i) and (narration_ok or not _narrated(lowered, i))
+                    for i in _term_starts(lowered, v, pieces))]
     if not said:
         return False
     if sides is not None and not any(_has_term(lowered, s, pieces) for s in sides):

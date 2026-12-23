@@ -14,7 +14,7 @@ import pytest
 
 from app.config import settings
 from app.providers.base import ProviderEvent
-from app.providers.transcript_filter import NOISE_HOLD_BYTES, NoiseReplyGate
+from app.providers.transcript_filter import NOISE_HOLD_BYTES, REFUSAL_HOLD_BYTES, NoiseReplyGate
 
 
 def _t(text):
@@ -105,11 +105,12 @@ def test_the_refusal_is_found_across_pieces(on):
 
 
 def test_the_hold_is_bounded_by_her_voice(on):
-    """An apology whose words lag: released after NOISE_HOLD_BYTES of her voice, as the noise gate's own hold."""
+    """An apology whose words lag: released after REFUSAL_HOLD_BYTES of her voice (2.5 s since 22 Dec: her
+    Russian/English refusal shows ~1.5-2 s in; 0.8 s played "Извините, но я могу...")."""
     g = _gate(0.03, STAFF_TH)
     opening = _t("Sorry, ")
     assert g.push(opening) == []
-    voice = _a(NOISE_HOLD_BYTES + 4800)
+    voice = _a(REFUSAL_HOLD_BYTES + 4800)
     assert g.push(voice) == [opening, voice]
 
 
@@ -140,3 +141,54 @@ def test_robot_env_turns_it_on_beside_the_noise_gate():
     lines = [l.strip() for l in env.splitlines() if l.strip() and not l.lstrip().startswith("#")]
     assert "NOISE_REPLY_DROP_REFUSALS=true" in lines
     assert "NOISE_REPLY_NEAR_RMS=0.06" in lines, "the rule lives inside the noise gate: on only with it"
+
+
+
+# ---- 22 Dec: the refusal said late (her Russian / English) -----------------------------------------------------------
+
+RU_CHUNKS = ("Извините, но ", "я могу", " отвечать только на вопросы", " о проекте Embassy", " World.")
+
+
+def _a_ms(ms):
+    return ProviderEvent(kind="audio", audio=b"\x01\x00" * int(24 * ms))
+
+
+def _speak(g, chunks, ms_each=400):
+    out = []
+    for text in chunks:
+        out += g.push(_t(text))
+        out += g.push(_a_ms(ms_each))
+    return out
+
+
+@pytest.mark.parametrize("rms, fragment_on", [(0.0563, False), (0.08, True)])
+def test_a_refusal_that_shows_after_the_first_second_is_still_not_played(on, monkeypatch, rms, fragment_on):
+    """Robot 22 Dec 13:17: "отправь" (0.056) got "Извините, но я могу отвечать только на вопросы о проекте Embassy
+    World." -- played: the 0.8 s hold ran out at "я могу", before "только на" came in (REFUSAL_HOLD_BYTES). The loud
+    path (NOISE_REPLY_FRAGMENT_LETTERS) waited the same 0.8 s."""
+    if fragment_on:
+        monkeypatch.setattr(settings, "noise_reply_fragment_letters", 20)
+    g = _gate(rms, "отправь")
+    assert _speak(g, RU_CHUNKS) == []
+    owed, dropped = g.close()
+    assert owed == [] and dropped is not None
+
+
+def test_an_apology_that_is_not_a_refusal_still_plays_whole(on):
+    """The longer hold is only while it may still be a refusal: past REFUSAL_DECIDE_LETTERS without one, all of it
+    plays, in order."""
+    g = _gate(0.03, STAFF_TH)
+    chunks = ("Sorry, ", "the gym is on ", "the second floor next to the pool, ", "and it opens at six.")
+    out = _speak(g, chunks)
+    texts = [e.text for e in out if e.kind == "assistant_transcript"]
+    assert texts == list(chunks)
+
+
+def test_the_longer_hold_has_an_end(on):
+    """An apology that never says more is played after REFUSAL_HOLD_BYTES, not held for good."""
+    from app.providers.transcript_filter import REFUSAL_HOLD_BYTES
+
+    g = _gate(0.03, STAFF_TH)
+    assert g.push(_t("Sorry")) == []
+    out = g.push(ProviderEvent(kind="audio", audio=b"\x01\x00" * (REFUSAL_HOLD_BYTES // 2 + 2)))
+    assert [e.kind for e in out] == ["assistant_transcript", "audio"]

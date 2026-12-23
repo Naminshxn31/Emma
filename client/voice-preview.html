@@ -4517,7 +4517,8 @@
       }
       // lang_pinned is the server confirming a pick, not her answer to it: counted,
       // it kept a tap's "Thinking..." fallback from ever firing (review 29 Oct)
-      if (evt.type !== 'attention' && evt.type !== 'lang_pinned' && evt.type !== 'head_look' && evt.type !== 'robot_voice') serverSeq++;
+      if (evt.type !== 'attention' && evt.type !== 'lang_pinned' && evt.type !== 'head_look' && evt.type !== 'robot_voice'
+          && evt.type !== 'speaker_volume') serverSeq++;
       switch (evt.type) {
         case 'arm_greeting':
           // Only the robot's own WebView handles this fixed native request.
@@ -4525,6 +4526,12 @@
           if (evt.group === 6 && /EmmaRobot\//.test(navigator.userAgent)) {
             window.prompt('emma-arm:greet:6', '');
           }
+          break;
+        case 'speaker_volume':
+          // The speaker's volume (app/speaker_volume.py): relayed as a fixed-shape prompt, answered on
+          // THIS call's socket; a page with no robot bridge answers no_bridge (the tool says so).
+          if (window.EmmaRobotBridge && window.EmmaRobotBridge.volume) window.EmmaRobotBridge.volume(evt, robotSender(ws));
+          else if (typeof evt.seq === 'number' && evt.seq > 0) robotSender(ws)({ type: 'speaker_volume_ack', seq: evt.seq, ok: false, reason: 'no_bridge' });
           break;
         case 'head_look':
           // The robot's real head (HEAD_FOLLOW): relayed as a fixed-shape
@@ -8982,7 +8989,8 @@
       'emma-nav:stop', 'emma-face:token', 'emma-nav:auto', 'emma-nav:auto:shown', 'emma-nav:auto:stay',
       'emma-nav:activity:call_start', 'emma-nav:activity:call_end', 'emma-nav:activity:speech',
       'emma-face:mic', 'emma-face:mic:release', 'emma-face:mic:hold', 'emma-face:mic:hold:deaf',
-      'emma-face:mic:free'];
+      'emma-face:mic:free', 'emma-face:volume', 'emma-face:volume:up', 'emma-face:volume:down',
+      'emma-face:volume:max'];
     // ARRAY_MIC: the app's answer about the array, whitelisted. `capturing`
     // stays null unless the app said true or false -- the call opens its own
     // mic only on an explicit false (anything else waits, then times out).
@@ -9017,6 +9025,27 @@
       ack.accepted = r.accepted === true;
       ack.reason = ack.accepted ? null : (codeOrNull(r.reason) || 'bad_request');
       if (isInt(r.ms) && r.ms >= 0 && r.ms <= 10000) ack.ms = r.ms;
+      return ack;
+    }
+    // The speaker's volume (speaker_volume, 22 Dec 2026; robot 22 Dec 14:46 a guest: "громкость маленькая"): the
+    // server's step from a closed set, and the level the call started with, put back when it ends. The new level
+    // is the app's own (VolumeRules.java) -- no level from the server ever reaches the prompt.
+    var VOLUME_STEPS = ['up', 'down', 'max'];
+    function volumeMessage(step) {
+      return has(VOLUME_STEPS, step) ? 'emma-face:volume:' + step : null;
+    }
+    function volumeSetMessage(level) {
+      return isInt(level) && level >= 1 && level <= 99 ? 'emma-face:volume:set:' + level : null;
+    }
+    // The app's answer, back to the server as speaker_volume_ack {seq, ok, level, max, before, reason}:
+    // whitelisted fields; a step without a seq has nobody to answer to.
+    function volumeAckFrame(evt, r) {
+      if (!evt || !isInt(evt.seq) || evt.seq <= 0) return null;
+      var ack = { type: 'speaker_volume_ack', seq: evt.seq, ok: false, level: null, max: null, before: null, reason: null };
+      if (!r || typeof r !== 'object') { ack.reason = 'no_answer'; return ack; }
+      ['level', 'max', 'before'].forEach(function (k) { if (isInt(r[k]) && r[k] >= 0 && r[k] <= 99) ack[k] = r[k]; });
+      ack.ok = r.ok === true && ack.level !== null && ack.max !== null;
+      if (!ack.ok) ack.reason = codeOrNull(r.reason) || 'bad_request';
       return ack;
     }
     function navGoMessage(place, origin) {
@@ -9054,6 +9083,8 @@
       if (m) return speechMessage(m[1]) === message;
       m = /^emma-body:([^:]+):event$/.exec(message);
       if (m) return eventBodyMessage(m[1]) === message;
+      m = /^emma-face:volume:set:([0-9]{1,2})$/.exec(message);
+      if (m) return volumeSetMessage(Number(m[1])) === message;
       m = /^emma-body:look:(-?[0-9]{1,3}):(-?[0-9]{1,3})$/.exec(message);
       if (m) return lookMessage(Number(m[1]), Number(m[2])) === message;
       m = /^emma-body:(.+)$/.exec(message);
@@ -9109,6 +9140,7 @@
       BODY_IDS.forEach(function (id) { if (has(BODY_STATUSES, g[id])) gestures[id] = g[id]; });
       return { type: 'body_caps', enabled: r.enabled, allow_direction_known: r.allow_direction_known === true,
         gestures: gestures, speech: r.speech === true, look: r.look === true, pageant: r.pageant === true,
+        volume: r.volume === true,
         // the pageant's timing from the APK's own frames (review 24 Nov: no version handshake -- a
         // new server with the old APK started her line inside its first raise frame); an old APK
         // sends none = nulls = the server times it as that APK (app/event_pageant.py timing)
@@ -9370,6 +9402,9 @@
     }
 
     var send = null;                     // the live call socket's sender, or null
+    // speaker_volume: this APK answers emma-face:volume:* (its body caps say so), and the level the call
+    // started with when it changed it (put back in detach -- one guest's "louder" is not the next one's)
+    var volumeOk = false, volumeBefore = null;
     var linkSend = null;                 // the status link's sender (/ws/robot-face), or null
     var bodySeq = null, bodyCapsSent = '';
     var navKey = '', navCapsSent = '', navNow = null, navCapsNow = null;
@@ -9411,6 +9446,7 @@
       // The same native event says the caps may have changed (operator
       // switches): sent only when they did.
       var caps = bodyCapsFrame(ask('emma-body:list'));
+      if (caps) volumeOk = caps.volume === true;
       if (caps && JSON.stringify(caps) !== bodyCapsSent && emit(caps)) bodyCapsSent = JSON.stringify(caps);
     }
     function pullCaps(force) {
@@ -9492,6 +9528,7 @@
       var t = ask('emma-face:token');
       if (t && typeof t.token === 'string' && t.token) emit({ type: 'face_hello', token: t.token });
       var body = bodyCapsFrame(ask('emma-body:list'));
+      if (body) volumeOk = body.volume === true;
       if (body && emit(body)) bodyCapsSent = JSON.stringify(body);
       pullCaps(true);
       pullNav(true);
@@ -9510,6 +9547,11 @@
     function detach() {
       send = null;
       activity('call_end');
+      if (volumeBefore !== null) {
+        var level = volumeBefore;
+        volumeBefore = null;
+        if (volumeSetMessage(level)) ask(volumeSetMessage(level));   // a builder's output, never a held string
+      }
       // The status link still reports between calls: its caps clock stays.
       if (!linkSend) { clearTimeout(capsTimer); capsTimer = 0; }
       // The heartbeat keeps running while a walk is live: the panel reads it.
@@ -9730,6 +9772,18 @@
         if (!message) return;
         var ack = lookAckFrame(evt, ask(message));
         if (ack && send && frameFits(ack)) send(ack);
+      },
+      // the speaker's volume (speaker_volume): one prompt of the closed set, answered as
+      // speaker_volume_ack on the call's socket; the first change remembers where the call started
+      volume: function (evt, sender) {
+        // no seq = nobody to answer: nothing is asked either (a change nobody hears about is a change nobody
+        // can say happened)
+        if (!evt || evt.type !== 'speaker_volume' || typeof sender !== 'function' || !isInt(evt.seq) || evt.seq <= 0) return;
+        var message = volumeOk ? volumeMessage(evt.step) : null;
+        var r = message ? ask(message) : { ok: false, reason: volumeOk ? 'bad_request' : 'no_volume' };
+        var ack = volumeAckFrame(evt, r);
+        if (ack && ack.ok && volumeBefore === null && isInt(ack.before) && ack.level !== ack.before) volumeBefore = ack.before;
+        if (ack && frameFits(ack)) sender(ack);
       },
       // the end of the ceremony (open_app): one prompt, the ceremony app's page alone; the
       // answer goes back as open_app_result on the call's socket (relayOpenApp)

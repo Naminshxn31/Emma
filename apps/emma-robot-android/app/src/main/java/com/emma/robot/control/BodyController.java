@@ -228,6 +228,7 @@ final class BodyController {
                     .put("gestures", gestures)
                     .put("speech", true)          // this build plays emma-body:<id>:speech
                     .put("look", true)            // and emma-body:look:<pan>:<tilt> (HeadLook)
+                    .put("volume", true)          // and emma-face:volume:* (MainActivity.volume, 22 Dec 2026)
                     .put("pageant", host.pageantApp());  // and emma-body:pageant:event (Pageant): Event + Ceremony
             if (host.pageantApp()) {
                 // The pageant's timing from its own frames (PageantTiming; review 24 Nov: no version

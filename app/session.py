@@ -2010,6 +2010,14 @@ class VoiceSession:
                                 and len(text) <= 256):
                             self._head_follow.ack(event)
                         continue
+                    if event.get("type") == "speaker_volume_ack":
+                        # The app's answer to a volume step (app/speaker_volume.py), relayed by the robot
+                        # face: matched to the waiting tool call by seq, fields whitelisted there.
+                        if robot_face_link.is_robot_face(self) and len(text) <= 256:
+                            from app import speaker_volume
+
+                            speaker_volume.receive(self, event)
+                        continue
                     if event.get("type") == "quick_ask":
                         await self._quick_ask(event)
                         continue

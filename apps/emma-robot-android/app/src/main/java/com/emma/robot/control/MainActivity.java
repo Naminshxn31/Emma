@@ -1011,6 +1011,67 @@ public final class MainActivity extends Activity
         return "{\"accepted\":false,\"reason\":\"" + reason + "\"}";
     }
 
+    /** The speaker's media volume (speaker_volume, 22 Dec 2026; robot 22 Dec 14:46 a guest: "громкость маленькая").
+     *  `kind` is EmmaFace's literal; the new level is VolumeRules' (floor, step, top) -- nothing from the page but the
+     *  level its own call started with ("set"). Answers {"ok", "level", "max", "before"}: `level` read back AFTER the
+     *  change, so "louder" at the top says so (level == before). Never throws: a level the system refuses
+     *  (do-not-disturb) answers ok false. Any app of the three: the Event/Ceremony level of applyAppVolume is set again
+     *  only when the app comes back to the front. */
+    @Override public String volume(String kind, int level) {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return "{\"ok\":false,\"reason\":\"no_audio\"}";
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            int before = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (!"get".equals(kind)) {
+                int want = VolumeRules.target(kind, before, max, level);
+                if (want < 0) return "{\"ok\":false,\"reason\":\"bad_request\"}";
+                if (want != before) am.setStreamVolume(AudioManager.STREAM_MUSIC, want, 0);
+            }
+            int after = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+            if (after != before) Log.i(TAG, "speaker volume " + kind + ": " + before + " -> " + after + " of " + max);
+            if ("set".equals(kind)) {
+                ui.removeCallbacks(volumeBack);              // the page put its call's level back itself
+                volumeBase = -1;
+                volumeVoiceLevel = -1;
+            } else if (!"get".equals(kind)) {
+                if (volumeBase < 0) volumeBase = before;     // the level before the FIRST voice change
+                volumeVoiceLevel = after;
+                ui.removeCallbacks(volumeBack);
+                ui.postDelayed(volumeBack, VolumeRules.BACK_AFTER_MS);
+            }
+            return new JSONObject().put("ok", true).put("level", after).put("max", max).put("before", before).toString();
+        } catch (RuntimeException | org.json.JSONException e) {
+            Log.w(TAG, "speaker volume not set", e);
+            return "{\"ok\":false,\"reason\":\"refused\"}";
+        }
+    }
+
+    /** The level before the first voice change the page has not put back yet (-1: none), and the level the guest's
+     *  words left it at. Main thread only (the bridge's prompts and the handler). */
+    private int volumeBase = -1;
+    private int volumeVoiceLevel = -1;
+
+    /** The app's backstop for the page's put-back (VolumeRules.BACK_AFTER_MS): a level the guest's words raised comes
+     *  back even when the page never ended its call -- and only while nobody has changed it since (putBack). */
+    private final Runnable volumeBack = new Runnable() {
+        @Override public void run() {
+            int base = volumeBase, voice = volumeVoiceLevel;
+            volumeBase = -1;
+            volumeVoiceLevel = -1;
+            try {
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                if (am == null) return;
+                int now = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                if (!VolumeRules.putBack(base, voice, now)) return;
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, base, 0);
+                Log.i(TAG, "speaker volume back: " + now + " -> " + base);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "speaker volume not put back", e);
+            }
+        }
+    };
+
     // ---- operator screen: voice body + navigation --------------------------------
 
     private void buildBodyNavControls(LinearLayout root) {
@@ -1345,6 +1406,8 @@ public final class MainActivity extends Activity
             siblingReceiver = null;
         }
         if (autoReturn != null) autoReturn.stop();
+        ui.removeCallbacks(volumeBack);
+        volumeBack.run();                        // the app is going: a voice-raised level does not outlive it
         stopBodyAndNav("not_foreground", "app_lost", false);
         stopAndDisarm("ปิดแอป — หยุดแล้ว");
         if (body != null) body.shutdown();

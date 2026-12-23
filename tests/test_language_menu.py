@@ -490,5 +490,7 @@ def test_a_pick_keeps_the_screen_and_says_whether_it_cut_her_off():
     # the server's confirmation is not her answer: the Thinking fallback still runs
     # (head_look joined 31 Oct: the head's look is not her answer either)
     # (robot_voice joined 30 Nov: the hall-voice switch silencing the robot's speaker is not her answer either)
+    # (speaker_volume joined 22 Dec: a volume step relayed to the app is not her answer either)
+    flat = " ".join(html.split())
     assert ("if (evt.type !== 'attention' && evt.type !== 'lang_pinned' && evt.type !== 'head_look' "
-            "&& evt.type !== 'robot_voice') serverSeq++;") in html
+            "&& evt.type !== 'robot_voice' && evt.type !== 'speaker_volume') serverSeq++;") in flat

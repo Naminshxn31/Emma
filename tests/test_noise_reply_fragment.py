@@ -14,7 +14,7 @@ import pytest
 
 from app.config import settings
 from app.providers.base import ProviderEvent
-from app.providers.transcript_filter import NOISE_HOLD_BYTES, NoiseReplyGate
+from app.providers.transcript_filter import NOISE_HOLD_BYTES, REFUSAL_HOLD_BYTES, NoiseReplyGate
 
 
 def _t(text):
@@ -119,7 +119,7 @@ def test_the_refusal_is_found_across_pieces_and_the_hold_is_bounded(on):
     g = _gate(0.31, "องศา")
     opening = _t("Sorry, ")
     assert g.push(opening) == []
-    voice = _a(NOISE_HOLD_BYTES + 4800)
+    voice = _a(REFUSAL_HOLD_BYTES + 4800)
     assert g.push(voice) == [opening, voice]
 
 

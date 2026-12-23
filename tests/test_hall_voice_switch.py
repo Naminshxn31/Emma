@@ -437,7 +437,7 @@ def test_the_robot_face_page_acts_on_robot_voice_and_every_call_starts_loud():
     case = handler[handler.index("case 'robot_voice':"):]
     assert "robotVoice(evt.muted === true);" in case[:case.index("break;")]
     # not her answer: a tap's "Thinking..." fallback must not be fed by it
-    assert "evt.type !== 'robot_voice') serverSeq++;" in handler
+    assert "evt.type !== 'robot_voice' && evt.type !== 'speaker_volume') serverSeq++;" in " ".join(handler.split())
     start = page[page.index("function startCall() {"):]
     assert "robotVoice(false);" in start[:start.index("ws = new WebSocket(")]
     out = page[page.index("function playbackOutput(ctx) {"):]
